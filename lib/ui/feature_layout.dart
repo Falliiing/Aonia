@@ -1,16 +1,15 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'design.dart';
 import 'frosted.dart';
 
-Route<void> featureRoute(BuildContext context, Widget view) =>
-    PageRouteBuilder<void>(
-      transitionDuration: motionTime(context, 210),
-      reverseTransitionDuration: motionTime(context, 145),
-      pageBuilder: (context, animation, secondary) => view,
-      transitionsBuilder: (context, animation, secondary, child) =>
-          FadeTransition(opacity: animation, child: child),
-    );
+Route<void> featureRoute(BuildContext context, Widget view) => quiet(context)
+    ? PageRouteBuilder<void>(
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, animation, secondary) => view,
+      )
+    : CupertinoPageRoute<void>(builder: (_) => view);
 
 class FeatureFrame extends StatelessWidget {
   const FeatureFrame({
@@ -23,84 +22,114 @@ class FeatureFrame extends StatelessWidget {
   final Widget child;
   final Widget? trailing;
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  children: [
-                    RoundTool(
-                      label: '返回',
-                      icon: Icons.arrow_back_rounded,
-                      onTap: () => Navigator.of(context).maybePop(),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: type(22, weight: FontWeight.w700),
-                      ),
-                    ),
-                    ?trailing,
-                  ],
-                ),
-              ),
-              const Divider(height: 1, color: line),
-              Expanded(child: child),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-Future<bool> confirmFeature(BuildContext context, String name) async =>
-    await showDialog<bool>(
-      context: context,
-      animationStyle: quiet(context) ? AnimationStyle.noAnimation : null,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        child: FrostedSurface(
-          child: Padding(
-            padding: const EdgeInsets.all(22),
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    return GlassPage(
+      color: colors.paper,
+      child: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('确认$name？', style: type(20, weight: FontWeight.w700)),
-                const SizedBox(height: 10),
-                const Text('将使用当前会话向网易云提交。'),
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Wrap(
-                    spacing: 8,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Row(
                     children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('取消'),
+                      RoundTool(
+                        label: '返回',
+                        icon: CupertinoIcons.chevron_back,
+                        fill: colors.surface,
+                        onTap: () => Navigator.maybePop(context),
                       ),
-                      FilledButton(
-                        key: const ValueKey('feature-confirm'),
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('确认提交'),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: type(24, weight: FontWeight.w700),
+                          ),
+                        ),
                       ),
+                      ?trailing,
                     ],
                   ),
                 ),
+                Expanded(child: child),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool> confirmFeature(BuildContext context, String name) async =>
+    await Navigator.of(context).push(
+      RawDialogRoute<bool>(
+        barrierLabel: '取消',
+        barrierColor: const Color(0x690b1017),
+        transitionDuration: motionTime(context),
+        transitionBuilder: (_, animation, secondary, child) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween(
+              begin: .97,
+              end: 1.0,
+            ).animate(CurvedAnimation(parent: animation, curve: cleanEase)),
+            child: child,
+          ),
+        ),
+        pageBuilder: (context, animation, secondary) => SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: FrostedSurface(
+                  strength: .89,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '确认$name？',
+                          style: type(21, weight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 9),
+                        Text(
+                          '将使用当前会话向网易云提交。',
+                          textAlign: TextAlign.center,
+                          style: type(15, color: palette(context).muted),
+                        ),
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            ActionPill(
+                              '取消',
+                              onTap: () => Navigator.pop(context, false),
+                            ),
+                            ActionPill(
+                              '确认提交',
+                              key: const ValueKey('feature-confirm'),
+                              primary: true,
+                              onTap: () => Navigator.pop(context, true),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

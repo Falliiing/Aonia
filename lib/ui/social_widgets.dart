@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/service.dart';
 import '../features/social.dart';
@@ -16,18 +16,18 @@ class SocialImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fallback = ColoredBox(
-      color: const Color(0xffdce8dd),
+      color: palette(context).fill,
       child: Center(
         child: Icon(
-          person ? Icons.person_outline_rounded : Icons.library_music_outlined,
-          color: pine,
+          person ? CupertinoIcons.person : CupertinoIcons.music_albums,
+          color: palette(context).accent,
           size: size * .48,
         ),
       ),
     );
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(person ? size : 13),
+        borderRadius: BorderRadius.circular(person ? size : 17),
         child: SizedBox.square(
           dimension: size,
           child: url == null
@@ -39,7 +39,7 @@ class SocialImage extends StatelessWidget {
                       .ceil(),
                   errorBuilder: (_, error, stack) => fallback,
                   frameBuilder: (context, child, frame, sync) =>
-                      frame == null ? fallback : child,
+                      artworkFrame(context, child, frame, sync, fallback),
                 ),
         ),
       ),
@@ -53,7 +53,7 @@ class SocialNotice extends StatelessWidget {
     super.key,
     this.onAction,
     this.label = '重试',
-    this.icon = Icons.forum_outlined,
+    this.icon = CupertinoIcons.bubble_left_bubble_right,
   });
   final String message, label;
   final VoidCallback? onAction;
@@ -64,15 +64,18 @@ class SocialNotice extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: muted, size: 30),
+        Icon(icon, color: palette(context).muted, size: 30),
         const SizedBox(height: 8),
         Text(
           message,
           textAlign: TextAlign.center,
-          style: type(15, color: muted),
+          style: type(15, color: palette(context).muted),
         ),
         if (onAction != null)
-          TextButton(onPressed: onAction, child: Text(label)),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ActionPill(label, onTap: onAction),
+          ),
       ],
     ),
   );
@@ -89,6 +92,7 @@ class SocialFeed<T> extends StatefulWidget {
     required this.row,
     required this.empty,
     this.header,
+    this.sliver = false,
     this.start = 0,
     this.bottom = 28,
   });
@@ -99,6 +103,7 @@ class SocialFeed<T> extends StatefulWidget {
   final double bottom;
   final String empty;
   final Widget? header;
+  final bool sliver;
   @override
   State<SocialFeed<T>> createState() => _SocialFeedState<T>();
 }
@@ -154,34 +159,78 @@ class _SocialFeedState<T> extends State<SocialFeed<T>> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () => _read(reset: true),
-    child: ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(18, 12, 18, widget.bottom),
-      itemCount: _items.length + 2,
-      itemBuilder: (context, index) {
-        if (index == 0) return widget.header ?? const SizedBox.shrink();
-        if (index <= _items.length) {
-          return widget.row(_items[index - 1], _items);
-        }
-        if (_busy) {
-          return const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
+  Widget build(BuildContext context) {
+    final list = SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        pageInset(MediaQuery.sizeOf(context).width),
+        12,
+        pageInset(MediaQuery.sizeOf(context).width),
+        widget.bottom,
+      ),
+      sliver: SliverList.builder(
+        itemCount: _items.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) return widget.header ?? const SizedBox.shrink();
+          if (index <= _items.length) {
+            final item = _items[index - 1];
+            return softSwap(
+              context,
+              alignment: Alignment.centerLeft,
+              child: KeyedSubtree(
+                key: ValueKey(widget.identity(item)),
+                child: widget.row(item, _items),
+              ),
+            );
+          }
+          if (_busy) {
+            return softSwap(
+              context,
+              child: const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: GlassActivity()),
+              ),
+            );
+          }
+          if (_error != null) {
+            return softSwap(
+              context,
+              child: SocialNotice(
+                key: const ValueKey('error'),
+                socialError(_error),
+                onAction: () => _read(reset: _retryReset),
+              ),
+            );
+          }
+          if (_items.isEmpty && _next == null) {
+            return softSwap(context, child: SocialNotice(widget.empty));
+          }
+          return softSwap(
+            context,
+            child: _next == null
+                ? const SizedBox.shrink()
+                : Center(child: ActionPill('加载更多', onTap: _read)),
           );
-        }
-        if (_error != null) {
-          return SocialNotice(
-            socialError(_error),
-            onAction: () => _read(reset: _retryReset),
-          );
-        }
-        if (_items.isEmpty) return SocialNotice(widget.empty);
-        return _next == null
-            ? const SizedBox.shrink()
-            : TextButton(onPressed: _read, child: const Text('加载更多'));
-      },
-    ),
-  );
+        },
+      ),
+    );
+    if (widget.sliver) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: motionTime(context, stateDuration),
+        curve: stateEase,
+        builder: (context, value, child) =>
+            SliverOpacity(opacity: value, sliver: child),
+        child: list,
+      );
+    }
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      slivers: [
+        GlassRefresh(onRefresh: () => _read(reset: true)),
+        list,
+      ],
+    );
+  }
 }

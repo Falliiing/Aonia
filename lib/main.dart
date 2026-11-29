@@ -1,16 +1,21 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'studio/backend.dart';
 import 'studio/controller.dart';
+import 'ui/cloud_pages.dart';
 import 'ui/design.dart';
 import 'ui/feature_center.dart';
-import 'ui/cloud_pages.dart';
+import 'ui/feature_layout.dart';
+import 'ui/frosted.dart';
 import 'ui/glass_nav.dart';
+import 'ui/pages.dart';
 import 'ui/record_widgets.dart';
 import 'ui/sheets.dart';
+import 'ui/social_messages.dart';
 import 'ui/social_profile.dart';
 import 'ui/water_scene.dart';
 
@@ -23,23 +28,23 @@ class AoniaApp extends StatelessWidget {
   const AoniaApp({super.key, this.connect = openStudio});
   final Future<StudioBackend> Function() connect;
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => CupertinoApp(
     title: 'Aonia',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      scaffoldBackgroundColor: paper,
-      fontFamilyFallback: const [
-        'Microsoft YaHei',
-        'PingFang SC',
-        'Noto Sans CJK SC',
-        'sans-serif',
-      ],
-      colorScheme: ColorScheme.fromSeed(seedColor: pine)
-          .copyWith(primary: pine, surface: paper, onSurface: ink),
-      tooltipTheme: const TooltipThemeData(
-        waitDuration: Duration(milliseconds: 450),
+    localizationsDelegates: GlobalCupertinoLocalizations.delegates,
+    supportedLocales: const [Locale('zh'), Locale('en')],
+    theme: CupertinoThemeData(
+      primaryColor: const CupertinoDynamicColor.withBrightness(
+        color: Color(0xffbf2951),
+        darkColor: Color(0xffff819e),
       ),
+      textTheme: CupertinoTextThemeData(
+        textStyle: type(16, color: CupertinoColors.label),
+      ),
+    ),
+    builder: (context, child) => DefaultTextStyle(
+      style: type(16, color: palette(context).ink),
+      child: child!,
     ),
     home: _ListeningRoom(connect: connect),
   );
@@ -53,10 +58,12 @@ class _ListeningRoom extends StatefulWidget {
 }
 
 class _ListeningRoomState extends State<_ListeningRoom> {
+  final _scene = WaterSceneLink();
   StudioController? _studio;
-  final _waterScene = WaterSceneLink();
   bool _failed = false;
-  int _page = 0, _notice = 0;
+  int _page = 0, _sleeve = 0, _notice = 0;
+  Timer? _timer;
+  String? _message;
   @override
   void initState() {
     super.initState();
@@ -71,8 +78,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         await backend.close();
         return;
       }
-      final studio = StudioController(backend);
-      _studio = studio;
+      final studio = _studio = StudioController(backend);
       studio.addListener(_changed);
       await studio.initialize();
     } catch (_) {
@@ -83,37 +89,34 @@ class _ListeningRoomState extends State<_ListeningRoom> {
   void _changed() {
     if (!mounted) return;
     final studio = _studio!;
-    if (studio.noticeNumber != _notice) {
+    if (_notice != studio.noticeNumber) {
       _notice = studio.noticeNumber;
-      final message = studio.notice;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(message),
-              behavior: SnackBarBehavior.floating,
-              margin: EdgeInsets.fromLTRB(
-                16,
-                0,
-                16,
-                studio.current == null ? 83 : 150,
-              ),
-              duration: const Duration(seconds: 2),
-            ),
-          );
+      _message = studio.notice;
+      _timer?.cancel();
+      _timer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _message = null);
       });
     }
     setState(() {});
   }
 
-  void _select(int page) {
-    if (_page != page) setState(() => _page = page);
+  void _push(Widget page) =>
+      Navigator.of(context).push(featureRoute(context, page));
+  void _library() => _push(LibraryPage(studio: _studio!));
+  Future<void> _import() async {
+    final studio = _studio!;
+    final before = studio.tracks.length;
+    await studio.importAudio();
+    if (mounted &&
+        ModalRoute.isCurrentOf(context) == true &&
+        studio.tracks.length > before) {
+      _library();
+    }
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _studio?.removeListener(_changed);
     _studio?.dispose();
     super.dispose();
@@ -121,194 +124,253 @@ class _ListeningRoomState extends State<_ListeningRoom> {
 
   @override
   Widget build(BuildContext context) {
-    final studio = _studio;
-    final loading = studio == null || !studio.ready;
-    final error = _failed || studio?.loadError != null;
-    final showStudio = !loading && !error;
+    final studio = _studio, colors = palette(context);
+    final ready =
+        studio != null && studio.ready && studio.loadError == null && !_failed;
+    final overlay = colors.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: paper,
-        systemNavigationBarIconBrightness: Brightness.dark,
+      value: overlay.copyWith(
+        statusBarColor: clear,
+        systemNavigationBarColor: colors.paper,
       ),
-      child: Scaffold(
-        body: SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
+      child: GlassPage(
+        color: colors.paper,
+        child: SafeArea(
+          child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1192),
+              constraints: const BoxConstraints(maxWidth: 1256),
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final side = box.maxWidth < 600 ? 20.0 : 36.0;
+                  final side = pageInset(box.maxWidth);
                   return Stack(
                     children: [
-                      WaterScene(
-                        link: _waterScene,
-                        child: Material(
-                          color: paper,
-                          child: Column(
-                            children: [
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(side, 8, side, 0),
-                                child: Container(
-                                  constraints: const BoxConstraints(
-                                    minHeight: 56,
-                                  ),
-                                  decoration: const BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(color: line),
-                                    ),
+                      Positioned.fill(
+                        child: WaterScene(
+                          link: _scene,
+                          child: ColoredBox(
+                            color: colors.paper,
+                            child: Column(
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    side,
+                                    12,
+                                    side,
+                                    6,
                                   ),
                                   child: Row(
                                     children: [
-                                      const Expanded(
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: _Wordmark(),
-                                          ),
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              CupertinoIcons.music_note_2,
+                                              color: colors.accent,
+                                              size: 27,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Flexible(
+                                              child: Text(
+                                                'Aonia',
+                                                style: type(
+                                                  24,
+                                                  weight: FontWeight.w800,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      RoundTool(
-                                        key: const ValueKey('features'),
-                                        label: '音乐服务',
-                                        icon: Icons.grid_view_rounded,
-                                        onTap: showStudio
-                                            ? () => Navigator.of(context).push(
-                                                featureRoute(
-                                                  context,
-                                                  FeatureCenter(studio: studio),
-                                                ),
-                                              )
-                                            : null,
+                                      DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: colors.surface,
+                                          borderRadius: BorderRadius.circular(
+                                            50,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            RoundTool(
+                                              key: const ValueKey('features'),
+                                              label: '音乐服务',
+                                              icon: CupertinoIcons
+                                                  .square_grid_2x2,
+                                              onTap: ready
+                                                  ? () => _push(
+                                                      FeatureCenter(
+                                                        studio: studio,
+                                                      ),
+                                                    )
+                                                  : null,
+                                            ),
+                                            RoundTool(
+                                              key: const ValueKey('search'),
+                                              label: '搜索',
+                                              icon: CupertinoIcons.search,
+                                              onTap: ready
+                                                  ? () => setState(
+                                                      () => _page = 1,
+                                                    )
+                                                  : null,
+                                            ),
+                                          ],
+                                        ),
                                       ),
+                                      const SizedBox(width: 8),
                                       RoundTool(
-                                        key: const ValueKey('search'),
-                                        label: '搜索',
-                                        icon: Icons.search_rounded,
-                                        onTap: showStudio
-                                            ? () => openMusicSheet(
-                                                context,
-                                                SearchSheet(studio: studio),
-                                              )
+                                        key: const ValueKey('import'),
+                                        label: '导入音乐',
+                                        icon: CupertinoIcons.plus,
+                                        fill: colors.ink,
+                                        color: colors.surface,
+                                        onTap: ready && !studio.importing
+                                            ? _import
                                             : null,
                                       ),
                                     ],
                                   ),
                                 ),
-                              ),
-                              Expanded(
-                                child: error
-                                    ? Center(
-                                        child: EmptyShelf(
-                                          icon: Icons.library_music_outlined,
-                                          text: studio?.loadError ?? '曲库暂不可用',
-                                          action: '重试',
-                                          onTap: studio == null
-                                              ? _start
-                                              : studio.initialize,
-                                        ),
-                                      )
-                                    : !showStudio
-                                    ? const Center(
-                                        child: CircularProgressIndicator(),
-                                      )
-                                    : AnimatedSwitcher(
-                                        duration: motionTime(context, 210),
-                                        reverseDuration: motionTime(
-                                          context,
-                                          130,
-                                        ),
-                                        switchInCurve: cleanEase,
-                                        layoutBuilder: (current, previous) =>
-                                            Stack(
-                                              fit: StackFit.expand,
-                                              children: [
-                                                for (final old in previous)
-                                                  ExcludeSemantics(
-                                                    child: IgnorePointer(
-                                                      child: old,
-                                                    ),
+                                Expanded(
+                                  child: softSwap(
+                                    context,
+                                    expand: true,
+                                    child: !ready
+                                        ? Center(
+                                            key: ValueKey(
+                                              _failed ||
+                                                  studio?.loadError != null,
+                                            ),
+                                            child:
+                                                _failed ||
+                                                    studio?.loadError != null
+                                                ? EmptyShelf(
+                                                    icon: CupertinoIcons
+                                                        .music_albums,
+                                                    text:
+                                                        studio?.loadError ??
+                                                        '曲库暂不可用',
+                                                    action: '重试',
+                                                    onTap:
+                                                        studio?.initialize ??
+                                                        _start,
+                                                  )
+                                                : const GlassActivity(),
+                                          )
+                                        : switch (_page) {
+                                            0 => ListeningPage(
+                                              studio: studio,
+                                              index: _sleeve,
+                                              onBrowse: (index) => setState(
+                                                () => _sleeve = index,
+                                              ),
+                                              onLibrary: _library,
+                                              onDiscovery: () => _push(
+                                                FeatureFrame(
+                                                  name: '推荐歌单',
+                                                  child: CloudDiscoveryPage(
+                                                    studio: studio,
                                                   ),
-                                                ?current,
-                                              ],
+                                                ),
+                                              ),
                                             ),
-                                        transitionBuilder: (child, animation) =>
-                                            FadeTransition(
-                                              opacity: animation,
-                                              child: child,
+                                            1 => SearchPage(studio: studio),
+                                            2 => MessagesPage(studio: studio),
+                                            _ => ProfilePage(
+                                              studio: studio,
+                                              embedded: true,
                                             ),
-                                        child: switch (_page) {
-                                          3 => ProfilePage(
-                                            key: const ValueKey('my-profile'),
-                                            studio: studio,
-                                            embedded: true,
-                                          ),
-                                          2 => CloudLikesPage(
-                                            key: const ValueKey('cloud-likes'),
-                                            studio: studio,
-                                          ),
-                                          1 => CloudChartsPage(
-                                            key: const ValueKey('cloud-charts'),
-                                            studio: studio,
-                                          ),
-                                          _ => CloudDiscoveryPage(
-                                            key: const ValueKey('cloud-discovery'),
-                                            studio: studio,
-                                          ),
-                                        },
-                                      ),
-                              ),
-                            ],
+                                          },
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      if (showStudio)
-                        Positioned(
-                          left: side,
-                          right: side,
-                          bottom: 10,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 505,
-                                ),
-                                child: softSwap(
-                                  context,
-                                  lift: true,
-                                  child: studio.current == null
-                                      ? const SizedBox.shrink(
-                                          key: ValueKey('silent'),
-                                        )
-                                      : Padding(
-                                          key: const ValueKey('mini'),
-                                          padding: const EdgeInsets.only(
-                                            bottom: 8,
-                                          ),
-                                          child: MiniPlayer(
-                                            studio: studio,
-                                            onOpen: () => openMusicSheet(
-                                              context,
-                                              PlayerSheet(studio: studio),
+                      Positioned(
+                        bottom: 4,
+                        left: 16,
+                        right: 16,
+                        child: reveal(
+                          context,
+                          !ready
+                              ? null
+                              : Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    reveal(
+                                      context,
+                                      _message == null
+                                          ? null
+                                          : Padding(
+                                              key: ValueKey(_message),
+                                              padding: const EdgeInsets.only(
+                                                bottom: 8,
+                                              ),
+                                              child: IgnorePointer(
+                                                child: Semantics(
+                                                  liveRegion: true,
+                                                  child: FrostedSurface(
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 18,
+                                                            vertical: 8,
+                                                          ),
+                                                      child: Text(
+                                                        _message!,
+                                                        style: type(14),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
                                             ),
-                                          ),
-                                        ),
+                                    ),
+                                    reveal(
+                                      context,
+                                      studio.current == null
+                                          ? null
+                                          : Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 8,
+                                              ),
+                                              child: SizedBox(
+                                                width: math.min(
+                                                  box.maxWidth - 32,
+                                                  428,
+                                                ),
+                                                child: MiniPlayer(
+                                                  studio: studio,
+                                                  onOpen: () => openPlayer(
+                                                    context,
+                                                    studio,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                    ),
+                                    SizedBox(
+                                      width: math.min(box.maxWidth - 40, 372),
+                                      child: GlassNav(
+                                        index: _page,
+                                        onSelect: (page) {
+                                          if (_page != page) {
+                                            setState(() => _page = page);
+                                          }
+                                        },
+                                        scene: _scene,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                              SizedBox(
-                                width: math.min(box.maxWidth - side * 2, 356),
-                                child: GlassNav(
-                                  index: _page,
-                                  onSelect: _select,
-                                  scene: _waterScene,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
+                      ),
                     ],
                   );
                 },
@@ -319,30 +381,4 @@ class _ListeningRoomState extends State<_ListeningRoom> {
       ),
     );
   }
-}
-
-class _Wordmark extends StatelessWidget {
-  const _Wordmark();
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Aonia',
-    excludeSemantics: true,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 28,
-          height: 28,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: ink,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: const Icon(Icons.graphic_eq_rounded, color: acid, size: 21),
-        ),
-        const SizedBox(width: 8),
-        Text('Aonia', style: type(25, weight: FontWeight.w800)),
-      ],
-    ),
-  );
 }

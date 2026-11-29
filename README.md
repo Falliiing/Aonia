@@ -1,25 +1,28 @@
 # Aonia
 
-Aonia 是一个离线优先的 Flutter 音乐客户端。打开就是唱片室，点封面上的播放键即可试听；右上角的 `+` 用来导入自己的音乐。没有 Node.js 运行时、HTTP 中转服务或需要填写的 API 地址。
+Aonia 是一个离线优先的第三方网易云音乐客户端，支持本地曲库、在线搜索和账号社交功能。底部导航采用 iOS 26 风格的自绘液态玻璃，播放面板使用随专辑封面变化的毛玻璃背景。
 
-## 运行
+## 下载与使用
 
-```sh
-flutter pub get
-flutter run -d windows
-```
+1. 从 [GitHub Releases](https://github.com/coferkim/Aonia/releases/latest) 下载 Windows x64 便携包。`v1.0.0` 的文件名为 `Aonia-1.0.0-Windows-x64.zip`。
+2. 解压整个 ZIP，双击 `aonia.exe`。运行时请保留同目录的 DLL 和 `data/`。
+3. 点封面试听随包提供的《地表来信》，或点右上角的 `+` 导入本地音乐。使用在线曲库或社交功能时，请联网并按页面提示登录。
 
-构建可分发版本用 `flutter build windows --release`。可执行文件位于 `build/windows/x64/runner/Release/aonia.exe`；分发时需保留同目录的 DLL 和 `data/`。Android 工程可用 `flutter run -d <设备 ID>` 启动，本次验证平台为 Windows。
+## 界面预览
 
-- **唱片室**：内置原创环境音乐 EP《地表来信》，三首音频和封面都随应用提供。可滑动或使用箭头换封面。
-- **曲库与喜欢**：支持多选导入、内容去重、离线搜索和收藏；收藏与本地文件重启后仍保留。
-- **播放器**：点迷你播放器展开唱片、歌词和队列，可以拖动进度、暂停和切歌。内置纯音乐无歌词，本地曲目读取标签内的歌词。
-- **网易云搜索**：搜索面板默认在本机查找。切到“网易云”并提交才会发起搜索，播放云端曲目及读取其歌词时直连官方服务；无授权音源会提示并保留原曲目。
-- **我的、找人、私信**：底栏“我的”显示当前账号的主页和歌单，未登录时可扫码。“找人”支持昵称或用户 ID；点用户进入主页，点“发私信”进入单人会话。“我的 → 私信”显示收件箱和未读数，支持查看更早的消息。发送被拒绝时保留草稿，不自动重发。
+![底栏拖动：透镜平滑追随，边缘挤压、整栏位移和松手回弹](docs/previews/navigation.gif)
+
+[桌面主页](docs/previews/profile.png) · [窄屏主页](docs/previews/profile-mobile.png) · [笔记](docs/previews/profile-notes.png) · [朋友圈](docs/previews/friends.png) · [播放器](docs/previews/player.png) · [唱片室](docs/previews/desktop.png) · [导航实现与验证](docs/motion-audit.md)。社交截图使用示例账号与随包封面，不是实际用户数据。
+
+## 功能
+
+- **推荐、搜索、私信、主页**：推荐页保留本机曲库和推荐歌单。搜索页默认查找本机音乐，切到“网易云”并提交后才联网；空搜索下有“排行榜”和“喜欢的音乐”。本机收藏离线可用，切换收藏来源才读取账号喜欢的歌曲。
+- **主页**：个人背景铺满卡片，居中展示头像、已有的挂件、昵称、会员及账号等级、关注和粉丝数。右上折角显示服务可提供的累计听歌时间，点击进入最近歌曲足迹、最近听过的专辑墙和可按年切换的年度记录。这些私有接口只在自己的主页调用。无权限或数据不足时不推算听歌时长。
+- **歌单与笔记**：卡片下方可切换歌单和动态；笔记按发布者 ID 过滤，转发内容保留原作者，没有混入朋友圈的帖子。找人支持昵称和用户 ID。
+- **私信与朋友圈**：私信页可切换收件箱与好友动态。会话保留未读数、历史分页、失败草稿和手动重试；好友头像可进入对应主页。
+- **播放器**：点迷你播放器打开毛玻璃面板，专辑图在面板后柔化，中央封面、歌词和队列保持清晰。进度条支持鼠标拖动和键盘微调。
 - **歌曲评论**：网易云歌曲行和播放器均有评论按钮，不需要先播放。可切换热门与最新、翻页，点评论头像进入作者主页。
 - **音乐服务**：右上角的四格按钮保留全部 459 项功能，可按中文名称、模块名或原路径查找。云盘与头像上传使用系统文件选择器。功能目录的写操作提交前要求确认；聊天页只在主动点击发送时提交给当前收件人。
-
-[桌面截图](docs/previews/desktop.png) · [窄屏截图](docs/previews/mobile.png) · [水滴折射实拍](docs/previews/water.png) · [播放器截图](docs/previews/player.png) · [动效复查记录](docs/motion-audit.md)
 
 ## 数据在哪里
 
@@ -65,28 +68,33 @@ Future<void> addFavorite(Directory appData, File audio) async {
 
 ## 验证
 
-开发环境：Flutter 3.50.1、Dart 3.14。Windows 构建原生插件通常需要开发者模式，Android 需要配置 Android SDK。
+项目使用 Flutter 3.50.1 和 Dart 3.14。Windows 开发需要安装 Visual Studio 的“使用 C++ 的桌面开发”工作负载，并启用 Windows 开发者模式以创建插件符号链接。
 
 ```sh
 flutter pub get
+flutter run -d windows
 flutter analyze
 flutter test --coverage
 dart run tool/coverage_summary.dart
 flutter test --no-dds -d windows integration_test
 ```
 
-517 项单元及组件测试通过。`test/fixtures/modules_4_41_1.json` 保存上游生成的 1,281 个有效对照样本，覆盖 428 个翻译模块。另有 459 项命名方法与目标模块的逐项分派断言，以及扫码、认证、文件选择、播放控制和转场测试。新增了主页与歌单联动、评论排序和游标、会话与草稿重试、防重复发送、在线封面缓存与 ID3 封面恢复等用例。
+发布时用 `flutter build windows --release` 构建，使用下列命令打包完整运行目录。脚本从 `pubspec.yaml` 读取版本号，输出 `build/releases/Aonia-<版本>-Windows-x64.zip`。
 
-| LCOV 行覆盖范围 | 已执行 / 可执行 | 覆盖率 |
-| --- | ---: | ---: |
-| Dart API、命名方法与协议 | 5,787 / 5,829 | 99.28% |
-| 本地曲库与播放控制 | 224 / 224 | 100% |
-| 唱片室数据、封面与播放协调 | 383 / 387 | 98.97% |
-| 音乐服务目录与社交流程 | 393 / 409 | 96.09% |
-| 合计 | 6,787 / 6,849 | 99.09% |
+```powershell
+powershell -ExecutionPolicy Bypass -File tool/package_windows.ps1
+```
 
-统计不含 UI、工具和原生插件桥接，不代表分支覆盖率或线上可用率。Windows 集成测试覆盖原生 WAV 播放、应用内服务与导入播放流程、导航水滴的像素位移与背景更新。文件选择结果由测试注入；窄屏及大字号使用 Flutter 视口测试，未做 Android 真机验收。
+`flutter test` 包含接口契约、离线播放、导入、搜索、账号和表单流程，以及导航手势和渲染像素检查。`test/glass_nav_test.dart` 检查弹簧追随、快拖松手、悬浮过渡与留白、两端挤压和减少动态效果。`test/glass_render_test.dart` 在条纹背景上检查透明轨道的细节对比、边缘折射和透色，包括 125% 的桌面缩放。Windows 集成测试使用原生渲染器。
 
-公开接口本次实测了专辑图解码、热门及最新评论、用户搜索和公开主页。之前的真实账号联调覆盖扫码、本人主页、歌单、搜索、歌词、授权音源及可撤销的写入；见[联调记录](docs/live-verification.md)。私信发送、拒收与重试使用模拟收件人验证；未向真实用户发送测试消息，也未对全部接口作线上验证。
+可在 Windows 重新导出本文的截图和动图（使用随应用提供的音频与封面、测试播放后端和系统字体，不需要账号）：
 
-封面摄影来源见 [素材署名](THIRD_PARTY_NOTICES.md)。三首音频可用 `dart run tool/render_sessions.dart` 重新生成，无需联网。
+```sh
+flutter test --dart-define=AONIA_PREVIEW_DIR=docs/previews tool/capture_previews.dart
+```
+
+历史账号与公开接口联调见[联调记录](docs/live-verification.md)。界面回归不向真实用户发送测试私信，也不验证在线服务的实时可用率。
+
+## 许可证
+
+项目按 [GPL-3.0](LICENSE) 发布。上游代码许可和封面摄影来源见 [第三方许可与素材署名](THIRD_PARTY_NOTICES.md)。三首音频可用 `dart run tool/render_sessions.dart` 重新生成。

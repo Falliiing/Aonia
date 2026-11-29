@@ -4,7 +4,8 @@ import 'package:aonia/main.dart';
 import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/design.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'support/studio_fixture.dart';
 
@@ -40,6 +41,123 @@ Future<void> launch(
 
 void main() {
   testWidgets(
+    'portrait artwork still covers wide cards during and after its fade',
+    (tester) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(
+            child: SizedBox(
+              width: 600,
+              height: 180,
+              child: Builder(
+                builder: (context) => artworkFrame(
+                  context,
+                  const SizedBox(
+                    key: ValueKey('photo-pixels'),
+                    width: 90,
+                    height: 160,
+                  ),
+                  0,
+                  false,
+                  const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(keyed('photo-pixels')), const Size(600, 180));
+    },
+  );
+  testWidgets(
+    'shared button hover fades in and out and an outgoing overlay yields input',
+    (tester) async {
+      final focus = FocusManager.instance,
+          strategy = FocusManager.instance.highlightStrategy;
+      focus.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(() => focus.highlightStrategy = strategy);
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: visible,
+              builder: (context, shown, _) => reveal(
+                context,
+                !shown
+                    ? null
+                    : SpringTap(
+                        key: const ValueKey('test-hover'),
+                        label: '选择',
+                        hint: false,
+                        onTap: () => visible.value = false,
+                        child: const SizedBox(
+                          width: 120,
+                          height: 48,
+                          child: Center(child: Text('选择')),
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final button = keyed('test-hover');
+      await tester.pumpAndSettle();
+      double highlight() {
+        final decoration =
+            tester
+                    .widgetList<DecoratedBox>(
+                      find.descendant(
+                        of: button,
+                        matching: find.byType(DecoratedBox),
+                      ),
+                    )
+                    .firstWhere(
+                      (box) => box.position == DecorationPosition.foreground,
+                    )
+                    .decoration
+                as BoxDecoration;
+        return decoration.color!.a;
+      }
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(button));
+      await tester.pump();
+      expect(highlight(), 0);
+      await tester.pump(const Duration(milliseconds: 110));
+      final middle = highlight();
+      expect(middle, inExclusiveRange(.012, .045));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(highlight(), closeTo(middle, .003));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(highlight(), inExclusiveRange(0, middle));
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(button, findsOneWidget);
+      expect(button.hitTestable(), findsNothing);
+      expect(
+        tester
+            .widgetList<SizeTransition>(find.byType(SizeTransition))
+            .any(
+              (transition) =>
+                  transition.sizeFactor.value > 0 &&
+                  transition.sizeFactor.value < 1,
+            ),
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+    },
+  );
+  testWidgets(
     'a cancelled droplet drag stays on the current page and a later swipe can still select',
     (tester) async {
       final studio = TestStudio();
@@ -57,7 +175,7 @@ void main() {
       await tester.pump();
       await swipe.up();
       await tester.pumpAndSettle();
-      expect(find.text('还没有喜欢的歌曲'), findsOneWidget);
+      expect(find.text('朋友圈'), findsOneWidget);
     },
   );
   testWidgets(
@@ -78,14 +196,21 @@ void main() {
       await tapKey(tester, 'next-sleeve');
       expect(find.text('Dune Drift'), findsOneWidget);
       await tapKey(tester, 'heart-session:tidal');
-      await tapKey(tester, 'nav-2');
+      await tapKey(tester, 'nav-1');
+      await tapKey(tester, 'open-favorites');
       expect(find.text('潮汐之间'), findsOneWidget);
       await tapKey(tester, 'heart-session:tidal');
       expect(find.text('还没有喜欢的歌曲'), findsOneWidget);
-      await tapKey(tester, 'nav-1');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'nav-0');
+      await tester.ensureVisible(keyed('open-library'));
+      await tapKey(tester, 'open-library');
       expect(find.text('还没有本地音乐'), findsOneWidget);
-      await tapKey(tester, 'import');
+      await tapKey(tester, 'library-import');
       expect(find.text('玻璃海岸'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tapKey(tester, 'search');
       await tester.enterText(keyed('search-input'), '岛屿');
       await tester.pumpAndSettle();
@@ -113,7 +238,7 @@ void main() {
       expect(studio.output.calls.last, 'pause');
       await tapKey(tester, 'sheet-play');
       expect(studio.output.calls.last, 'resume');
-      await tester.tap(find.byType(Slider));
+      await tester.drag(keyed('playback-track'), const Offset(80, 0));
       await tester.pumpAndSettle();
       expect(studio.output.calls.last, startsWith('seek:'));
       await tester.tap(find.text('歌词'));
@@ -196,7 +321,7 @@ void main() {
     await tester.tap(keyed('nav-1'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('还没有本地音乐'), findsOneWidget);
+    expect(find.text('排行榜'), findsOneWidget);
     await tapKey(tester, 'nav-0');
     await tapKey(tester, 'feature-play');
     await tapKey(tester, 'open-player');
@@ -235,7 +360,8 @@ void main() {
     (tester) async {
       final studio = TestStudio()..saved = [sessions.first];
       await launch(tester, studio);
-      await tapKey(tester, 'nav-2');
+      await tapKey(tester, 'nav-1');
+      await tapKey(tester, 'open-favorites');
       await tester.tap(keyed('heart-session:tidal'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 55));
@@ -249,9 +375,9 @@ void main() {
         );
       }
       expect(keyed('heart-session:tidal').hitTestable(), findsNothing);
-      await tester.tap(keyed('nav-1'));
+      await tester.binding.handlePopRoute();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 35));
+      await tester.pumpAndSettle();
       await tapKey(tester, 'nav-0');
       expect(find.text('Tidal Forms'), findsOneWidget);
       expect(studio.saved, isEmpty);

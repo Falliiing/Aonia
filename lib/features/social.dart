@@ -4,6 +4,8 @@ import '../api/netease.dart';
 import '../studio/track.dart';
 import 'service.dart';
 
+part 'profile_activity.dart';
+
 String? socialId(dynamic value) =>
     RegExp(r'^[1-9]\d{0,21}$').hasMatch('$value') ? '$value' : null;
 int _integer(dynamic value) => int.tryParse('$value') ?? 0;
@@ -17,14 +19,19 @@ class SocialUser {
     this.name, {
     this.avatar,
     this.signature = '',
-    this.follows = 0,
-    this.followers = 0,
+    this.follows,
+    this.followers,
     this.cover,
+    this.pendant,
+    this.avatarBadge,
+    this.level,
+    this.membership,
   });
   final String id, name, signature;
-  final String? avatar, cover;
-  final int follows, followers;
-  static SocialUser? parse(dynamic raw) {
+  final String? avatar, cover, pendant, avatarBadge;
+  final int? follows, followers, level;
+  final Membership? membership;
+  static SocialUser? parse(dynamic raw, {Map detail = const {}}) {
     final user = _map(raw), id = socialId(user['userId'] ?? user['id']);
     if (id == null) return null;
     final name = _text(user['nickname']);
@@ -34,8 +41,12 @@ class SocialUser {
       avatar: officialImage(user['avatarUrl']),
       cover: officialImage(user['backgroundUrl']),
       signature: _text(user['signature']),
-      follows: _integer(user['follows']),
-      followers: _integer(user['followeds']),
+      follows: _count(user['follows']),
+      followers: _count(user['followeds']),
+      level: _count(detail['level'] ?? user['level']),
+      membership: Membership.fromProfile(user),
+      pendant: _pendant(user) ?? _pendant(detail),
+      avatarBadge: officialImage(_map(user['avatarDetail'])['identityIconUrl']),
     );
   }
 }
@@ -51,7 +62,7 @@ class SocialPlaylist {
     return SocialPlaylist(
       id,
       _text(item['name']),
-      officialImage(item['coverImgUrl']),
+      officialImage(item['coverImgUrl']) ?? officialImage(item['picUrl']),
       _integer(item['trackCount'] ?? item['trackNumberUpdate']),
     );
   }
@@ -164,9 +175,8 @@ class SocialApi {
   }
 
   Future<SocialUser> profile(String uid) async {
-    final user = SocialUser.parse(
-      (await _body(NeteaseEndpoint.userDetail, {'uid': uid}))['profile'],
-    );
+    final body = await _body(NeteaseEndpoint.userDetail, {'uid': uid});
+    final user = SocialUser.parse(body['profile'], detail: body);
     if (user == null || user.id != uid) throw const FeatureFailure('没有找到这位用户');
     return user;
   }
@@ -216,13 +226,17 @@ class SocialApi {
   Future<SocialPage<SocialPlaylist>> recommendations() async {
     final body = await _body(NeteaseEndpoint.personalized, {'limit': 30});
     final raw = _list(body['result'] ?? body['playlists']);
-    return SocialPage(raw.map(SocialPlaylist.parse).whereType<SocialPlaylist>().toList());
+    return SocialPage(
+      raw.map(SocialPlaylist.parse).whereType<SocialPlaylist>().toList(),
+    );
   }
 
   Future<SocialPage<SocialPlaylist>> charts() async {
     final body = await _body(NeteaseEndpoint.toplistDetail, {});
     final raw = _list(body['list'] ?? body['data']);
-    return SocialPage(raw.map(SocialPlaylist.parse).whereType<SocialPlaylist>().toList());
+    return SocialPage(
+      raw.map(SocialPlaylist.parse).whereType<SocialPlaylist>().toList(),
+    );
   }
 
   Future<List<StudioTrack>> likedTracks(String uid) async {
@@ -231,11 +245,20 @@ class SocialApi {
     final songs = <StudioTrack>[];
     for (var offset = 0; offset < ids.length; offset += 100) {
       final batch = ids.skip(offset).take(100).toList();
-      final detail = await _body(NeteaseEndpoint.songDetail, {'ids': batch.join(',')});
-      songs.addAll(_list(detail['songs']).map(StudioTrack.fromCloud).whereType<StudioTrack>());
+      final detail = await _body(NeteaseEndpoint.songDetail, {
+        'ids': batch.join(','),
+      });
+      songs.addAll(
+        _list(detail['songs'])
+            .map(StudioTrack.fromCloud)
+            .whereType<StudioTrack>(),
+      );
     }
     final order = {for (final (index, id) in ids.indexed) 'cloud:$id': index};
-    songs.sort((a, b) => (order[a.id] ?? ids.length).compareTo(order[b.id] ?? ids.length));
+    songs.sort(
+      (a, b) =>
+          (order[a.id] ?? ids.length).compareTo(order[b.id] ?? ids.length),
+    );
     return songs;
   }
 

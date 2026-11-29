@@ -1,75 +1,153 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
-const paper = Color(0xfff8f9f5),
-    ink = Color(0xff182921),
-    muted = Color(0xff56665d),
-    line = Color(0xffdce1d8),
-    acid = Color(0xffdcf79a),
-    pine = Color(0xff254f44);
+part 'glass_controls.dart';
+
 const cleanEase = Cubic(.23, 1, .32, 1);
+const stateEase = Curves.easeInOutSine;
+const stateDuration = 220;
+const clear = Color(0x00000000), white = Color(0xffffffff);
+const systemFallback = ['PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC'];
+String get systemFace => switch (defaultTargetPlatform) {
+  TargetPlatform.iOS || TargetPlatform.macOS => 'CupertinoSystemText',
+  TargetPlatform.windows => 'Microsoft YaHei',
+  TargetPlatform.android => 'Roboto',
+  _ => 'sans-serif',
+};
+
+class StudioPalette {
+  const StudioPalette(this.dark, this.high);
+  final bool dark, high;
+  Color get paper => dark ? const Color(0xff141416) : const Color(0xfff6f6f9);
+  Color get surface => dark ? const Color(0xff252528) : white;
+  Color get ink => dark ? const Color(0xfff8f7fa) : const Color(0xff1b1b20);
+  Color get muted => high
+      ? ink
+      : dark
+      ? const Color(0xffb7b6c1)
+      : const Color(0xff64636e);
+  Color get line => dark ? const Color(0xff48484e) : const Color(0xffd9d8df);
+  Color get fill => dark ? const Color(0xff353539) : const Color(0xffeae9ef);
+  Color get accent => dark ? const Color(0xffff819e) : const Color(0xffbf2951);
+  Color get accentWash =>
+      dark ? const Color(0xff492832) : const Color(0xfff9e4eb);
+  Color get error => dark ? const Color(0xffff8e89) : const Color(0xffb72825);
+}
+
+StudioPalette palette(BuildContext context) => StudioPalette(
+  CupertinoTheme.brightnessOf(context) == Brightness.dark,
+  MediaQuery.highContrastOf(context),
+);
+
 bool quiet(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context) ||
     MediaQuery.accessibleNavigationOf(context);
 Duration motionTime(BuildContext context, [int millis = 200]) =>
     quiet(context) ? Duration.zero : Duration(milliseconds: millis);
+double pageInset(double width) => width < 600 ? 20 : 38;
+double dockClearance(bool hasPlayer) => hasPlayer ? 180 : 108;
+
 TextStyle type(
   double size, {
-  Color color = ink,
+  Color? color,
   FontWeight weight = FontWeight.w500,
   double height = 1.25,
 }) => TextStyle(
+  fontFamily: systemFace,
+  fontFamilyFallback: systemFallback,
   fontSize: size,
   color: color,
   fontWeight: weight,
   height: height,
   letterSpacing: 0,
 );
-TextStyle mono(double size, {Color color = muted}) => TextStyle(
-  fontFamily: 'Consolas',
-  fontFamilyFallback: const ['Menlo', 'monospace', 'Microsoft YaHei'],
-  fontSize: size,
-  fontWeight: FontWeight.w500,
+TextStyle mono(double size, {Color? color}) => type(
+  size,
   color: color,
-  height: 1.3,
-  letterSpacing: 0,
-);
+).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
 Widget softSwap(
   BuildContext context, {
   required Widget child,
-  int millis = 180,
+  int millis = stateDuration,
   bool lift = false,
+  Axis? sizeAxis,
+  bool expand = false,
   Alignment alignment = Alignment.center,
 }) {
-  final reduce = quiet(context);
   return AnimatedSwitcher(
     duration: motionTime(context, millis),
-    reverseDuration: motionTime(context, 120),
-    switchInCurve: cleanEase,
-    switchOutCurve: Curves.linear,
+    reverseDuration: motionTime(context, millis),
+    switchInCurve: stateEase,
+    switchOutCurve: stateEase,
     layoutBuilder: (current, previous) => Stack(
+      fit: expand ? StackFit.expand : StackFit.loose,
       alignment: alignment,
-      children: [
-        for (final old in previous)
-          ExcludeSemantics(child: IgnorePointer(child: old)),
-        ?current,
-      ],
+      children: [...previous, ?current].map((entry) {
+        final leaving = entry != current;
+        return ExcludeFocus(
+          key: entry.key,
+          excluding: leaving,
+          child: ExcludeSemantics(
+            excluding: leaving,
+            child: IgnorePointer(ignoring: leaving, child: entry),
+          ),
+        );
+      }).toList(),
     ),
     transitionBuilder: (item, animation) {
-      final faded = FadeTransition(opacity: animation, child: item);
-      return lift && !reduce
+      final fade = FadeTransition(opacity: animation, child: item);
+      if (sizeAxis != null) {
+        return SizeTransition(
+          axis: sizeAxis,
+          alignment: alignment,
+          sizeFactor: animation,
+          child: fade,
+        );
+      }
+      return lift && !quiet(context)
           ? SlideTransition(
               position: Tween(
                 begin: const Offset(0, .035),
                 end: Offset.zero,
               ).animate(animation),
-              child: faded,
+              child: fade,
             )
-          : faded;
+          : fade;
     },
     child: child,
+  );
+}
+
+Widget reveal(
+  BuildContext context,
+  Widget? child, {
+  Axis axis = Axis.vertical,
+}) => softSwap(
+  context,
+  alignment: Alignment.center,
+  sizeAxis: axis,
+  child: child ?? const SizedBox.shrink(),
+);
+
+Widget artworkFrame(
+  BuildContext context,
+  Widget pixels,
+  int? frame,
+  bool synchronous,
+  Widget placeholder,
+) {
+  if (synchronous) return pixels;
+  return softSwap(
+    context,
+    expand: true,
+    child: frame == null
+        ? placeholder
+        : KeyedSubtree(key: const ValueKey('pixels'), child: pixels),
   );
 }
 
@@ -79,7 +157,7 @@ class SpringTap extends StatefulWidget {
     required this.label,
     required this.child,
     required this.onTap,
-    this.radius = 8,
+    this.radius = 22,
     this.selected,
     this.hint = true,
   });
@@ -96,23 +174,22 @@ class SpringTap extends StatefulWidget {
 class _SpringTapState extends State<SpringTap>
     with SingleTickerProviderStateMixin {
   late final _scale = AnimationController.unbounded(vsync: this, value: 1);
+  bool _focus = false, _hover = false;
   int? _pointer;
   Offset _origin = Offset.zero;
-  void _press(bool pressed) {
+  void _press(bool down) {
     if (quiet(context) || widget.onTap == null) {
       _scale.value = 1;
       return;
     }
-    final target = pressed ? .97 : 1.0;
-    final spring = SpringDescription.withDurationAndBounce(
-      duration: Duration(milliseconds: pressed ? 135 : 260),
-      bounce: pressed ? 0 : .18,
-    );
     _scale.animateWith(
       SpringSimulation(
-        spring,
+        SpringDescription.withDurationAndBounce(
+          duration: Duration(milliseconds: down ? 135 : 260),
+          bounce: down ? 0 : .18,
+        ),
         _scale.value,
-        target,
+        down ? .97 : 1,
         _scale.velocity,
         snapToEnd: true,
       ),
@@ -128,9 +205,7 @@ class _SpringTapState extends State<SpringTap>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (quiet(context) && (_scale.isAnimating || _scale.value != 1)) {
-      _scale.value = 1;
-    }
+    if (quiet(context) && _scale.value != 1) _scale.value = 1;
   }
 
   @override
@@ -141,55 +216,105 @@ class _SpringTapState extends State<SpringTap>
 
   @override
   Widget build(BuildContext context) {
+    final colors = palette(context), enabled = widget.onTap != null;
     final content = Semantics(
       button: true,
       label: widget.label,
-      enabled: widget.onTap != null,
       selected: widget.selected,
+      enabled: enabled,
       onTap: widget.onTap,
       excludeSemantics: true,
-      child: ScaleTransition(
-        scale: _scale,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Listener(
-            onPointerDown: (event) {
-              if (_pointer != null ||
-                  event.buttons != kPrimaryButton ||
-                  widget.onTap == null) {
-                return;
-              }
-              _origin = event.position;
-              _pointer = event.pointer;
-              _press(true);
+      child: FocusableActionDetector(
+        enabled: enabled,
+        mouseCursor: enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onShowFocusHighlight: (value) => setState(() => _focus = value),
+        onShowHoverHighlight: (value) => setState(() => _hover = value),
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap?.call();
+              return null;
             },
-            onPointerMove: (event) {
-              if ((event.position - _origin).distance > kTouchSlop) {
-                _release(event.pointer);
-              }
-            },
-            onPointerCancel: (event) => _release(event.pointer),
-            onPointerUp: (event) => _release(event.pointer),
-            child: InkWell(
+          ),
+        },
+        child: ScaleTransition(
+          scale: _scale,
+          child: AnimatedContainer(
+            duration: motionTime(context, stateDuration),
+            curve: stateEase,
+            foregroundDecoration: BoxDecoration(
               borderRadius: BorderRadius.circular(widget.radius),
-              onTap: widget.onTap,
-              highlightColor: Colors.transparent,
-              hoverColor: ink.withValues(alpha: .06),
-              focusColor: pine.withValues(alpha: .16),
-              splashFactory: NoSplash.splashFactory,
-              child: widget.child,
+              border: Border.all(
+                color: colors.accent.withValues(
+                  alpha: _focus && enabled ? 1 : 0,
+                ),
+                width: 2,
+              ),
+              color: colors.ink.withValues(alpha: _hover && enabled ? .055 : 0),
+            ),
+            child: Listener(
+              onPointerDown: (event) {
+                if (!enabled ||
+                    _pointer != null ||
+                    event.buttons != kPrimaryButton) {
+                  return;
+                }
+                _origin = event.position;
+                _pointer = event.pointer;
+                _press(true);
+              },
+              onPointerMove: (event) {
+                if ((event.position - _origin).distance > kTouchSlop) {
+                  _release(event.pointer);
+                }
+              },
+              onPointerUp: (event) => _release(event.pointer),
+              onPointerCancel: (event) => _release(event.pointer),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: widget.onTap,
+                child: widget.child,
+              ),
             ),
           ),
         ),
       ),
     );
-    return widget.hint
-        ? Tooltip(
-            message: widget.label,
-            excludeFromSemantics: true,
-            child: content,
-          )
-        : content;
+    if (!widget.hint) return content;
+    return RawTooltip(
+      ignorePointer: !enabled,
+      semanticsTooltip: null,
+      hoverDelay: const Duration(milliseconds: 550),
+      tooltipBuilder: (context, animation) => !enabled
+          ? const SizedBox.shrink()
+          : FadeTransition(
+              opacity: animation,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.ink,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  child: Text(
+                    widget.label,
+                    style: type(13, color: colors.paper),
+                  ),
+                ),
+              ),
+            ),
+      child: content,
+    );
   }
 }
 
@@ -199,16 +324,16 @@ class RoundTool extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onTap,
-    this.fill = Colors.transparent,
-    this.color = ink,
+    this.fill,
+    this.color,
     this.size = 44,
-    this.iconSize = 22,
+    this.iconSize = 21,
     this.selected,
   });
   final String label;
   final IconData icon;
   final VoidCallback? onTap;
-  final Color fill, color;
+  final Color? fill, color;
   final double size, iconSize;
   final bool? selected;
   @override
@@ -217,18 +342,29 @@ class RoundTool extends StatelessWidget {
     onTap: onTap,
     radius: 100,
     selected: selected,
-    child: Container(
+    child: AnimatedContainer(
+      duration: motionTime(context, stateDuration),
+      curve: stateEase,
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(shape: BoxShape.circle, color: fill),
-      child: softSwap(
-        context,
-        child: Icon(
-          icon,
-          key: ValueKey(icon),
-          size: iconSize,
-          color: onTap == null ? muted.withValues(alpha: .55) : color,
+      child: TweenAnimationBuilder<Color?>(
+        duration: motionTime(context, stateDuration),
+        curve: stateEase,
+        tween: ColorTween(
+          end: onTap == null
+              ? palette(context).muted.withValues(alpha: .56)
+              : color ?? palette(context).ink,
+        ),
+        builder: (context, foreground, _) => softSwap(
+          context,
+          child: Icon(
+            icon,
+            key: ValueKey(icon),
+            size: iconSize,
+            color: foreground,
+          ),
         ),
       ),
     ),
@@ -236,14 +372,319 @@ class RoundTool extends StatelessWidget {
 }
 
 class SmallLabel extends StatelessWidget {
-  const SmallLabel(this.text, {super.key, this.color = muted});
+  const SmallLabel(this.text, {super.key, this.color});
   final String text;
-  final Color color;
+  final Color? color;
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: mono(11, color: color),
+    style: mono(13, color: color ?? palette(context).muted),
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
+  );
+}
+
+class ActionPill extends StatelessWidget {
+  const ActionPill(
+    this.title, {
+    super.key,
+    required this.onTap,
+    this.icon,
+    this.primary = false,
+    this.selected,
+  });
+  final String title;
+  final VoidCallback? onTap;
+  final IconData? icon;
+  final bool primary;
+  final bool? selected;
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    final foreground = onTap == null
+        ? colors.muted
+        : primary
+        ? colors.paper
+        : selected == true
+        ? colors.accent
+        : colors.ink;
+    return SpringTap(
+      label: title,
+      selected: selected,
+      hint: false,
+      onTap: onTap,
+      radius: 30,
+      child: AnimatedContainer(
+        duration: motionTime(context, stateDuration),
+        curve: stateEase,
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: onTap != null && primary
+              ? colors.ink
+              : selected == true
+              ? colors.accentWash
+              : colors.fill,
+          borderRadius: BorderRadius.circular(30),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              TweenAnimationBuilder<Color?>(
+                duration: motionTime(context, stateDuration),
+                curve: stateEase,
+                tween: ColorTween(end: foreground),
+                builder: (context, color, _) => softSwap(
+                  context,
+                  child: Icon(
+                    icon,
+                    key: ValueKey(icon),
+                    color: color,
+                    size: 16,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: AnimatedDefaultTextStyle(
+                duration: motionTime(context, stateDuration),
+                curve: stateEase,
+                style: type(14, color: foreground, weight: FontWeight.w600),
+                child: softSwap(
+                  context,
+                  child: Text(
+                    title,
+                    key: ValueKey(title),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ModeSelector extends StatelessWidget {
+  const ModeSelector(
+    this.labels,
+    this.index,
+    this.onChanged, {
+    super.key,
+    this.enabled = true,
+  });
+  final List<String> labels;
+  final int index;
+  final ValueChanged<int> onChanged;
+  final bool enabled;
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    final scale = MediaQuery.textScalerOf(context);
+    final radius = BorderRadius.circular(32);
+    final width =
+        labels.length *
+        (36 +
+            scale.scale(14) *
+                labels
+                    .map((label) => label.length)
+                    .reduce((left, right) => left > right ? left : right));
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.fill.withValues(alpha: .68),
+          borderRadius: radius,
+          border: Border.all(color: colors.line.withValues(alpha: .56)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Stack(
+            children: [
+              if (index >= 0)
+                Positioned.fill(
+                  child: AnimatedAlign(
+                    duration: motionTime(context, 250),
+                    curve: cleanEase,
+                    alignment: Alignment(
+                      labels.length < 2
+                          ? 0
+                          : -1 + 2 * index / (labels.length - 1),
+                      0,
+                    ),
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / labels.length,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: radius,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              colors.surface,
+                              Color.lerp(colors.surface, colors.fill, .24)!,
+                            ],
+                          ),
+                          border: Border.all(
+                            color: colors.high
+                                ? colors.ink
+                                : white.withValues(
+                                    alpha: colors.dark ? .23 : .92,
+                                  ),
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x2209101c),
+                              offset: Offset(0, 1),
+                              blurRadius: 3,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Row(
+                children: [
+                  for (final (number, label) in labels.indexed)
+                    Expanded(
+                      child: SpringTap(
+                        key: ValueKey('segment-$label'),
+                        label: label,
+                        hint: false,
+                        selected: number == index,
+                        onTap: enabled
+                            ? () {
+                                if (number != index) onChanged(number);
+                              }
+                            : null,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 38),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 5,
+                            ),
+                            child: Center(
+                              child: AnimatedDefaultTextStyle(
+                                duration: motionTime(context, stateDuration),
+                                curve: stateEase,
+                                style: type(
+                                  14,
+                                  color: number == index
+                                      ? colors.ink
+                                      : colors.muted,
+                                  weight: FontWeight.w600,
+                                ),
+                                child: Text(label, textAlign: TextAlign.center),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class StudioRow extends StatelessWidget {
+  const StudioRow({
+    super.key,
+    required this.title,
+    this.detail,
+    this.leading,
+    this.trailing,
+    this.onTap,
+  });
+  final String title;
+  final String? detail;
+  final Widget? leading, trailing;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    final content = Container(
+      constraints: const BoxConstraints(minHeight: 58),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      child: Row(
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 13)],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: type(16, color: colors.ink, weight: FontWeight.w600),
+                ),
+                if (detail != null && detail!.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    detail!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: type(13, color: colors.muted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null || onTap != null) ...[
+            const SizedBox(width: 6),
+            trailing ??
+                Icon(
+                  CupertinoIcons.chevron_forward,
+                  size: 15,
+                  color: colors.muted,
+                ),
+          ],
+        ],
+      ),
+    );
+    return onTap == null
+        ? content
+        : SpringTap(
+            label: [title, ?detail].join('，'),
+            onTap: onTap,
+            hint: false,
+            child: content,
+          );
+  }
+}
+
+BoxDecoration fieldDecoration(BuildContext context) => BoxDecoration(
+  color: palette(context).surface.withValues(alpha: .79),
+  border: Border.all(color: palette(context).line.withValues(alpha: .82)),
+  borderRadius: BorderRadius.circular(24),
+);
+
+class CopyText extends StatelessWidget {
+  const CopyText(this.text, {super.key, this.style});
+  final String text;
+  final TextStyle? style;
+  @override
+  Widget build(BuildContext context) => SelectableRegion(
+    selectionControls: cupertinoTextSelectionHandleControls,
+    contextMenuBuilder: (context, state) =>
+        CupertinoAdaptiveTextSelectionToolbar.buttonItems(
+          buttonItems: state.contextMenuButtonItems,
+          anchors: state.contextMenuAnchors,
+        ),
+    child: Text(text, style: style),
   );
 }

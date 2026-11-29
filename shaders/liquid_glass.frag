@@ -1,32 +1,39 @@
 #include <flutter/runtime_effect.glsl>
 
-uniform vec2 uSize;
-uniform float uPadding;
-uniform float uDropX;
-uniform float uStretch;
+uniform vec2 uLens;
+uniform vec2 uBar;
+uniform vec2 uOrigin;
+uniform float uPad;
+uniform float uDark;
+uniform float uRail;
 uniform sampler2D uScene;
 out vec4 fragColor;
 
+vec3 scene(vec2 pixel) {
+  vec2 texel = .5 / (uBar + 2.0 * uPad);
+  vec2 uv = clamp((pixel + uPad) / (uBar + 2.0 * uPad), texel, 1.0 - texel);
+  vec4 sampleColor = texture(uScene, uv);
+  return sampleColor.rgb + (1.0 - sampleColor.a) * mix(vec3(.965), vec3(.09), uDark);
+}
+
 void main() {
   vec2 point = FlutterFragCoord().xy;
-  vec2 halfSize = uSize * 0.5;
-  float radius = halfSize.y;
-  vec2 centered = point - halfSize;
-  vec2 axis = vec2(clamp(centered.x, radius-halfSize.x, halfSize.x-radius), 0.0);
-  vec2 edge = (centered-axis) / radius;
-  float rim = smoothstep(0.52,1.0,length(edge));
-  vec2 drop = (point-vec2(uDropX,23.0)) / vec2(19.0+uStretch,19.0-0.22*uStretch);
-  float distance = dot(drop,drop);
-  float aperture = 1.0-smoothstep(0.86,1.03,distance);
-  vec3 normal = normalize(vec3(drop, sqrt(max(0.03,1.0-distance))));
-  vec3 ray = refract(vec3(0.0,0.0,-1.0),normal,1.0/1.333);
-  vec2 offset = -edge * rim * 6.0 + aperture * 12.0 * ray.xy / max(0.25,-ray.z);
-  vec2 uv = (point + uPadding + offset) / (uSize + 2.0*uPadding);
-  vec4 sampled = texture(uScene, clamp(uv,0.0,1.0));
-  vec3 base = sampled.rgb + (1.0-sampled.a) * vec3(.973,.977,.966);
-  base = mix(base,vec3(.94,.98,.97),.065 + .08*rim);
-  base = mix(base,vec3(.50,.77,.69),aperture*.16);
-  float shine = pow(max(dot(normal,normalize(vec3(-.48,-.72,.55))),0.0),13.0);
-  base = mix(base,vec3(1.0),aperture * shine*.67);
-  fragColor = vec4(base,1.0);
+  vec2 halfSize = .5 * uLens;
+  float radius = min(halfSize.x, halfSize.y);
+  vec2 local = point - halfSize;
+  vec2 spine = clamp(local, -(halfSize - radius), halfSize - radius);
+  vec2 edge = (local - spine) / max(radius, 1.0);
+  float depth = clamp(dot(edge, edge), 0.0, 1.0);
+  float rim = smoothstep(.32, .98, depth);
+  vec3 normal = normalize(vec3(edge, sqrt(max(.028, 1.0 - depth))));
+  vec3 ray = refract(vec3(0.0, 0.0, -1.0), normal, 1.0 / 1.42);
+  vec2 bend = mix(16.0, 12.0, uRail) * ray.xy / max(.35, -ray.z);
+  vec2 at = uOrigin + point + bend;
+  vec3 light = scene(at);
+  vec3 tint = mix(vec3(.96, .975, 1.0), vec3(.095, .11, .135), uDark);
+  vec3 glass = mix(light, tint, mix(.115, .055, uRail) + .035 * uDark);
+  float reflection = pow(max(0.0, dot(normal, normalize(vec3(-.48, -.73, .48)))), 10.0);
+  glass = mix(glass, vec3(1.0), (.21 * reflection + .065 * rim) * mix(1.0, .64, uRail));
+  float alpha = mix(.34 + .56 * smoothstep(.20, .87, depth), .27 + .56 * rim, uRail);
+  fragColor = vec4(glass * alpha, alpha);
 }

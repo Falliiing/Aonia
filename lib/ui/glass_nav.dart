@@ -1,11 +1,16 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import 'design.dart';
+import 'nav_follower.dart';
+import 'nav_geometry.dart';
+import 'nav_lens.dart';
+import 'nav_tab_face.dart';
 import 'water_scene.dart';
 
 class GlassNav extends StatefulWidget {
@@ -14,7 +19,7 @@ class GlassNav extends StatefulWidget {
     required this.index,
     required this.onSelect,
     required this.scene,
-  });
+  }) : assert(index >= 0 && index < NavGeometry.count);
   final int index;
   final ValueChanged<int> onSelect;
   final WaterSceneLink scene;
@@ -22,26 +27,30 @@ class GlassNav extends StatefulWidget {
   State<GlassNav> createState() => _GlassNavState();
 }
 
-class _GlassNavState extends State<GlassNav>
-    with SingleTickerProviderStateMixin {
-  static const padding = 9.0;
+class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   static const items = [
-    (Icons.explore_outlined, '推荐'),
-    (Icons.bar_chart_rounded, '榜单'),
-    (Icons.favorite_border_rounded, '喜欢'),
-    (Icons.person_outline_rounded, '我的'),
+    (CupertinoIcons.compass, CupertinoIcons.compass_fill, '推荐'),
+    (CupertinoIcons.search, CupertinoIcons.search, '搜索'),
+    (
+      CupertinoIcons.bubble_left_bubble_right,
+      CupertinoIcons.bubble_left_bubble_right_fill,
+      '私信',
+    ),
+    (CupertinoIcons.person, CupertinoIcons.person_fill, '主页'),
   ];
-  static Future<ui.FragmentProgram>? _program;
-  late final _position = AnimationController.unbounded(
-    vsync: this,
-    value: widget.index.toDouble(),
-  );
-  final _image = ValueNotifier<ui.Image?>(null);
-  final _target = GlobalKey();
-  ui.FragmentShader? _shader;
-  bool _queued = false, _dragging = false;
-  late int _settlingTo = widget.index;
-  double _width = 0, _ratio = 1, _grabOffset = 0;
+  final _target = GlobalKey(), _image = ValueNotifier<ui.Image?>(null);
+  late final _position = NavFollower(this, widget.index.toDouble());
+  late final _contact = AnimationController.unbounded(vsync: this);
+  late final _motion = Listenable.merge([_position, _contact]);
+  final _nodes = List.generate(items.length, (_) => FocusNode());
+  ui.FragmentShader? _shader, _railShader;
+  int? _finger, _pending, _focus, _hover;
+  VelocityTracker? _tracker;
+  bool _dragging = false, _queued = false;
+  late int _destination = widget.index;
+  double _width = 0, _ratio = 1, _start = 0, _dragTarget = 0;
+  Offset _down = Offset.zero;
+
   @override
   void initState() {
     super.initState();
@@ -51,14 +60,17 @@ class _GlassNavState extends State<GlassNav>
 
   Future<void> _load() async {
     try {
-      final program = await (_program ??= ui.FragmentProgram.fromAsset(
+      final program = await ui.FragmentProgram.fromAsset(
         'shaders/liquid_glass.frag',
-      ));
+      );
       if (!mounted) return;
-      setState(() => _shader = program.fragmentShader());
+      setState(() {
+        _shader = program.fragmentShader();
+        _railShader = program.fragmentShader();
+      });
       _captureSoon();
-    } catch (_) {
-      _program = null;
+    } on Exception {
+      return;
     }
   }
 
@@ -68,46 +80,133 @@ class _GlassNavState extends State<GlassNav>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _queued = false;
       if (!mounted || MediaQuery.highContrastOf(context)) return;
-      final box = _target.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.hasSize) return;
-      final next = widget.scene.sample(box, padding, _ratio);
-      if (next == null) return;
-      final old = _image.value;
-      _image.value = next;
-      old?.dispose();
+      final target = _target.currentContext?.findRenderObject();
+      if (target is! RenderBox || !target.hasSize) return;
+      final next = widget.scene.sample(target, NavLens.capturePad, _ratio);
+      if (next != null) {
+        final old = _image.value;
+        _image.value = next;
+        old?.dispose();
+      }
     });
   }
 
-  void _settle(int index, [double? velocity]) {
-    _settlingTo = index;
+  void _inflate(double end, {bool pop = false}) {
     if (quiet(context)) {
-      _position.value = index.toDouble();
+      _contact.value = 0;
       return;
     }
-    _position.animateWith(
+    final velocity = pop
+        ? math.max(_contact.velocity, 22 * (1 - _contact.value.clamp(0.0, 1.0)))
+        : _contact.velocity;
+    if (_contact.value == end && velocity == 0) {
+      _contact.stop();
+      return;
+    }
+    _contact.animateWith(
       SpringSimulation(
         SpringDescription.withDurationAndBounce(
-          duration: const Duration(milliseconds: 330),
-          bounce: .12,
+          duration: Duration(milliseconds: end == 0 ? 320 : 220),
+          bounce: end == 0 ? .32 : .18,
         ),
-        _position.value,
-        index.toDouble(),
-        velocity ?? _position.velocity,
+        _contact.value,
+        end,
+        velocity,
         snapToEnd: true,
       ),
     );
   }
 
-  void _select(int index, [double? velocity]) {
+  void _finish(int index, {bool commit = true, bool keyboard = false}) {
+    _finger = null;
+    _pending = null;
+    _tracker = null;
     _dragging = false;
-    _settle(index, velocity);
-    if (index != widget.index) widget.onSelect(index);
+    _destination = index;
+    if (quiet(context)) {
+      _position.jumpTo(index.toDouble());
+      _contact.value = 0;
+    } else {
+      _inflate(0, pop: !keyboard && commit && index != widget.index);
+      _position.aim(index.toDouble(), tracking: false);
+    }
+    if (commit && widget.index != index) widget.onSelect(index);
   }
 
-  void _cancelDrag() {
-    if (!_dragging) return;
+  void _onDown(PointerDownEvent event) {
+    if (_finger != null || event.buttons != kPrimaryButton) return;
+    _finger = event.pointer;
+    if (_hover != null) setState(() => _hover = null);
+    _down = event.localPosition;
     _dragging = false;
-    _settle(widget.index);
+    final geometry = _frame(_width, quiet(context));
+    final at = NavGeometry.tabAt(_down.dx - geometry.barShift, _width);
+    _pending = at.round().clamp(0, items.length - 1);
+    _start =
+        geometry.lens
+            .shift(Offset(geometry.barShift, 0))
+            .inflate(2)
+            .contains(_down)
+        ? _position.value
+        : at;
+    _dragTarget = _start;
+    _tracker = VelocityTracker.withKind(event.kind)
+      ..addPosition(event.timeStamp, event.position);
+    _position.aim(_position.value, tracking: true);
+    _inflate(1);
+  }
+
+  void _onMove(PointerMoveEvent event) {
+    if (_finger != event.pointer) return;
+    _tracker?.addPosition(event.timeStamp, event.position);
+    final distance = event.localPosition - _down;
+    if (!_dragging) {
+      if (distance.dy.abs() > 10 && distance.dy.abs() > distance.dx.abs()) {
+        _finish(widget.index, commit: false);
+        return;
+      }
+      if (distance.dx.abs() < 5) return;
+      _dragging = true;
+    }
+    _dragTarget = _start + distance.dx / NavGeometry.slot(_width);
+    if (quiet(context)) {
+      _position.jumpTo(_dragTarget.clamp(0.0, items.length - 1.0));
+    } else {
+      _position.aim(_dragTarget, tracking: true);
+    }
+  }
+
+  void _onUp(PointerUpEvent event) {
+    if (_finger != event.pointer) return;
+    if (!_dragging) {
+      _finish(_pending ?? widget.index);
+      return;
+    }
+    _tracker?.addPosition(event.timeStamp, event.position);
+    final velocity =
+        ((_tracker?.getVelocity().pixelsPerSecond.dx ?? 0) /
+                NavGeometry.slot(_width))
+            .clamp(-9.0, 9.0);
+    final released =
+        _start + (event.localPosition.dx - _down.dx) / NavGeometry.slot(_width);
+    final projected =
+        released + (quiet(context) ? 0.0 : (velocity * .035).clamp(-.30, .30));
+    _finish(projected.round().clamp(0, items.length - 1));
+  }
+
+  void _updateHover(Offset? pointer) {
+    int? next;
+    if (pointer != null && _finger == null && _width > 0) {
+      final shift = NavGeometry.measure(_width, _position.value).barShift;
+      final local = pointer - Offset(shift, 0);
+      if (NavGeometry.rail(_width).contains(local)) {
+        next = NavGeometry.tabAt(
+          local.dx,
+          _width,
+        ).round().clamp(0, items.length - 1);
+      }
+    }
+    if (_hover != next) setState(() => _hover = next);
   }
 
   @override
@@ -118,162 +217,204 @@ class _GlassNavState extends State<GlassNav>
       widget.scene.onChanged = _captureSoon;
       _captureSoon();
     }
-    if (oldWidget.index != widget.index && _settlingTo != widget.index) {
-      _dragging = false;
-      _settle(widget.index);
+    if (oldWidget.index != widget.index &&
+        (_finger != null || _destination != widget.index)) {
+      _finish(widget.index, commit: false);
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _ratio = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0);
-    if (quiet(context) && !_dragging) _position.value = widget.index.toDouble();
+    _ratio = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 4.0);
+    if (quiet(context)) {
+      _position.jumpTo(
+        _dragging
+            ? _dragTarget.clamp(0.0, items.length - 1.0)
+            : widget.index.toDouble(),
+      );
+      _contact.value = 0;
+    }
     _captureSoon();
   }
 
   @override
   void dispose() {
     widget.scene.onChanged = null;
+    for (final node in _nodes) {
+      node.dispose();
+    }
+    _position.dispose();
+    _contact.dispose();
     _image.value?.dispose();
     _image.dispose();
     _shader?.dispose();
-    _position.dispose();
+    _railShader?.dispose();
     super.dispose();
+  }
+
+  void _keyboard(int index) {
+    _nodes[index].requestFocus();
+    _finish(index, keyboard: true);
+  }
+
+  NavGeometry _frame(double width, bool reduced) => NavGeometry.measure(
+    width,
+    _position.value,
+    contact: _contact.value,
+    speed: _position.velocity,
+    reduced: reduced,
+  );
+
+  Widget _tab(int index, NavGeometry frame, StudioPalette colors) {
+    final item = items[index],
+        proximity = (1.0 - (frame.position - index).abs()).clamp(0.0, 1.0);
+    return Expanded(
+      child: Semantics(
+        key: ValueKey('nav-$index'),
+        label: item.$3,
+        button: true,
+        selected: index == widget.index,
+        inMutuallyExclusiveGroup: true,
+        onTap: () => _finish(index),
+        excludeSemantics: true,
+        child: FocusableActionDetector(
+          focusNode: _nodes[index],
+          mouseCursor: SystemMouseCursors.click,
+          onShowFocusHighlight: (show) => setState(() {
+            if (show) {
+              _focus = index;
+            } else if (_focus == index) {
+              _focus = null;
+            }
+          }),
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.arrowRight): _Step(1),
+            SingleActivator(LogicalKeyboardKey.arrowLeft): _Step(-1),
+          },
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _keyboard(index);
+                return null;
+              },
+            ),
+            _Step: CallbackAction<_Step>(
+              onInvoke: (intent) {
+                _keyboard((index + intent.delta).clamp(0, items.length - 1));
+                return null;
+              },
+            ),
+          },
+          child: NavTabFace(
+            index: index,
+            item: item,
+            proximity: proximity,
+            hovered: _hover == index && index != widget.index,
+            focused: _focus == index,
+            colors: colors,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final high = MediaQuery.highContrastOf(context);
+    final colors = palette(context), reduce = quiet(context);
     return LayoutBuilder(
       builder: (context, bounds) {
         if (_width != bounds.maxWidth) {
           _width = bounds.maxWidth;
           _captureSoon();
         }
-        final slot = (_width - 12) / items.length;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(40),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x200e3027),
-                blurRadius: 17,
-                offset: Offset(0, 5),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(40),
-            child: SizedBox(
-              key: _target,
-              height: 66,
+        return SizedBox(
+          key: _target,
+          height: NavGeometry.height,
+          child: ClipPath(
+            clipper: _DockHitPath(_motion, (width) => _frame(width, reduce)),
+            clipBehavior: Clip.none,
+            child: MouseRegion(
+              onEnter: (event) => _updateHover(event.localPosition),
+              onHover: (event) => _updateHover(event.localPosition),
+              onExit: (_) => _updateHover(null),
               child: Listener(
-                onPointerCancel: (_) => _cancelDrag(),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  dragStartBehavior: DragStartBehavior.down,
-                  onHorizontalDragStart: (details) {
-                    _dragging = true;
-                    _position.stop();
-                    final at = (details.localPosition.dx - 6) / slot - .5;
-                    _grabOffset = (at - _position.value).abs() <= .5
-                        ? _position.value - at
-                        : 0;
-                  },
-                  onHorizontalDragUpdate: (details) {
-                    if (!_dragging) return;
-                    _position.value =
-                        ((details.localPosition.dx - 6) / slot -
-                                .5 +
-                                _grabOffset)
-                            .clamp(0.0, 3.0);
-                  },
-                  onHorizontalDragCancel: _cancelDrag,
-                  onHorizontalDragEnd: (details) {
-                    if (!_dragging) return;
-                    final velocity = (details.primaryVelocity ?? 0) / slot;
-                    final projected =
-                        _position.value +
-                        (quiet(context)
-                            ? 0.0
-                            : (velocity * .055).clamp(-.55, .55));
-                    _select(
-                      projected.round().clamp(0, 3),
-                      velocity.clamp(-10, 10),
+                onPointerDown: _onDown,
+                onPointerMove: _onMove,
+                onPointerUp: (event) {
+                  _onUp(event);
+                  if (event.kind == PointerDeviceKind.mouse) {
+                    _updateHover(event.localPosition);
+                  }
+                },
+                onPointerCancel: (event) {
+                  if (event.pointer == _finger) {
+                    _finish(widget.index, commit: false);
+                  }
+                },
+                behavior: HitTestBehavior.opaque,
+                child: AnimatedBuilder(
+                  animation: _motion,
+                  builder: (context, _) {
+                    final frame = _frame(_width, reduce);
+                    return Transform.translate(
+                      key: const ValueKey('dock-offset'),
+                      offset: Offset(frame.barShift, 0),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fromRect(
+                            rect: NavGeometry.rail(_width),
+                            child: CustomPaint(
+                              key: const ValueKey('glass-rail'),
+                              painter: NavLens(
+                                _railShader,
+                                _image,
+                                frame,
+                                _width,
+                                colors,
+                                0,
+                                rail: true,
+                              ),
+                            ),
+                          ),
+                          Positioned.fromRect(
+                            rect: frame.lens,
+                            child: CustomPaint(
+                              key: const ValueKey('glass-lens'),
+                              painter: NavLens(
+                                _shader,
+                                _image,
+                                frame,
+                                _width,
+                                colors,
+                                _contact.value,
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: NavGeometry.inset,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (
+                                  var index = 0;
+                                  index < items.length;
+                                  index++
+                                )
+                                  _tab(index, frame, colors),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     );
                   },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          key: const ValueKey('water-optics'),
-                          painter: _Optics(_shader, _image, _position, high),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          children: [
-                            for (final (index, item) in items.indexed)
-                              Expanded(
-                                child: SpringTap(
-                                  key: ValueKey('nav-$index'),
-                                  label: item.$2,
-                                  selected: index == widget.index,
-                                  hint: false,
-                                  radius: 32,
-                                  onTap: () => _select(index),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        item.$1,
-                                        size: 21,
-                                        color: index == widget.index
-                                            ? pine
-                                            : ink,
-                                        shadows: const [
-                                          Shadow(
-                                            color: Colors.white,
-                                            blurRadius: 3,
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 7),
-                                      Flexible(
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            item.$2,
-                                            style:
-                                                type(
-                                                  11,
-                                                  weight: index == widget.index
-                                                      ? FontWeight.w800
-                                                      : FontWeight.w600,
-                                                ).copyWith(
-                                                  shadows: const [
-                                                    Shadow(
-                                                      color: Colors.white,
-                                                      blurRadius: 4,
-                                                    ),
-                                                  ],
-                                                ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
@@ -284,95 +425,31 @@ class _GlassNavState extends State<GlassNav>
   }
 }
 
-class _Optics extends CustomPainter {
-  _Optics(this.shader, this.image, this.position, this.high)
-    : super(repaint: Listenable.merge([image, position]));
-  final ui.FragmentShader? shader;
-  final ValueNotifier<ui.Image?> image;
-  final AnimationController position;
-  final bool high;
+class _DockHitPath extends CustomClipper<Path> {
+  _DockHitPath(Listenable motion, this.frame) : super(reclip: motion);
+  final NavGeometry Function(double width) frame;
+
   @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final capsule = RRect.fromRectAndRadius(
-      rect.deflate(.65),
-      const Radius.circular(40),
-    );
-    final centerX =
-        6 + (size.width - 12) / 4 * (position.value.clamp(-.06, 3.06) + .5);
-    final stretch = math.min(4.0, position.velocity.abs() * .32);
-    final drop = Rect.fromCenter(
-      center: Offset(centerX, 23),
-      width: 38 + 2 * stretch,
-      height: 38 - .44 * stretch,
-    );
-    final pixels = image.value, program = shader;
-    if (!high && pixels != null && program != null) {
-      program
-        ..setFloat(0, size.width)
-        ..setFloat(1, size.height)
-        ..setFloat(2, _GlassNavState.padding)
-        ..setFloat(3, centerX)
-        ..setFloat(4, stretch)
-        ..setImageSampler(0, pixels);
-      canvas.drawRRect(capsule, Paint()..shader = program);
-    } else {
-      canvas.drawRRect(
-        capsule,
-        Paint()..color = high ? paper : const Color(0x93f6faf7),
+  Path getClip(Size size) {
+    final current = frame(size.width);
+    final offset = Offset(current.barShift, 0);
+    final path = Path();
+    for (final bounds in [NavGeometry.rail(size.width), current.lens]) {
+      path.addRRect(
+        RRect.fromRectAndRadius(
+          bounds.shift(offset),
+          Radius.circular(bounds.height / 2),
+        ),
       );
     }
-    canvas.drawRRect(
-      capsule,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x59ffffff), Color(0x12ffffff), Color(0x28d5e6df)],
-        ).createShader(rect),
-    );
-    canvas.drawRRect(
-      capsule,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = high ? muted : const Color(0xbbffffff),
-    );
-    canvas.drawOval(
-      drop,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: high
-              ? [acid, acid]
-              : const [Color(0x449fc6b3), Color(0x1bddf6dd), Color(0x65689c8b)],
-        ).createShader(drop),
-    );
-    canvas.drawOval(
-      drop,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = high ? pine : const Color(0xa985a99b),
-    );
-    canvas.drawArc(
-      drop.deflate(1.4),
-      3.55,
-      1.4,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 1.6
-        ..color = const Color(0xdfffffff),
-    );
+    return path;
   }
 
   @override
-  bool shouldRepaint(_Optics old) =>
-      old.shader != shader ||
-      old.high != high ||
-      old.position != position ||
-      old.image != image;
+  bool shouldReclip(_DockHitPath oldClipper) => oldClipper.frame != frame;
+}
+
+class _Step extends Intent {
+  const _Step(this.delta);
+  final int delta;
 }

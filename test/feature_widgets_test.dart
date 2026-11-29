@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:aonia/api/netease.dart';
 import 'package:aonia/studio/controller.dart';
+import 'package:aonia/ui/design.dart';
 import 'package:aonia/ui/feature_form.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'support/studio_fixture.dart';
 import 'widget_test.dart' show launch, keyed;
@@ -57,7 +58,12 @@ void main() {
       ]);
       expect(find.text('已完成'), findsOneWidget);
       await tap(tester, keyed('feature-row-0'));
-      expect(tester.widget<TextFormField>(keyed('field-id')).initialValue, '9');
+      expect(
+        tester
+            .widget<GlassInput>(keyed('field-id'))
+            .initialValue,
+        '9',
+      );
       expect(calls, hasLength(1));
     },
   );
@@ -169,7 +175,7 @@ void main() {
       addTearDown(studio.dispose);
       var picked = false;
       await tester.pumpWidget(
-        MaterialApp(
+        CupertinoApp(
           home: FeatureForm(
             studio: studio,
             endpoint: Endpoint.cloud,

@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
 import '../studio/controller.dart';
@@ -7,12 +9,133 @@ import 'feature_account.dart';
 import 'feature_layout.dart';
 import 'frosted.dart';
 import 'social_profile.dart';
+import 'social_post.dart';
 import 'social_widgets.dart';
 
+class MessagesPage extends StatefulWidget {
+  const MessagesPage({super.key, required this.studio});
+  final StudioController studio;
+  @override
+  State<MessagesPage> createState() => _MessagesPageState();
+}
+
+class _MessagesPageState extends State<MessagesPage> {
+  late final api = SocialApi(widget.studio.backend.runFeature);
+  late Future<SocialUser?> viewer = api.me();
+  int mode = 0;
+  void reload() => setState(() => viewer = api.me());
+  Future<void> login() async {
+    await openSocial(
+      context,
+      QrAccountPage(call: widget.studio.backend.runFeature),
+    );
+    if (mounted) reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final side = pageInset(MediaQuery.sizeOf(context).width);
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(side, 13, side, 8),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 7,
+                children: [
+                  Text('消息', style: type(30, weight: FontWeight.w700)),
+                  ModeSelector(
+                    const ['私信', '朋友圈'],
+                    mode,
+                    (value) => setState(() => mode = value),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: FutureBuilder<SocialUser?>(
+                future: viewer,
+                builder: (context, result) {
+                  final account = result.data;
+                  return softSwap(
+                    context,
+                    expand: true,
+                    child: result.connectionState != ConnectionState.done
+                        ? const Center(child: GlassActivity())
+                        : result.hasError
+                        ? Center(
+                            child: SocialNotice(
+                              socialError(result.error),
+                              onAction: reload,
+                            ),
+                          )
+                        : account == null
+                        ? Center(
+                            child: SocialNotice(
+                              key: ValueKey(mode),
+                              mode == 0 ? '登录后查看私信' : '登录后查看朋友圈',
+                              label: '扫码登录',
+                              icon: mode == 0
+                                  ? CupertinoIcons.envelope
+                                  : CupertinoIcons.person_2,
+                              onAction: login,
+                            ),
+                          )
+                        : mode == 0
+                        ? InboxPage(
+                            studio: widget.studio,
+                            viewer: account,
+                            embedded: true,
+                          )
+                        : SocialFeed<SocialPost>(
+                            key: ValueKey('friends-${account.id}'),
+                            start: -1,
+                            bottom: dockClearance(
+                              widget.studio.current != null,
+                            ),
+                            load: (before, _) => api.posts(before),
+                            identity: (item) => item.id,
+                            empty: '朋友圈还没有动态',
+                            row: (item, items) => PostRow(
+                              item,
+                              key: ValueKey('friend-post-${item.id}'),
+                              onAuthor: () => openSocial(
+                                context,
+                                ProfilePage(
+                                  studio: widget.studio,
+                                  peer: item.author,
+                                ),
+                              ),
+                            ),
+                          ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class InboxPage extends StatefulWidget {
-  const InboxPage({super.key, required this.studio, required this.viewer});
+  const InboxPage({
+    super.key,
+    required this.studio,
+    required this.viewer,
+    this.embedded = false,
+  });
   final StudioController studio;
   final SocialUser viewer;
+  final bool embedded;
   @override
   State<InboxPage> createState() => _InboxPageState();
 }
@@ -20,27 +143,34 @@ class InboxPage extends StatefulWidget {
 class _InboxPageState extends State<InboxPage> {
   int revision = 0;
   @override
-  Widget build(BuildContext context) => FeatureFrame(
-    name: '私信',
-    child: SocialFeed<SocialThread>(
+  Widget build(BuildContext context) {
+    final content = SocialFeed<SocialThread>(
       key: ValueKey(revision),
+      bottom: widget.embedded
+          ? dockClearance(widget.studio.current != null)
+          : 28,
       load: (offset, _) =>
           SocialApi(widget.studio.backend.runFeature)
               .inbox(widget.viewer.id, offset),
       identity: (item) => item.peer.id,
       empty: '暂无私信',
-      row: (item, items) => ListTile(
+      row: (item, items) => StudioRow(
         key: ValueKey('thread-${item.peer.id}'),
-        contentPadding: EdgeInsets.zero,
         leading: SocialImage(item.peer.avatar),
-        title: Text(item.peer.name),
-        subtitle: Text(
-          item.preview,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: item.peer.name,
+        detail: item.preview,
         trailing: item.unread > 0
-            ? Badge(label: Text(item.unread > 99 ? '99+' : '${item.unread}'))
+            ? Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: palette(context).accentWash,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  item.unread > 99 ? '99+' : '${item.unread}',
+                  style: mono(12, color: palette(context).accent),
+                ),
+              )
             : null,
         onTap: () async {
           await openSocial(
@@ -54,8 +184,9 @@ class _InboxPageState extends State<InboxPage> {
           if (mounted) setState(() => revision++);
         },
       ),
-    ),
-  );
+    );
+    return widget.embedded ? content : FeatureFrame(name: '私信', child: content);
+  }
 }
 
 class ConversationPage extends StatefulWidget {
@@ -167,7 +298,19 @@ class _ConversationPageState extends State<ConversationPage> {
         timeline.insert(0, SocialMessage(arriving!, viewer!.id, text, now));
         draft.clear();
       });
-      if (scroll.hasClients) scroll.jumpTo(0);
+      if (scroll.hasClients) {
+        if (quiet(context)) {
+          scroll.jumpTo(0);
+        } else {
+          unawaited(
+            scroll.animateTo(
+              0,
+              duration: motionTime(context, stateDuration),
+              curve: stateEase,
+            ),
+          );
+        }
+      }
     } catch (error) {
       if (mounted) setState(() => sendError = socialError(error));
     } finally {
@@ -187,182 +330,225 @@ class _ConversationPageState extends State<ConversationPage> {
     final peer = widget.peer;
     return FeatureFrame(
       name: peer.name,
-      trailing: RoundTool(
-        label: '查看主页',
-        icon: Icons.person_outline_rounded,
-        onTap: () =>
-            openSocial(context, ProfilePage(studio: widget.studio, peer: peer)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RoundTool(
+            label: '刷新对话',
+            icon: CupertinoIcons.refresh,
+            onTap: loading || sending ? null : () => read(refresh: true),
+          ),
+          RoundTool(
+            label: '查看主页',
+            icon: CupertinoIcons.person,
+            onTap: () => openSocial(
+              context,
+              ProfilePage(studio: widget.studio, peer: peer),
+            ),
+          ),
+        ],
       ),
-      child: guest
-          ? Center(
-              child: SocialNotice(
-                '登录后查看私信',
-                label: '扫码登录',
-                onAction: () async {
-                  await openSocial(
-                    context,
-                    QrAccountPage(call: widget.studio.backend.runFeature),
-                  );
-                  if (mounted) read(refresh: true);
-                },
-              ),
-            )
-          : Column(
-              children: [
-                Expanded(
-                  child: initial
-                      ? const Center(child: CircularProgressIndicator())
-                      : readError != null && timeline.isEmpty
-                      ? Center(
-                          child: SocialNotice(
-                            readError!,
-                            onAction: () => read(refresh: true),
-                          ),
-                        )
-                      : RefreshIndicator(
-                          onRefresh: () => read(refresh: true),
-                          child: ListView.builder(
-                            controller: scroll,
-                            reverse: true,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.all(16),
-                            itemCount: timeline.length + 1,
-                            itemBuilder: (context, index) {
-                              if (index == timeline.length) {
-                                if (readError != null) {
-                                  return SocialNotice(
-                                    readError!,
-                                    onAction: () => read(refresh: retryRefresh),
-                                  );
-                                }
-                                if (loading) {
-                                  return const Center(
-                                    child: CircularProgressIndicator(),
-                                  );
-                                }
-                                if (timeline.isEmpty) {
-                                  return const SocialNotice('暂无聊天记录');
-                                }
-                                return next == null
-                                    ? const SizedBox.shrink()
-                                    : TextButton(
-                                        onPressed: read,
-                                        child: const Text('更早的消息'),
-                                      );
-                              }
-                              final message = timeline[index],
-                                  mine = message.sender == viewer?.id;
-                              final bubble = Align(
-                                key: ValueKey('message-${message.id}'),
-                                alignment: mine
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: Container(
-                                  constraints: BoxConstraints(
-                                    maxWidth:
-                                        MediaQuery.sizeOf(context).width * .73,
-                                  ),
-                                  margin: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 15,
-                                    vertical: 11,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: mine
-                                        ? const Color(0xffdcefd6)
-                                        : const Color(0xffe9ede8),
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                  child: SelectableText(
-                                    message.text,
-                                    style: type(15),
-                                  ),
-                                ),
-                              );
-                              if (message.id != arriving || quiet(context)) {
-                                return bubble;
-                              }
-                              return TweenAnimationBuilder<double>(
-                                key: ValueKey('arrival-${message.id}'),
-                                duration: const Duration(milliseconds: 155),
-                                curve: cleanEase,
-                                tween: Tween(begin: 0, end: 1),
-                                onEnd: () {
-                                  if (arriving == message.id) arriving = null;
-                                },
-                                builder: (context, value, child) => Opacity(
-                                  opacity: value,
-                                  child: Transform.translate(
-                                    offset: Offset(0, 5 * (1 - value)),
-                                    child: child,
-                                  ),
-                                ),
-                                child: bubble,
-                              );
-                            },
-                          ),
-                        ),
+      child: softSwap(
+        context,
+        expand: true,
+        child: guest
+            ? Center(
+                child: SocialNotice(
+                  '登录后查看私信',
+                  label: '扫码登录',
+                  onAction: () async {
+                    await openSocial(
+                      context,
+                      QrAccountPage(call: widget.studio.backend.runFeature),
+                    );
+                    if (mounted) read(refresh: true);
+                  },
                 ),
-                if (sendError != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 5,
-                    ),
-                    child: Text(
-                      sendError!,
-                      style: type(
-                        13,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: softSwap(
+                      context,
+                      expand: true,
+                      child: initial
+                          ? const Center(
+                              key: ValueKey('loading'),
+                              child: GlassActivity(),
+                            )
+                          : readError != null && timeline.isEmpty
+                          ? Center(
+                              key: const ValueKey('error'),
+                              child: SocialNotice(
+                                readError!,
+                                onAction: () => read(refresh: true),
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: scroll,
+                              reverse: true,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.all(16),
+                              itemCount: timeline.length + 1,
+                              itemBuilder: (context, index) {
+                                if (index == timeline.length) {
+                                  if (readError != null) {
+                                    return softSwap(
+                                      context,
+                                      child: SocialNotice(
+                                        key: const ValueKey('error'),
+                                        readError!,
+                                        onAction: () =>
+                                            read(refresh: retryRefresh),
+                                      ),
+                                    );
+                                  }
+                                  if (loading) {
+                                    return softSwap(
+                                      context,
+                                      child: const Center(
+                                        key: ValueKey('loading'),
+                                        child: GlassActivity(),
+                                      ),
+                                    );
+                                  }
+                                  if (timeline.isEmpty) {
+                                    return softSwap(
+                                      context,
+                                      child: const SocialNotice('暂无聊天记录'),
+                                    );
+                                  }
+                                  return softSwap(
+                                    context,
+                                    child: next == null
+                                        ? const SizedBox.shrink()
+                                        : Center(
+                                            child: ActionPill(
+                                              '更早的消息',
+                                              onTap: read,
+                                            ),
+                                          ),
+                                  );
+                                }
+                                final message = timeline[index],
+                                    mine = message.sender == viewer?.id;
+                                final bubble = Align(
+                                  key: ValueKey('message-${message.id}'),
+                                  alignment: mine
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: Container(
+                                    constraints: BoxConstraints(
+                                      maxWidth:
+                                          MediaQuery.sizeOf(context).width *
+                                          .73,
+                                    ),
+                                    margin: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 15,
+                                      vertical: 11,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: mine
+                                          ? palette(context).accentWash
+                                          : palette(context).surface,
+                                      borderRadius: BorderRadius.circular(23),
+                                    ),
+                                    child: CopyText(
+                                      message.text,
+                                      style: type(15),
+                                    ),
+                                  ),
+                                );
+                                if (message.id != arriving || quiet(context)) {
+                                  return bubble;
+                                }
+                                return TweenAnimationBuilder<double>(
+                                  key: ValueKey('arrival-${message.id}'),
+                                  duration: const Duration(milliseconds: 155),
+                                  curve: cleanEase,
+                                  tween: Tween(begin: 0, end: 1),
+                                  onEnd: () {
+                                    if (arriving == message.id) arriving = null;
+                                  },
+                                  builder: (context, value, child) => Opacity(
+                                    opacity: value,
+                                    child: Transform.translate(
+                                      offset: Offset(0, 5 * (1 - value)),
+                                      child: child,
+                                    ),
+                                  ),
+                                  child: bubble,
+                                );
+                              },
+                            ),
                     ),
                   ),
-                if (viewer != null && peer.id != viewer!.id)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                    child: FrostedSurface(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                key: const ValueKey('message-draft'),
-                                controller: draft,
-                                readOnly: sending,
-                                minLines: 1,
-                                maxLines: 4,
-                                onChanged: (_) => setState(() {}),
-                                decoration: const InputDecoration(
-                                  hintText: '写私信',
-                                  border: InputBorder.none,
+                  reveal(
+                    context,
+                    sendError == null
+                        ? null
+                        : Padding(
+                            key: ValueKey(sendError),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 5,
+                            ),
+                            child: Text(
+                              sendError!,
+                              style: type(13, color: palette(context).error),
+                            ),
+                          ),
+                  ),
+                  reveal(
+                    context,
+                    viewer == null || peer.id == viewer!.id
+                        ? null
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                            child: FrostedSurface(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: GlassInput(
+                                        key: const ValueKey('message-draft'),
+                                        controller: draft,
+                                        readOnly: sending,
+                                        minLines: 1,
+                                        maxLines: 4,
+                                        onChanged: (_) => setState(() {}),
+                                        placeholder: '写私信',
+                                        decoration: null,
+                                      ),
+                                    ),
+                                    RoundTool(
+                                      key: const ValueKey('message-send'),
+                                      label: '发送私信',
+                                      icon: CupertinoIcons.arrow_up_circle_fill,
+                                      color: palette(context).accent,
+                                      onTap:
+                                          sending ||
+                                              loading ||
+                                              draft.text.trim().isEmpty
+                                          ? null
+                                          : send,
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                            RoundTool(
-                              key: const ValueKey('message-send'),
-                              label: '发送私信',
-                              icon: Icons.send_rounded,
-                              color: pine,
-                              onTap:
-                                  sending ||
-                                      loading ||
-                                      draft.text.trim().isEmpty
-                                  ? null
-                                  : send,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                          ),
                   ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 }

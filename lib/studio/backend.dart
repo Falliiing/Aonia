@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 
@@ -19,7 +21,7 @@ abstract interface class StudioBackend {
   AudioOutput get output;
   Future<CollectionSnapshot> collection();
   Future<int> importAudio();
-  Future<void> favorite(StudioTrack track, bool liked);
+  Future<void> favorite(StudioTrack track, bool liked, {bool online = false});
   Future<List<StudioTrack>> cloudFavorites();
   Future<void> play(StudioTrack track);
   Future<List<StudioTrack>> searchCloud(String term);
@@ -77,8 +79,7 @@ class NativeStudio implements StudioBackend {
 
   @override
   Future<CollectionSnapshot> collection() async {
-    final local = (await player.library.tracks())
-        .reversed
+    final local = (await player.library.tracks()).reversed
         .map(StudioTrack.fromLocal)
         .toList();
     return (
@@ -97,7 +98,10 @@ class NativeStudio implements StudioBackend {
     if (!await _bookmarks.exists()) return [];
     final records = jsonDecode(await _bookmarks.readAsString());
     if (records is! List) throw const FormatException('收藏索引无法读取');
-    return records.map(StudioTrack.fromBookmark).whereType<StudioTrack>().toList();
+    return records
+        .map(StudioTrack.fromBookmark)
+        .whereType<StudioTrack>()
+        .toList();
   }
 
   @override
@@ -110,14 +114,18 @@ class NativeStudio implements StudioBackend {
   }
 
   @override
-  Future<void> favorite(StudioTrack track, bool liked) async {
+  Future<void> favorite(
+    StudioTrack track,
+    bool liked, {
+    bool online = false,
+  }) async {
     if (track.origin == TrackOrigin.local) {
       if (!await player.library.setFavorite(track.id, liked)) {
         throw const FileSystemException('本地曲目不存在');
       }
       return;
     }
-    if (track.origin == TrackOrigin.cloud) {
+    if (track.origin == TrackOrigin.cloud && online) {
       final api = SocialApi(_cloud.call);
       final user = await api.me();
       if (user == null) throw const StudioError('请先登录网易云');

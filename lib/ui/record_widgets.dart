@@ -1,13 +1,15 @@
 import 'dart:io';
+import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../studio/backend.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
-import 'song_comments.dart';
+import 'frosted.dart';
 import 'social_widgets.dart';
+import 'song_comments.dart';
 
 class RecordArt extends StatefulWidget {
   const RecordArt(
@@ -15,8 +17,8 @@ class RecordArt extends StatefulWidget {
     super.key,
     required this.backend,
     this.online = false,
-    this.size = 48,
-    this.radius = 12,
+    this.size = 50,
+    this.radius = 15,
   });
   final StudioTrack track;
   final StudioBackend backend;
@@ -27,71 +29,58 @@ class RecordArt extends StatefulWidget {
 }
 
 class _RecordArtState extends State<RecordArt> {
-  StudioTrack get track => widget.track;
-  double get size => widget.size;
-  Future<Uri?>? _resolve() => track.origin == TrackOrigin.session
+  Future<Uri?>? _resolve() => widget.track.origin == TrackOrigin.session
       ? null
-      : widget.backend.artwork(track, online: widget.online);
-  late Future<Uri?>? local = _resolve();
+      : widget.backend.artwork(widget.track, online: widget.online);
+  late Future<Uri?>? _file = _resolve();
   @override
   void didUpdateWidget(RecordArt oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.track.id != track.id ||
-        oldWidget.track.art != track.art ||
+    if (oldWidget.track.id != widget.track.id ||
+        oldWidget.track.art != widget.track.art ||
         oldWidget.online != widget.online ||
         oldWidget.backend != widget.backend) {
-      local = _resolve();
+      _file = _resolve();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const colors = [
-      Color(0xff496c63),
-      Color(0xff805948),
-      Color(0xff585c78),
-      Color(0xff71545f),
-    ];
-    final color =
-        colors[track.id.codeUnits.fold<int>(0, (sum, unit) => sum + unit) %
-            colors.length];
+    final colors = palette(context);
     final placeholder = ColoredBox(
-      color: color,
+      color: colors.fill,
       child: Center(
         child: Icon(
-          Icons.album_outlined,
-          size: size * .57,
-          color: const Color(0xfff0ecd9),
+          CupertinoIcons.double_music_note,
+          color: colors.muted,
+          size: widget.size * .43,
         ),
       ),
     );
-    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(
-      48,
-      1024,
-    );
-    final art = track.art;
+    final pixels = (widget.size * MediaQuery.devicePixelRatioOf(context))
+        .ceil()
+        .clamp(48, 1200);
     Widget from(ImageProvider provider) => Image(
       image: ResizeImage.resizeIfNeeded(pixels, null, provider),
       fit: BoxFit.cover,
       errorBuilder: (_, error, stack) => placeholder,
       frameBuilder: (context, child, frame, sync) =>
-          frame == null ? placeholder : child,
+          artworkFrame(context, child, frame, sync, placeholder),
     );
     return ExcludeSemantics(
       child: ClipRRect(
         borderRadius: BorderRadius.circular(widget.radius),
         child: SizedBox.square(
-          dimension: size,
-          child: track.origin == TrackOrigin.session && art != null
-              ? from(AssetImage(art))
-              : local == null
-              ? placeholder
-              : FutureBuilder<Uri?>(
-                  key: ValueKey(track.id),
-                  future: local,
-                  builder: (context, snapshot) => snapshot.data == null
+          dimension: widget.size,
+          child:
+              widget.track.origin == TrackOrigin.session &&
+                  widget.track.art != null
+              ? from(AssetImage(widget.track.art!))
+              : FutureBuilder(
+                  future: _file,
+                  builder: (_, result) => result.data == null
                       ? placeholder
-                      : from(FileImage(File.fromUri(snapshot.data!))),
+                      : from(FileImage(File.fromUri(result.data!))),
                 ),
         ),
       ),
@@ -113,138 +102,126 @@ class TrackRow extends StatelessWidget {
   final int order;
   final StudioController studio;
   final List<StudioTrack> playlist;
-  final bool compact;
-  final bool onlineArt;
+  final bool compact, onlineArt;
   @override
   Widget build(BuildContext context) {
-    final active = track.id == studio.current?.id;
-    final isPlaying = active && studio.playing;
-    final liked = studio.liked(track);
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: line, width: .75)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              label:
-                  '${isPlaying ? '暂停' : '播放'} ${track.title}，${track.credit}',
-              child: InkWell(
-                key: ValueKey('track-${track.id}'),
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => studio.toggle(track, playlist),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  child: Row(
+    final colors = palette(context),
+        active = track.id == studio.current?.id,
+        liked = studio.liked(track, online: onlineArt);
+    return Row(
+      children: [
+        Expanded(
+          child: SpringTap(
+            key: ValueKey('track-${track.id}'),
+            label:
+                '${active && studio.playing ? '暂停' : '播放'} ${track.title}，${track.credit}',
+            onTap: () => studio.toggle(track, playlist),
+            hint: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Stack(
+                    alignment: Alignment.center,
                     children: [
-                      if (!compact) ...[
-                        SizedBox(
-                          width: 25,
-                          child: active
-                              ? Icon(
-                                  isPlaying
-                                      ? Icons.graphic_eq_rounded
-                                      : Icons.pause_rounded,
-                                  size: 16,
-                                  color: pine,
-                                )
-                              : Text(
-                                  (order + 1).toString().padLeft(2, '0'),
-                                  style: mono(11),
+                      RecordArt(
+                        track,
+                        backend: studio.backend,
+                        online: onlineArt,
+                        size: compact ? 44 : 50,
+                      ),
+                      softSwap(
+                        context,
+                        child: !active
+                            ? const SizedBox.shrink()
+                            : Container(
+                                width: compact ? 44 : 50,
+                                height: compact ? 44 : 50,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0x66000000),
+                                  borderRadius: BorderRadius.circular(15),
                                 ),
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          RecordArt(
-                            track,
-                            backend: studio.backend,
-                            online: onlineArt,
-                            size: compact ? 40 : 46,
-                          ),
-                          if (compact && active)
-                            Container(
-                              width: 40,
-                              height: 40,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: Colors.black45,
-                                borderRadius: BorderRadius.circular(12),
+                                child: softSwap(
+                                  context,
+                                  child: Icon(
+                                    key: ValueKey(studio.playing),
+                                    studio.playing
+                                        ? CupertinoIcons.waveform
+                                        : CupertinoIcons.pause_fill,
+                                    color: white,
+                                    size: 20,
+                                  ),
+                                ),
                               ),
-                              child: Icon(
-                                isPlaying
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.pause_rounded,
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                            ),
-                        ],
                       ),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              track.title,
-                              style: type(
-                                16,
-                                weight: FontWeight.w700,
-                                color: active ? pine : ink,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              track.credit,
-                              style: type(12, color: muted),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      if (!compact && track.duration > Duration.zero)
-                        Text(clockText(track.duration), style: mono(12)),
                     ],
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AnimatedDefaultTextStyle(
+                          duration: motionTime(context, stateDuration),
+                          curve: stateEase,
+                          style: type(
+                            17,
+                            color: active ? colors.accent : colors.ink,
+                            weight: FontWeight.w600,
+                          ),
+                          child: Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          track.credit,
+                          style: type(13, color: colors.muted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!compact && track.duration > Duration.zero)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Text(
+                        clockText(track.duration),
+                        style: mono(12, color: colors.muted),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
-          if (track.origin == TrackOrigin.cloud)
-            RoundTool(
-              key: ValueKey('comments-${track.id}'),
-              label: '歌曲评论',
-              icon: Icons.chat_bubble_outline_rounded,
-              iconSize: 17,
-              color: muted,
-              onTap: () => openSocial(
-                context,
-                SongCommentsPage(studio: studio, song: track),
-              ),
-            ),
+        ),
+        if (track.origin == TrackOrigin.cloud)
           RoundTool(
-            key: ValueKey('heart-${track.id}'),
-            label: '${liked ? '取消喜欢' : '喜欢'} ${track.title}',
-            icon: liked
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
-            color: liked ? pine : muted,
-            iconSize: 18,
-            selected: liked,
-            onTap: () => studio.toggleFavorite(track),
+            key: ValueKey('comments-${track.id}'),
+            label: '歌曲评论',
+            icon: CupertinoIcons.text_bubble,
+            iconSize: 17,
+            color: colors.muted,
+            onTap: () => openSocial(
+              context,
+              SongCommentsPage(studio: studio, song: track),
+            ),
           ),
-        ],
-      ),
+        RoundTool(
+          key: ValueKey('heart-${track.id}'),
+          label: '${liked ? '取消喜欢' : '喜欢'} ${track.title}',
+          icon: liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+          iconSize: 19,
+          color: liked ? colors.accent : colors.muted,
+          selected: liked,
+          onTap: () => studio.toggleFavorite(track, online: onlineArt),
+        ),
+      ],
     );
   }
 }
@@ -257,7 +234,7 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: Text(title, style: type(22, weight: FontWeight.w700)),
+        child: Text(title, style: type(23, weight: FontWeight.w700)),
       ),
       ?trailing,
     ],
@@ -278,19 +255,20 @@ class EmptyShelf extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 12),
+    padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 14),
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: muted, size: 32),
+        Icon(icon, color: palette(context).muted, size: 32),
         const SizedBox(height: 12),
         Text(
           text,
-          style: type(16, color: muted),
+          style: type(16, color: palette(context).muted),
           textAlign: TextAlign.center,
         ),
         if (action != null) ...[
-          const SizedBox(height: 12),
-          TextButton(onPressed: onTap, child: Text(action!)),
+          const SizedBox(height: 14),
+          ActionPill(action!, onTap: onTap),
         ],
       ],
     ),
@@ -309,38 +287,33 @@ class FeatureSleeve extends StatelessWidget {
   final StudioController studio;
   @override
   Widget build(BuildContext context) {
-    final track = sessions[index];
-    final playing = studio.playing && studio.current?.id == track.id;
+    final track = sessions[index],
+        playing = studio.playing && studio.current?.id == track.id;
+    void step(int delta) => onBrowse((index + delta) % sessions.length);
     return LayoutBuilder(
       builder: (context, bounds) {
-        final small = bounds.maxWidth < 430;
-        return AspectRatio(
-          aspectRatio: small ? 1.54 : 2.08,
+        final height = (bounds.maxWidth * .70).clamp(218.0, 405.0);
+        final inset = bounds.maxWidth < 420 ? 20.0 : 30.0;
+        return SizedBox(
+          height: height,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(25),
+            borderRadius: BorderRadius.circular(36),
             child: GestureDetector(
               onHorizontalDragEnd: (details) {
                 final speed = details.primaryVelocity ?? 0;
-                if (speed.abs() > 140) {
-                  onBrowse((index + (speed < 0 ? 1 : -1)) % sessions.length);
-                }
+                if (speed.abs() > 140) step(speed < 0 ? 1 : -1);
               },
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Positioned.fill(
-                    child: AnimatedSwitcher(
-                      duration: motionTime(context, 230),
-                      layoutBuilder: (current, old) => Stack(
-                        fit: StackFit.expand,
-                        children: [...old, ?current],
-                      ),
-                      child: Image.asset(
-                        track.art!,
-                        key: ValueKey(track.id),
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(0, .18),
-                      ),
+                  softSwap(
+                    context,
+                    expand: true,
+                    child: Image.asset(
+                      track.art!,
+                      key: ValueKey(track.id),
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, .14),
                     ),
                   ),
                   const DecoratedBox(
@@ -349,62 +322,79 @@ class FeatureSleeve extends StatelessWidget {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0x570b201a),
-                          Color(0x00071b17),
-                          Color(0xb50a1d1a),
+                          Color(0x24000000),
+                          Color(0x05000000),
+                          Color(0xaa04101c),
                         ],
-                        stops: [0, .37, 1],
+                        stops: [0, .33, 1],
                       ),
                     ),
                   ),
                   Positioned(
-                    left: small ? 18 : 25,
-                    top: small ? 16 : 21,
-                    child: Row(
-                      children: [
-                        Container(
-                          height: 8,
-                          width: 8,
-                          decoration: const BoxDecoration(
-                            color: acid,
-                            shape: BoxShape.circle,
-                          ),
+                    left: inset,
+                    top: 18,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0x68061120),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'FIELD SESSIONS',
-                          style: mono(11, color: Colors.white),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              CupertinoIcons.waveform,
+                              size: 15,
+                              color: white,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '原创录音',
+                              style: type(
+                                12,
+                                color: white,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   Positioned(
-                    right: 9,
-                    top: 4,
+                    right: 12,
+                    top: 9,
                     child: Row(
                       children: [
-                        Text(
-                          '${(index + 1).toString().padLeft(2, '0')} / 03',
-                          style: mono(11, color: Colors.white),
+                        RoundTool(
+                          label: '上一张封面',
+                          icon: CupertinoIcons.chevron_left,
+                          color: white,
+                          iconSize: 16,
+                          onTap: () => step(-1),
                         ),
                         RoundTool(
                           key: const ValueKey('next-sleeve'),
                           label: '下一张封面',
-                          icon: Icons.arrow_forward_rounded,
-                          color: Colors.white,
-                          iconSize: 18,
-                          onTap: () => onBrowse((index + 1) % 3),
+                          icon: CupertinoIcons.chevron_right,
+                          color: white,
+                          iconSize: 16,
+                          onTap: () => step(1),
                         ),
                       ],
                     ),
                   ),
                   Positioned(
-                    left: small ? 18 : 25,
-                    right: small ? 72 : 88,
-                    bottom: small ? 18 : 23,
+                    left: inset,
+                    right: inset + 64,
+                    bottom: 22,
                     child: softSwap(
                       context,
-                      alignment: Alignment.centerLeft,
+                      alignment: Alignment.bottomLeft,
                       child: Column(
                         key: ValueKey(track.id),
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -414,46 +404,37 @@ class FeatureSleeve extends StatelessWidget {
                             track.english,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontFamily: 'Georgia',
-                              fontFamilyFallback: const [
-                                'Times New Roman',
-                                'serif',
-                              ],
-                              fontStyle: FontStyle.italic,
-                              fontSize: small ? 40 : 57,
-                              height: .99,
-                              letterSpacing: 0,
+                            style: type(
+                              37,
+                              height: 1.04,
+                              color: white,
+                              weight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 6),
                           Text(
-                            '${track.title}   /   ${track.credit}',
-                            style: type(
-                              13,
-                              color: Colors.white,
-                              weight: FontWeight.w600,
-                            ),
+                            '${track.title} · ${track.credit}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            style: type(14, color: white),
                           ),
                         ],
                       ),
                     ),
                   ),
                   Positioned(
-                    right: small ? 16 : 23,
-                    bottom: small ? 17 : 23,
+                    bottom: 21,
+                    right: inset,
                     child: RoundTool(
                       key: const ValueKey('feature-play'),
                       label: '${playing ? '暂停' : '播放'} ${track.title}',
                       icon: playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      fill: acid,
-                      size: small ? 46 : 54,
-                      iconSize: 30,
+                          ? CupertinoIcons.pause_fill
+                          : CupertinoIcons.play_fill,
+                      color: const Color(0xff171820),
+                      fill: white,
+                      size: 50,
+                      iconSize: 23,
                       onTap: () => studio.toggle(track, sessions),
                     ),
                   ),
@@ -473,91 +454,107 @@ class MiniPlayer extends StatelessWidget {
   final VoidCallback onOpen;
   @override
   Widget build(BuildContext context) {
-    final current = studio.current!;
-    return Container(
-      height: 60,
-      decoration: BoxDecoration(
-        color: ink,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x220a271a),
-            blurRadius: 16,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 7),
-      child: Row(
-        children: [
-          Expanded(
-            child: SpringTap(
-              key: const ValueKey('open-player'),
-              label: '展开播放器',
-              onTap: onOpen,
-              hint: false,
-              child: Row(
-                children: [
-                  softSwap(
-                    context,
-                    child: RecordArt(
-                      current,
-                      backend: studio.backend,
-                      online: true,
-                      key: ValueKey(current.id),
-                      size: 43,
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: softSwap(
+    final current = studio.current!, colors = palette(context);
+    return FrostedSurface(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 5, 7, 5),
+        child: Row(
+          children: [
+            Expanded(
+              child: SpringTap(
+                key: const ValueKey('open-player'),
+                label: '展开播放器，${current.title}',
+                onTap: onOpen,
+                hint: false,
+                child: Row(
+                  children: [
+                    softSwap(
                       context,
-                      alignment: Alignment.centerLeft,
-                      child: Column(
+                      child: RecordArt(
+                        current,
                         key: ValueKey(current.id),
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            current.title,
-                            style: type(
-                              15,
-                              color: Colors.white,
-                              weight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            current.credit,
-                            style: type(11, color: const Color(0xffced9c8)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                        backend: studio.backend,
+                        online: true,
+                        size: 46,
+                        radius: 17,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: softSwap(
+                        context,
+                        alignment: Alignment.centerLeft,
+                        child: Column(
+                          key: ValueKey(current.id),
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              current.title,
+                              style: type(
+                                15,
+                                color: colors.ink,
+                                weight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              current.credit,
+                              style: type(12, color: colors.muted),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          RoundTool(
-            label: studio.playing ? '暂停播放' : '继续播放',
-            icon: studio.playing
-                ? Icons.pause_rounded
-                : Icons.play_arrow_rounded,
-            onTap: () => studio.toggle(current, studio.queue),
-            color: acid,
-          ),
-          RoundTool(
-            label: '下一首',
-            icon: Icons.skip_next_rounded,
-            onTap: studio.queue.length < 2 ? null : () => studio.skip(1),
-            color: Colors.white,
-          ),
-        ],
+            RoundTool(
+              label: studio.playing ? '暂停播放' : '继续播放',
+              icon: studio.playing
+                  ? CupertinoIcons.pause_fill
+                  : CupertinoIcons.play_fill,
+              onTap: () => studio.toggle(current, studio.queue),
+            ),
+            RoundTool(
+              label: '下一首',
+              icon: CupertinoIcons.forward_end_fill,
+              onTap: studio.queue.length < 2 ? null : () => studio.skip(1),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class AlbumDots extends StatelessWidget {
+  const AlbumDots(this.index, this.length, {super.key});
+  final int index, length;
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(
+        math.max(0, length),
+        (position) => AnimatedContainer(
+          duration: motionTime(context, stateDuration),
+          curve: stateEase,
+          width: position == index ? 16 : 5,
+          height: 5,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(
+            color: position == index
+                ? palette(context).ink
+                : palette(context).line,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      ),
+    ),
+  );
 }

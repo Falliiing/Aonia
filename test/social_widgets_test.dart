@@ -5,8 +5,9 @@ import 'package:aonia/features/service.dart';
 import 'package:aonia/features/social.dart';
 import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/social_widgets.dart';
+import 'package:aonia/ui/design.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'social_test.dart' show ok, login, message, comment, viewer, peer;
 import 'support/studio_fixture.dart';
@@ -185,7 +186,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('对方暂不接受私信'), findsOneWidget);
       expect(
-        tester.widget<TextField>(keyed('message-draft')).controller!.text,
+        tester
+            .widget<GlassInput>(keyed('message-draft'))
+            .controller!
+            .text,
         '测试草稿',
       );
       await tester.tap(keyed('message-send'));
@@ -194,7 +198,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests, hasLength(2));
       expect(
-        tester.widget<TextField>(keyed('message-draft')).controller!.text,
+        tester
+            .widget<GlassInput>(keyed('message-draft'))
+            .controller!
+            .text,
         isEmpty,
       );
       expect(find.text('测试草稿'), findsOneWidget);
@@ -273,7 +280,8 @@ void main() {
         }
         ..featureCall = (_, args) => throw StateError('offline');
       await launch(tester, studio);
-      await tapKey(tester, 'nav-2');
+      await tapKey(tester, 'nav-1');
+      await tapKey(tester, 'open-favorites');
       expect(find.text('海风'), findsOneWidget);
       expect(flags, [false]);
     },
@@ -284,9 +292,9 @@ void main() {
   ) async {
     int reads = 0;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SocialFeed<String>(
+      CupertinoApp(
+        home: CupertinoPageScaffold(
+          child: SocialFeed<String>(
             start: 1,
             load: (page, cursor) async {
               expect(page, 1);
@@ -302,9 +310,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester
-        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
-        .onRefresh();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 430));
     await tester.pumpAndSettle();
     expect(find.text('刷新失败'), findsOneWidget);
     expect(find.text('旧'), findsOneWidget);

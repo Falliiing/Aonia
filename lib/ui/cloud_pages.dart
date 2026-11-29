@@ -1,10 +1,9 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
-import 'feature_layout.dart';
 import 'feature_account.dart';
 import 'record_widgets.dart';
 import 'social_profile.dart';
@@ -13,76 +12,45 @@ import 'social_widgets.dart';
 class CloudDiscoveryPage extends StatelessWidget {
   const CloudDiscoveryPage({super.key, required this.studio});
   final StudioController studio;
-
   @override
-  Widget build(BuildContext context) => _PlaylistShelf(
-    studio: studio,
-    title: '推荐',
-    eyebrow: 'DISCOVER',
-    empty: '暂无推荐歌单',
-    load: (api, page) => api.recommendations(),
-  );
+  Widget build(BuildContext context) =>
+      _PlaylistShelf(studio: studio, charts: false);
 }
 
 class CloudChartsPage extends StatelessWidget {
   const CloudChartsPage({super.key, required this.studio});
   final StudioController studio;
-
   @override
-  Widget build(BuildContext context) => _PlaylistShelf(
-    studio: studio,
-    title: '排行榜',
-    eyebrow: 'CHARTS',
-    empty: '暂无排行榜',
-    load: (api, page) => api.charts(),
-  );
+  Widget build(BuildContext context) =>
+      _PlaylistShelf(studio: studio, charts: true);
 }
 
 class _PlaylistShelf extends StatelessWidget {
-  const _PlaylistShelf({
-    required this.studio,
-    required this.title,
-    required this.eyebrow,
-    required this.empty,
-    required this.load,
-  });
+  const _PlaylistShelf({required this.studio, required this.charts});
   final StudioController studio;
-  final String title, eyebrow, empty;
-  final Future<SocialPage<SocialPlaylist>> Function(SocialApi, int) load;
-
+  final bool charts;
   @override
   Widget build(BuildContext context) {
-    final side = MediaQuery.sizeOf(context).width < 600 ? 20.0 : 36.0;
+    final api = SocialApi(studio.backend.runFeature), colors = palette(context);
     return SocialFeed<SocialPlaylist>(
-      key: ValueKey(title),
-      bottom: 120,
-      header: Padding(
-        padding: EdgeInsets.fromLTRB(side, 18, side, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SmallLabel(eyebrow),
-            const SizedBox(height: 5),
-            Text(title, style: type(32, weight: FontWeight.w800)),
-          ],
-        ),
-      ),
-      load: (page, _) => load(SocialApi(studio.backend.runFeature), page),
-      identity: (item) => item.id,
-      empty: empty,
-      row: (playlist, _) => Padding(
-        padding: EdgeInsets.symmetric(horizontal: side),
-        child: ListTile(
-          key: ValueKey('online-playlist-${playlist.id}'),
-          contentPadding: const EdgeInsets.symmetric(vertical: 4),
-          leading: SocialImage(playlist.cover, size: 58, person: false),
-          title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text('${playlist.count} 首'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => openSocial(
-            context,
-            SocialPlaylistPage(studio: studio, playlist: playlist),
-          ),
+      bottom: 24,
+      load: (_, cursor) => charts ? api.charts() : api.recommendations(),
+      identity: (list) => list.id,
+      empty: charts ? '暂无排行榜' : '暂无推荐歌单',
+      row: (list, lists) => StudioRow(
+        key: ValueKey('online-playlist-${list.id}'),
+        title: list.name,
+        detail: '${list.count} 首',
+        leading: SocialImage(list.cover, size: 56, person: false),
+        trailing: charts
+            ? Text(
+                '${lists.indexOf(list) + 1}',
+                style: mono(20, color: colors.muted),
+              )
+            : null,
+        onTap: () => openSocial(
+          context,
+          SocialPlaylistPage(studio: studio, playlist: list),
         ),
       ),
     );
@@ -97,74 +65,110 @@ class CloudLikesPage extends StatefulWidget {
 }
 
 class _CloudLikesPageState extends State<CloudLikesPage> {
-  SocialUser? _viewer;
-  List<StudioTrack> _songs = [];
-  Object? _error;
-  bool _busy = true, _guest = false;
-  int _generation = 0;
-
-  Future<void> _load() async {
-    final generation = ++_generation;
-    setState(() { _busy = true; _error = null; });
+  List<StudioTrack> songs = [];
+  Object? error;
+  bool busy = true, guest = false;
+  int generation = 0;
+  Future<void> load() async {
+    final serial = ++generation;
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
-      final api = SocialApi(widget.studio.backend.runFeature);
-      final viewer = await api.me();
-      if (!mounted || generation != _generation) return;
-      if (viewer == null) {
-        setState(() { _viewer = null; _guest = true; _songs = []; });
-        return;
-      }
-      final songs = await api.likedTracks(viewer.id);
-      if (!mounted || generation != _generation) return;
-      widget.studio.setCloudFavorites(songs);
-      setState(() { _viewer = viewer; _guest = false; _songs = songs; });
-    } catch (error) {
-      if (mounted && generation == _generation) setState(() => _error = error);
+      final api = SocialApi(widget.studio.backend.runFeature),
+          viewer = await api.me();
+      if (!mounted || serial != generation) return;
+      final incoming = viewer == null
+          ? <StudioTrack>[]
+          : await api.likedTracks(viewer.id);
+      if (!mounted || serial != generation) return;
+      guest = viewer == null;
+      songs = incoming;
+      widget.studio.setCloudFavorites(incoming);
+    } catch (failure) {
+      if (mounted && serial == generation) error = failure;
     } finally {
-      if (mounted && generation == _generation) setState(() => _busy = false);
+      if (mounted && serial == generation) setState(() => busy = false);
     }
   }
 
   @override
-  void initState() { super.initState(); _load(); }
-
-  Future<void> _login() async {
-    await openSocial(context, QrAccountPage(call: widget.studio.backend.runFeature));
-    if (mounted) await _load();
+  void initState() {
+    super.initState();
+    load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final side = MediaQuery.sizeOf(context).width < 600 ? 20.0 : 36.0;
-    return ListenableBuilder(
-      listenable: widget.studio,
-      builder: (context, _) => RefreshIndicator(
-        onRefresh: _load,
-        child: ListView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(side, 18, side, 130),
-          itemCount: _songs.where(widget.studio.liked).length + 2,
-          itemBuilder: (context, index) {
-            if (index == 0) return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [const SmallLabel('YOUR MUSIC'), const SizedBox(height: 5), Text('喜欢', style: type(32, weight: FontWeight.w800)), const SizedBox(height: 5), if (_viewer != null) Text('${_songs.length} 首', style: type(13, color: muted)), const SizedBox(height: 15)],
-            );
-            if (_busy && index == 1) return const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
-            if (_guest && index == 1) return SocialNotice('登录后查看网易云喜欢', label: '扫码登录', icon: Icons.account_circle_outlined, onAction: _login);
-            if (_error != null && index == 1) return SocialNotice(socialError(_error), onAction: _load);
-            final songs = _songs.where(widget.studio.liked).toList();
-            if (songs.isEmpty && index == 1) return const SocialNotice('还没有喜欢的歌曲');
-            if (index == songs.length + 1) return const SizedBox(height: 12);
-            final track = songs[index - 1];
-            return ListenableBuilder(
-              listenable: widget.studio,
-              builder: (context, child) => TrackRow(
-                key: ValueKey(track.id), track: track, order: index - 1,
-                studio: widget.studio, playlist: songs, onlineArt: true,
-              ),
-            );
-          },
+    final visible = songs
+        .where((song) => widget.studio.liked(song, online: true))
+        .toList();
+    final phase = busy
+        ? 'loading'
+        : error != null
+        ? 'error'
+        : guest
+        ? 'guest'
+        : visible.isEmpty
+        ? 'empty'
+        : 'songs';
+    return softSwap(
+      context,
+      expand: true,
+      child: CustomScrollView(
+        key: ValueKey(phase),
+        primary: false,
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
         ),
+        slivers: [
+          GlassRefresh(onRefresh: load),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              dockClearance(widget.studio.current != null),
+            ),
+            sliver: busy || guest || error != null || visible.isEmpty
+                ? SliverToBoxAdapter(
+                    child: busy
+                        ? const Center(child: GlassActivity())
+                        : error != null
+                        ? SocialNotice(socialError(error), onAction: load)
+                        : guest
+                        ? SocialNotice(
+                            '登录后查看网易云喜欢',
+                            label: '扫码登录',
+                            onAction: () async {
+                              await openSocial(
+                                context,
+                                QrAccountPage(
+                                  call: widget.studio.backend.runFeature,
+                                ),
+                              );
+                              if (mounted) await load();
+                            },
+                          )
+                        : const SocialNotice('还没有喜欢的歌曲'),
+                  )
+                : SliverList.builder(
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) => softSwap(
+                      context,
+                      child: TrackRow(
+                        key: ValueKey(visible[index].id),
+                        track: visible[index],
+                        order: index,
+                        studio: widget.studio,
+                        playlist: visible,
+                        onlineArt: true,
+                      ),
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }

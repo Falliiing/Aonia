@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'design.dart';
 
@@ -8,27 +8,34 @@ class FrostedSurface extends StatelessWidget {
   const FrostedSurface({
     super.key,
     required this.child,
-    this.radius = const BorderRadius.all(Radius.circular(26)),
+    this.radius = const BorderRadius.all(Radius.circular(32)),
+    this.strength = .72,
   });
   final Widget child;
   final BorderRadius radius;
+  final double strength;
   @override
   Widget build(BuildContext context) {
-    final high = MediaQuery.highContrastOf(context);
+    final colors = palette(context);
     final panel = DecoratedBox(
       decoration: BoxDecoration(
-        color: high ? paper : paper.withValues(alpha: .83),
+        color: colors.surface.withValues(alpha: colors.high ? 1 : strength),
         borderRadius: radius,
-        border: Border.all(color: Colors.white.withValues(alpha: .74)),
+        border: Border.all(
+          color: colors.high
+              ? colors.ink
+              : white.withValues(alpha: colors.dark ? .22 : .84),
+          width: .9,
+        ),
       ),
-      child: Material(type: MaterialType.transparency, child: child),
+      child: child,
     );
     return ClipRRect(
       borderRadius: radius,
-      child: high
+      child: colors.high
           ? panel
           : BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              filter: ui.ImageFilter.blur(sigmaX: 19, sigmaY: 19),
               child: panel,
             ),
     );

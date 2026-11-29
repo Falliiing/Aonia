@@ -88,14 +88,19 @@ class TestStudio implements StudioBackend {
   }
 
   @override
-  Future<void> favorite(StudioTrack track, bool liked) async {
+  Future<void> favorite(
+    StudioTrack track,
+    bool liked, {
+    bool online = false,
+  }) async {
     if (failSave) throw StateError('save');
     saved.removeWhere((item) => item.id == track.id);
     if (liked) saved.add(track);
   }
 
   @override
-  Future<List<StudioTrack>> cloudFavorites() async => saved.where((song) => song.origin == TrackOrigin.cloud).toList();
+  Future<List<StudioTrack>> cloudFavorites() async =>
+      saved.where((song) => song.origin == TrackOrigin.cloud).toList();
 
   @override
   Future<void> play(StudioTrack track) async {

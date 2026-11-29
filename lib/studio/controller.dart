@@ -41,9 +41,10 @@ class StudioController extends ChangeNotifier {
   Future<void> _commands = Future.value(), _writes = Future.value();
   Future<void>? _importTask;
   bool get playing => phase == PlaybackPhase.playing;
-  bool liked(StudioTrack track) =>
-      favorites.any((item) => item.id == track.id) ||
-      cloudFavoriteIds.contains(track.id);
+  bool liked(StudioTrack track, {bool online = false}) =>
+      online && track.origin == TrackOrigin.cloud
+      ? cloudFavoriteIds.contains(track.id)
+      : favorites.any((item) => item.id == track.id);
   List<StudioTrack> localResults(String query) =>
       [...tracks, ...sessions].where((track) => track.matches(query)).toList();
   void _changed() {
@@ -78,8 +79,21 @@ class StudioController extends ChangeNotifier {
   Future<void> initialize() async {
     if (_closed) return;
     loadError = null;
-    ready = true;
+    try {
+      await _readCollection();
+      ready = true;
+    } catch (_) {
+      ready = false;
+      loadError = '曲库读取失败';
+    }
     _changed();
+  }
+
+  Future<void> _readCollection() async {
+    final snapshot = await backend.collection();
+    if (_closed) return;
+    tracks = List.unmodifiable(snapshot.tracks);
+    favorites = List.unmodifiable(snapshot.favorites);
   }
 
   Future<void> importAudio() {
@@ -92,7 +106,10 @@ class StudioController extends ChangeNotifier {
     _changed();
     try {
       final count = await backend.importAudio();
-      if (count > 0 && !_closed) _say('已导入 $count 首');
+      if (count > 0 && !_closed) {
+        await _readCollection();
+        _say('已导入 $count 首');
+      }
     } catch (_) {
       _say('部分文件未能导入');
     } finally {
@@ -101,20 +118,23 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleFavorite(StudioTrack track) {
+  Future<void> toggleFavorite(StudioTrack track, {bool online = false}) {
     return _writes = _writes.then((_) async {
       if (_closed) return;
       try {
-        final next = !liked(track);
-        await backend.favorite(track, next);
-        if (track.origin == TrackOrigin.cloud) {
+        final remote = online && track.origin == TrackOrigin.cloud;
+        final next = !liked(track, online: remote);
+        await backend.favorite(track, next, online: remote);
+        if (remote) {
           if (next) {
             cloudFavoriteIds.add(track.id);
           } else {
             cloudFavoriteIds.remove(track.id);
           }
-          _changed();
+        } else {
+          await _readCollection();
         }
+        _changed();
       } on StudioError catch (error) {
         _say(error.message);
       } catch (_) {
@@ -146,9 +166,6 @@ class StudioController extends ChangeNotifier {
     final previous = timeline.value;
     timeline.value = (position: Duration.zero, total: track.duration);
     try {
-      if (track.origin != TrackOrigin.cloud) {
-        throw const StudioError('此客户端只播放网易云歌曲');
-      }
       await backend.play(track);
       if (_closed) return;
       current = track;
@@ -202,7 +219,8 @@ class StudioController extends ChangeNotifier {
       unawaited(subscription.cancel());
     }
     unawaited(
-      Future.wait([_commands, _writes]).then((_) => backend.close()),
+      Future.wait([_commands, _writes, ?_importTask])
+          .then((_) => backend.close()),
     );
     timeline.dispose();
     super.dispose();

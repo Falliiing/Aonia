@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../api/netease.dart';
 import '../features/service.dart';
@@ -129,38 +129,42 @@ class _QrAccountPageState extends State<QrAccountPage>
                     )
                   : Icon(
                       phase == QrPhase.authorized
-                          ? Icons.verified_user_outlined
-                          : Icons.qr_code_2_rounded,
+                          ? CupertinoIcons.checkmark_seal
+                          : CupertinoIcons.qrcode,
                       key: ValueKey(phase == QrPhase.authorized),
                       size: 84,
-                      color: pine,
+                      color: palette(context).accent,
                     ),
             ),
             const SizedBox(height: 20),
-            Text(
-              error ?? phase?.label ?? '网易云账号',
-              style: type(20, weight: FontWeight.w700),
+            softSwap(
+              context,
+              child: Text(
+                error ?? phase?.label ?? '网易云账号',
+                key: ValueKey(error ?? phase?.label),
+                style: type(20, weight: FontWeight.w700),
+              ),
             ),
             const SizedBox(height: 18),
-            if (busy && image == null)
-              const LinearProgressIndicator()
-            else if (phase == QrPhase.authorized)
-              OutlinedButton(
-                onPressed: busy ? null : logout,
-                child: const Text('退出登录'),
-              )
-            else if (image == null)
-              FilledButton(
-                key: const ValueKey('qr-start'),
-                onPressed: busy ? null : start,
-                child: Text(phase == QrPhase.expired ? '重新生成' : '获取登录码'),
-              )
-            else
-              TextButton(
-                key: const ValueKey('qr-check'),
-                onPressed: busy ? null : check,
-                child: const Text('检查状态'),
-              ),
+            softSwap(
+              context,
+              child: busy && image == null
+                  ? const GlassActivity()
+                  : phase == QrPhase.authorized
+                  ? ActionPill('退出登录', onTap: busy ? null : logout)
+                  : image == null
+                  ? ActionPill(
+                      phase == QrPhase.expired ? '重新生成' : '获取登录码',
+                      primary: true,
+                      key: const ValueKey('qr-start'),
+                      onTap: busy ? null : start,
+                    )
+                  : ActionPill(
+                      '检查状态',
+                      key: const ValueKey('qr-check'),
+                      onTap: busy ? null : check,
+                    ),
+            ),
           ],
         ),
       ),
