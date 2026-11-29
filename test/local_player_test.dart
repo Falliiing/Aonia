@@ -5,6 +5,8 @@ import 'package:aonia/library/local_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Output implements AudioOutput {
+  @override
+  Future<void> setVolume(double value) async {}
   final calls = <String>[];
   @override
   Stream<PlaybackPhase> get phase => const Stream.empty();

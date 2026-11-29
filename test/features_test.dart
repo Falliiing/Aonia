@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:aonia/api/netease.dart';
 import 'package:aonia/features/catalog.dart';
 import 'package:aonia/features/service.dart';
-import 'package:aonia/library/local_player.dart';
 import 'package:aonia/studio/backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -240,14 +239,10 @@ void main() {
 
   test('native feature calls are lazy, preserve session across account and playlist calls, then sign out', () async {
     final directory = await Directory.systemTemp.createTemp('aonia-features-');
-    final player = LocalPlayer(
-      LocalMusicLibrary(directory),
-      TestAudio(),
-      () async => [],
-    );
     var connections = 0, requests = 0;
     final studio = NativeStudio(
-      player,
+      directory,
+      TestAudio(),
       online: () {
         connections++;
         return NeteaseMusic(
@@ -284,7 +279,7 @@ void main() {
       await studio.close();
       await directory.delete(recursive: true);
     });
-    await studio.collection();
+    expect(connections, 0);
     expect(
       (await studio.runFeature(
         Endpoint.innerVersion,
@@ -292,7 +287,7 @@ void main() {
       ))['body']['data']['version'],
       upstreamVersion,
     );
-    expect(connections, 0);
+    expect(requests, 0);
     await studio.runFeature(Endpoint.loginQrCheck, {
       'key': 'selected',
       'crypto': 'api',
@@ -309,9 +304,7 @@ void main() {
 
   test('official proofs are scoped to one action and absent proofs are rejected without fabricating success', () async {
     final directory = await Directory.systemTemp.createTemp('aonia-proofs-');
-    final studio = NativeStudio(
-      LocalPlayer(LocalMusicLibrary(directory), TestAudio(), () async => []),
-    );
+    final studio = NativeStudio(directory, TestAudio());
     addTearDown(() async {
       await studio.close();
       await directory.delete(recursive: true);

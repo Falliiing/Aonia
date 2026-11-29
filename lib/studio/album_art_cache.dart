@@ -59,6 +59,7 @@ class AlbumArtCache {
           queryParameters: {...original.queryParameters, 'param': '512y512'},
         ),
       )..followRedirects = false;
+      request.headers.addAll(cloudImageHeaders);
       const deadline = Duration(seconds: 8);
       final response = await (_client ??= http.Client())
           .send(request)

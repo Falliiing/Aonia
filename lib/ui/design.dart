@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import 'appearance.dart';
+
 part 'glass_controls.dart';
 
 const cleanEase = Cubic(.23, 1, .32, 1);
@@ -20,7 +22,8 @@ String get systemFace => switch (defaultTargetPlatform) {
 };
 
 class StudioPalette {
-  const StudioPalette(this.dark, this.high);
+  const StudioPalette(this.dark, this.high, [this.tint = StudioTint.rose]);
+  final StudioTint tint;
   final bool dark, high;
   Color get paper => dark ? const Color(0xff141416) : const Color(0xfff6f6f9);
   Color get surface => dark ? const Color(0xff252528) : white;
@@ -32,15 +35,15 @@ class StudioPalette {
       : const Color(0xff64636e);
   Color get line => dark ? const Color(0xff48484e) : const Color(0xffd9d8df);
   Color get fill => dark ? const Color(0xff353539) : const Color(0xffeae9ef);
-  Color get accent => dark ? const Color(0xffff819e) : const Color(0xffbf2951);
-  Color get accentWash =>
-      dark ? const Color(0xff492832) : const Color(0xfff9e4eb);
+  Color get accent => dark ? tint.dark : tint.light;
+  Color get accentWash => Color.lerp(surface, accent, dark ? .19 : .12)!;
   Color get error => dark ? const Color(0xffff8e89) : const Color(0xffb72825);
 }
 
 StudioPalette palette(BuildContext context) => StudioPalette(
   CupertinoTheme.brightnessOf(context) == Brightness.dark,
   MediaQuery.highContrastOf(context),
+  AppearanceScope.of(context)?.tint ?? StudioTint.rose,
 );
 
 bool quiet(BuildContext context) =>

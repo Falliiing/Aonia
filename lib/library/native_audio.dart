@@ -69,5 +69,7 @@ class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
   @override
   Future<void> seek(Duration position) => _engine.seek(position);
   @override
+  Future<void> setVolume(double value) => _engine.setVolume(value);
+  @override
   Future<void> close() => _engine.dispose();
 }

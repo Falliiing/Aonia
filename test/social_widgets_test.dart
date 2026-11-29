@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:aonia/api/netease.dart';
 import 'package:aonia/features/service.dart';
 import 'package:aonia/features/social.dart';
-import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/social_widgets.dart';
 import 'package:aonia/ui/design.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,10 +185,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('对方暂不接受私信'), findsOneWidget);
       expect(
-        tester
-            .widget<GlassInput>(keyed('message-draft'))
-            .controller!
-            .text,
+        tester.widget<GlassInput>(keyed('message-draft')).controller!.text,
         '测试草稿',
       );
       await tester.tap(keyed('message-send'));
@@ -198,10 +194,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests, hasLength(2));
       expect(
-        tester
-            .widget<GlassInput>(keyed('message-draft'))
-            .controller!
-            .text,
+        tester.widget<GlassInput>(keyed('message-draft')).controller!.text,
         isEmpty,
       );
       expect(find.text('测试草稿'), findsOneWidget);
@@ -262,30 +255,34 @@ void main() {
     },
   );
 
-  testWidgets(
-    'offline favorites only consult local art, never metadata resolution or CDN',
-    (tester) async {
-      final flags = <bool>[];
-      final studio = TestStudio()
-        ..saved = [
-          StudioTrack.fromCloud({
-            'id': 17,
-            'name': '海风',
-            'al': {'picUrl': 'https://p1.music.126.net/cover.jpg'},
-          })!,
-        ]
-        ..readArt = (_, online) async {
-          flags.add(online);
-          return null;
-        }
-        ..featureCall = (_, args) => throw StateError('offline');
-      await launch(tester, studio);
-      await tapKey(tester, 'nav-1');
-      await tapKey(tester, 'open-favorites');
-      expect(find.text('海风'), findsOneWidget);
-      expect(flags, [false]);
-    },
-  );
+  testWidgets('account favorites resolve the corresponding cloud artwork', (
+    tester,
+  ) async {
+    final flags = <bool>[];
+    final studio = TestStudio()
+      ..readArt = (_, online) async {
+        flags.add(online);
+        return null;
+      }
+      ..featureCall = (endpoint, args) async => switch (endpoint) {
+        Endpoint.loginStatus => login(viewer),
+        Endpoint.likelist => ok({
+          'ids': [17],
+        }),
+        Endpoint.songDetail => ok({
+          'songs': [
+            {'id': 17, 'name': '海风'},
+          ],
+        }),
+        _ => throw StateError(endpoint.name),
+      };
+    await launch(tester, studio);
+    await tapKey(tester, 'nav-1');
+    flags.clear();
+    await tapKey(tester, 'open-favorites');
+    expect(find.text('海风'), findsOneWidget);
+    expect(flags, [true]);
+  });
 
   testWidgets('retry after a failed refresh still works on an exhausted feed', (
     tester,

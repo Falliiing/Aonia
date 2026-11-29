@@ -23,6 +23,22 @@ Future<void> main() async {
   }
 
   try {
+    await check('public recommendations and playlist thumbnail', () async {
+      final playlists = await social.recommendations();
+      final songs = await social.recommendedSongs(daily: false);
+      final list = playlists.items
+          .where((item) => item.cover != null)
+          .firstOrNull;
+      if (list == null || songs.isEmpty) return false;
+      final thumbnail = await art.resolve(
+        'playlist:${list.id}',
+        list.cover,
+        download: true,
+      );
+      return thumbnail != null &&
+          image.decodeImage(await File.fromUri(thumbnail).readAsBytes()) !=
+              null;
+    });
     final song = StudioTrack.fromCloud(
       ((await service.call(NeteaseEndpoint.songDetail, {
                 'ids': '186016',

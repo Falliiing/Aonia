@@ -58,12 +58,7 @@ void main() {
       ]);
       expect(find.text('已完成'), findsOneWidget);
       await tap(tester, keyed('feature-row-0'));
-      expect(
-        tester
-            .widget<GlassInput>(keyed('field-id'))
-            .initialValue,
-        '9',
-      );
+      expect(tester.widget<GlassInput>(keyed('field-id')).initialValue, '9');
       expect(calls, hasLength(1));
     },
   );
@@ -115,7 +110,7 @@ void main() {
   );
 
   testWidgets(
-    'QR waits for an explicit start; expired codes regenerate and authorized sessions can log out',
+    'QR waits for an explicit start; expired codes regenerate and authorization returns to the caller',
     (tester) async {
       final local = NeteaseMusic();
       addTearDown(local.close);
@@ -147,11 +142,9 @@ void main() {
       expect(find.text('二维码已过期'), findsOneWidget);
       await tap(tester, keyed('qr-start'));
       await tap(tester, keyed('qr-check'));
-      expect(find.text('已登录'), findsOneWidget);
-      await tap(tester, find.text('退出登录'));
-      await tap(tester, keyed('feature-confirm'));
-      expect(calls.last, Endpoint.logout);
-      expect(keyed('qr-start'), findsOneWidget);
+      expect(keyed('quick-qr'), findsOneWidget);
+      expect(keyed('qr-start'), findsNothing);
+      expect(calls.last, Endpoint.loginQrCheck);
     },
   );
 

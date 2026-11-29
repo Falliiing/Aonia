@@ -7,10 +7,11 @@ import 'package:flutter/services.dart';
 import '../studio/backend.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
+import '../studio/lyrics.dart';
+import 'lyric_view.dart';
 import 'design.dart';
 import 'cloud_pages.dart';
 import 'feature_layout.dart';
-import 'pages.dart';
 import 'frosted.dart';
 import 'record_widgets.dart';
 import 'song_comments.dart';
@@ -107,7 +108,6 @@ class _SearchPageState extends State<SearchPage> {
   final _text = TextEditingController();
   bool _busy = false, _searched = false;
   int _request = 0;
-  int _source = 0;
   List<StudioTrack> _results = [];
   String? _error;
   void _reset() {
@@ -121,7 +121,7 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final term = _text.text.trim();
-    if (term.isEmpty || _source == 0) return;
+    if (term.isEmpty) return;
     final serial = ++_request;
     setState(() {
       _busy = true;
@@ -152,13 +152,12 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.studio,
     builder: (context, child) {
-      final local = _source == 0;
-      final records = local ? widget.studio.localResults(_text.text) : _results;
+      final records = _results;
       final state = _busy
           ? 'loading'
           : _error != null
           ? 'error'
-          : !_searched && (!local || _text.text.trim().isEmpty)
+          : !_searched
           ? 'idle'
           : records.isEmpty
           ? 'empty'
@@ -181,14 +180,6 @@ class _SearchPageState extends State<SearchPage> {
                     runSpacing: 6,
                     children: [
                       Text('搜索', style: type(30, weight: FontWeight.w700)),
-                      ModeSelector(
-                        const ['本机', '网易云'],
-                        _source,
-                        (value) => setState(() {
-                          _source = value;
-                          _reset();
-                        }),
-                      ),
                     ],
                   ),
                 ),
@@ -201,7 +192,7 @@ class _SearchPageState extends State<SearchPage> {
                   onChanged: (_) => setState(_reset),
                   onSubmitted: (_) => _submit(),
                   textInputAction: TextInputAction.search,
-                  placeholder: local ? '歌曲、艺人或专辑' : '搜索网易云歌曲',
+                  placeholder: '搜索网易云歌曲',
                   padding: const EdgeInsets.all(13),
                   decoration: fieldDecoration(context),
                   prefix: const Padding(
@@ -210,13 +201,11 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                   suffix: reveal(
                     context,
-                    local
-                        ? null
-                        : RoundTool(
-                            label: '提交搜索',
-                            icon: CupertinoIcons.arrow_right,
-                            onTap: _text.text.trim().isEmpty ? null : _submit,
-                          ),
+                    RoundTool(
+                      label: '提交搜索',
+                      icon: CupertinoIcons.arrow_right,
+                      onTap: _text.text.trim().isEmpty ? null : _submit,
+                    ),
                     axis: Axis.horizontal,
                   ),
                 ),
@@ -271,7 +260,7 @@ class _SearchPageState extends State<SearchPage> {
                               context,
                               FeatureFrame(
                                 name: '喜欢的音乐',
-                                child: FavoritesPage(studio: widget.studio),
+                                child: CloudLikesPage(studio: widget.studio),
                               ),
                             ),
                           ),
@@ -293,7 +282,7 @@ class _SearchPageState extends State<SearchPage> {
                         itemCount: records.length,
                         itemBuilder: (context, index) => TrackRow(
                           track: records[index],
-                          onlineArt: !local,
+                          onlineArt: true,
                           order: index,
                           studio: widget.studio,
                           playlist: records,
@@ -326,8 +315,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
     builder: (context, child) {
       final studio = widget.studio, track = studio.current;
       if (track == null) return const SizedBox.shrink();
-      final online = track.origin == TrackOrigin.cloud;
-      final liked = studio.liked(track, online: online);
+      final liked = studio.liked(track);
       return LayoutBuilder(
         builder: (context, box) {
           final content = Column(
@@ -359,8 +347,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                             order: index,
                             studio: studio,
                             playlist: studio.queue,
-                            onlineArt:
-                                studio.queue[index].origin == TrackOrigin.cloud,
+                            onlineArt: true,
                           ),
                         ),
                         _ => LayoutBuilder(
@@ -412,18 +399,16 @@ class _PlayerSheetState extends State<PlayerSheet> {
                     ),
                     reveal(
                       context,
-                      track.origin != TrackOrigin.cloud
-                          ? null
-                          : RoundTool(
-                              key: const ValueKey('player-comments'),
-                              label: '歌曲评论',
-                              icon: CupertinoIcons.text_bubble,
-                              color: palette(context).accent,
-                              onTap: () => openSocial(
-                                context,
-                                SongCommentsPage(studio: studio, song: track),
-                              ),
-                            ),
+                      RoundTool(
+                        key: const ValueKey('player-comments'),
+                        label: '歌曲评论',
+                        icon: CupertinoIcons.text_bubble,
+                        color: palette(context).accent,
+                        onTap: () => openSocial(
+                          context,
+                          SongCommentsPage(studio: studio, song: track),
+                        ),
+                      ),
                       axis: Axis.horizontal,
                     ),
                     RoundTool(
@@ -431,7 +416,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                       icon: liked
                           ? CupertinoIcons.heart_fill
                           : CupertinoIcons.heart,
-                      onTap: () => studio.toggleFavorite(track, online: online),
+                      onTap: () => studio.toggleFavorite(track),
                       color: palette(context).accent,
                     ),
                   ],
@@ -473,12 +458,30 @@ class _PlayerSheetState extends State<PlayerSheet> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 26),
+                child: Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.speaker_fill,
+                      size: 15,
+                      color: palette(context).muted,
+                    ),
+                    Expanded(child: _Progress(studio: studio, volume: true)),
+                    Icon(
+                      CupertinoIcons.speaker_3_fill,
+                      size: 17,
+                      color: palette(context).muted,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 5),
             ],
           );
           final needed = MediaQuery.textScalerOf(context).scale(1) > 1.5
-              ? 480.0
-              : 380.0;
+              ? 530.0
+              : 430.0;
           final foreground = box.maxHeight >= needed
               ? content
               : SingleChildScrollView(
@@ -534,28 +537,50 @@ class _PlayerSheetState extends State<PlayerSheet> {
 }
 
 class _Progress extends StatefulWidget {
-  const _Progress({super.key, required this.studio});
+  const _Progress({super.key, required this.studio, this.volume = false});
   final StudioController studio;
+  final bool volume;
   @override
   State<_Progress> createState() => _ProgressState();
 }
 
 class _ProgressState extends State<_Progress> {
   double? _drag;
+  int _commit = 0;
   Future<void> _seek(double position) async {
-    await widget.studio.seek(Duration(milliseconds: position.round()));
-    if (mounted) setState(() => _drag = null);
+    final serial = ++_commit;
+    setState(() => _drag = position);
+    if (widget.volume) {
+      await widget.studio.setVolume(position / 100);
+    } else {
+      await widget.studio.seek(Duration(milliseconds: position.round()));
+    }
+    if (mounted && serial == _commit) setState(() => _drag = null);
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: widget.studio.timeline,
-    builder: (context, value, child) {
-      final max = math.max(1, value.total.inMilliseconds).toDouble();
-      final position = (_drag ?? value.position.inMilliseconds.toDouble())
-          .clamp(0.0, max);
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.volume ? widget.studio.volume : widget.studio.timeline,
+    builder: (context, child) {
+      final value = widget.studio.timeline.value;
+      final max = widget.volume
+          ? 100.0
+          : math.max(1, value.total.inMilliseconds).toDouble();
+      final position =
+          (_drag ??
+                  (widget.volume
+                      ? widget.studio.volume.value * 100
+                      : value.position.inMilliseconds.toDouble()))
+              .clamp(0.0, max);
+      final step = widget.volume ? 5.0 : 5000.0;
+      String label(double value) => widget.volume
+          ? '${value.round()}%'
+          : clockText(Duration(milliseconds: value.round()));
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 3),
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.volume ? 0 : 24,
+          vertical: 2,
+        ),
         child: Column(
           children: [
             SizedBox(
@@ -569,63 +594,57 @@ class _ProgressState extends State<_Progress> {
                         1.0,
                       ) *
                       max;
-                  final enabled = value.total > Duration.zero;
+                  final enabled = widget.volume || value.total > Duration.zero;
                   return GestureDetector(
-                    key: const ValueKey('playback-track'),
+                    key: ValueKey(
+                      widget.volume ? 'volume-track' : 'playback-track',
+                    ),
                     behavior: HitTestBehavior.opaque,
                     excludeFromSemantics: true,
                     onTapUp: enabled
                         ? (details) => _seek(at(details.localPosition.dx))
                         : null,
                     onHorizontalDragStart: enabled
-                        ? (details) => setState(
-                            () => _drag = at(details.localPosition.dx),
-                          )
+                        ? (details) {
+                            ++_commit;
+                            setState(
+                              () => _drag = at(details.localPosition.dx),
+                            );
+                          }
                         : null,
                     onHorizontalDragUpdate: enabled
-                        ? (details) => setState(
-                            () => _drag = at(details.localPosition.dx),
-                          )
+                        ? (details) {
+                            final next = at(details.localPosition.dx);
+                            setState(() => _drag = next);
+                            if (widget.volume) {
+                              widget.studio.setVolume(next / 100);
+                            }
+                          }
                         : null,
                     onHorizontalDragCancel: () => setState(() => _drag = null),
                     onHorizontalDragEnd: enabled
                         ? (_) => _seek(_drag ?? position)
                         : null,
                     child: Semantics(
-                      label: '播放进度',
+                      label: widget.volume ? '音量' : '播放进度',
                       slider: true,
                       increasedValue: enabled
-                          ? clockText(
-                              Duration(
-                                milliseconds: (position + 5000)
-                                    .clamp(0, max)
-                                    .round(),
-                              ),
-                            )
+                          ? label((position + step).clamp(0, max))
                           : null,
                       decreasedValue: enabled
-                          ? clockText(
-                              Duration(
-                                milliseconds: (position - 5000)
-                                    .clamp(0, max)
-                                    .round(),
-                              ),
-                            )
+                          ? label((position - step).clamp(0, max))
                           : null,
                       onIncrease: enabled
-                          ? () => _seek((position + 5000).clamp(0, max))
+                          ? () => _seek((position + step).clamp(0, max))
                           : null,
                       onDecrease: enabled
-                          ? () => _seek((position - 5000).clamp(0, max))
+                          ? () => _seek((position - step).clamp(0, max))
                           : null,
-                      value: clockText(
-                        Duration(milliseconds: position.round()),
-                      ),
+                      value: label(position),
                       child: TweenAnimationBuilder<double>(
                         tween: Tween(end: position),
-                        duration: _drag == null
-                            ? motionTime(context, 140)
-                            : Duration.zero,
+                        duration: motionTime(context, _drag == null ? 140 : 85),
+                        curve: cleanEase,
                         builder: (context, displayed, _) => Focus(
                           onKeyEvent: (_, event) {
                             if (!enabled || event is KeyUpEvent) {
@@ -634,11 +653,11 @@ class _ProgressState extends State<_Progress> {
                             final delta =
                                 event.logicalKey ==
                                     LogicalKeyboardKey.arrowRight
-                                ? 5000
+                                ? step
                                 : event.logicalKey ==
                                       LogicalKeyboardKey.arrowLeft
-                                ? -5000
-                                : 0;
+                                ? -step
+                                : 0.0;
                             if (delta == 0) return KeyEventResult.ignored;
                             _seek((position + delta).clamp(0, max));
                             return KeyEventResult.handled;
@@ -665,16 +684,17 @@ class _ProgressState extends State<_Progress> {
                 },
               ),
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  clockText(Duration(milliseconds: position.round())),
-                  style: mono(11),
-                ),
-                Text(clockText(value.total), style: mono(11)),
-              ],
-            ),
+            if (!widget.volume)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    clockText(Duration(milliseconds: position.round())),
+                    style: mono(11),
+                  ),
+                  Text(clockText(value.total), style: mono(11)),
+                ],
+              ),
           ],
         ),
       );
@@ -708,15 +728,39 @@ class _SeekPaint extends CustomPainter {
         paint..color = colors.accent.withValues(alpha: .26),
       );
     }
-    canvas.drawCircle(
-      center.translate(0, 1),
-      7.5,
-      paint..color = const Color(0x440a1320),
+    final lens = Rect.fromCircle(center: center, radius: 10);
+    canvas.drawShadow(Path()..addOval(lens), const Color(0x550b1526), 3, true);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(lens));
+    canvas.drawLine(
+      center.translate(-11, .6),
+      center.translate(1.5, .6),
+      paint
+        ..strokeWidth = 7.5
+        ..color = colors.accent.withValues(alpha: .8),
     );
-    canvas.drawCircle(
-      center,
-      7,
-      paint..color = colors.high ? colors.ink : white,
+    canvas.drawOval(
+      lens,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            white.withValues(alpha: .92),
+            white.withValues(alpha: .26),
+            colors.surface.withValues(alpha: .12),
+            white.withValues(alpha: .62),
+          ],
+          stops: const [0, .36, .63, 1],
+        ).createShader(lens),
+    );
+    canvas.restore();
+    canvas.drawOval(
+      lens,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.15
+        ..color = colors.high ? colors.ink : white.withValues(alpha: .89),
     );
   }
 
@@ -725,6 +769,7 @@ class _SeekPaint extends CustomPainter {
       fraction != oldDelegate.fraction ||
       colors.dark != oldDelegate.colors.dark ||
       colors.high != oldDelegate.colors.high ||
+      colors.accent != oldDelegate.colors.accent ||
       focused != oldDelegate.focused;
 }
 
@@ -770,36 +815,23 @@ class _LyricsState extends State<_Lyrics> {
           ),
         );
       }
-      final lines = (result.data ?? '')
-          .replaceAll(RegExp(r'\[\d{1,3}:\d\d(?:[.:]\d+)?\]'), '')
-          .split('\n')
-          .map((row) => row.trim())
-          .where(
-            (row) =>
-                row.isNotEmpty &&
-                !row.startsWith(
-                  RegExp(r'^\[(?:ar|al|ti|by|offset):', caseSensitive: false),
-                ),
-          )
-          .join('\n\n');
+      final lines = parseLyrics(result.data ?? '');
       if (lines.isEmpty) {
         return softSwap(
           context,
           child: Center(
             key: const ValueKey('lyrics-empty'),
-            child: Text(
-              widget.track.origin == TrackOrigin.session ? '纯音乐' : '暂无歌词',
-              style: type(17, color: palette(context).muted),
-            ),
+            child: Text('暂无歌词', style: type(17, color: palette(context).muted)),
           ),
         );
       }
       return softSwap(
         context,
-        child: ListView(
-          key: const ValueKey('lyrics-lines'),
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-          children: [CopyText(lines, style: type(18, height: 1.45))],
+        expand: true,
+        child: LyricView(
+          key: ValueKey(widget.track.id),
+          lines: lines,
+          studio: widget.studio,
         ),
       );
     },

@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/service.dart';
 import '../features/social.dart';
+import '../studio/track.dart';
 import 'design.dart';
 import 'feature_layout.dart';
 
@@ -15,6 +16,8 @@ class SocialImage extends StatelessWidget {
   final bool person;
   @override
   Widget build(BuildContext context) {
+    final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
+    final thumbnail = cloudThumbnail(url, pixels);
     final fallback = ColoredBox(
       color: palette(context).fill,
       child: Center(
@@ -30,13 +33,13 @@ class SocialImage extends StatelessWidget {
         borderRadius: BorderRadius.circular(person ? size : 17),
         child: SizedBox.square(
           dimension: size,
-          child: url == null
+          child: thumbnail == null
               ? fallback
               : Image.network(
-                  url!,
+                  thumbnail,
+                  headers: cloudImageHeaders,
                   fit: BoxFit.cover,
-                  cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
-                      .ceil(),
+                  cacheWidth: pixels,
                   errorBuilder: (_, error, stack) => fallback,
                   frameBuilder: (context, child, frame, sync) =>
                       artworkFrame(context, child, frame, sync, fallback),

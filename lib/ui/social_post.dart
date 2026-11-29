@@ -1,7 +1,13 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
+import '../studio/controller.dart';
+import '../studio/track.dart';
 import 'design.dart';
+import 'feature_layout.dart';
+import 'record_widgets.dart';
+import 'sheets.dart';
+import 'song_comments.dart';
 import 'social_widgets.dart';
 
 String socialDate(int timestamp) {
@@ -11,14 +17,22 @@ String socialDate(int timestamp) {
 }
 
 class PostRow extends StatelessWidget {
-  const PostRow(this.post, {super.key, this.onAuthor});
+  const PostRow(
+    this.post, {
+    super.key,
+    required this.studio,
+    this.onAuthor,
+    this.detail = false,
+  });
+  final StudioController studio;
+  final bool detail;
   final SocialPost post;
   final VoidCallback? onAuthor;
   @override
   Widget build(BuildContext context) {
     final colors = palette(context);
     final avatar = SocialImage(post.author.avatar, size: 42);
-    return Padding(
+    final card = Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -62,7 +76,27 @@ class PostRow extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(post.text, style: type(16, height: 1.45)),
                 ),
-              if (post.shared.isNotEmpty || post.repost.isNotEmpty)
+              if (post.song case final StudioTrack song)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: StudioRow(
+                    key: ValueKey('post-song-${post.id}'),
+                    title: song.title,
+                    detail: song.credit,
+                    leading: RecordArt(
+                      song,
+                      backend: studio.backend,
+                      online: true,
+                      size: 58,
+                    ),
+                    onTap: () => openSocial(
+                      context,
+                      _SharedSong(studio: studio, song: song),
+                    ),
+                  ),
+                ),
+              if (post.song == null && post.shared.isNotEmpty ||
+                  post.repost.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: DecoratedBox(
@@ -74,7 +108,7 @@ class PostRow extends StatelessWidget {
                       padding: const EdgeInsets.all(11),
                       child: Text(
                         [
-                          post.shared,
+                          if (post.song == null) post.shared,
                           post.repost,
                         ].where((part) => part.isNotEmpty).join('\n'),
                         style: type(14, color: colors.muted),
@@ -120,12 +154,190 @@ class PostRow extends StatelessWidget {
                     },
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.only(top: 13),
+                child: Row(
+                  children: [
+                    Icon(
+                      post.liked
+                          ? CupertinoIcons.heart_fill
+                          : CupertinoIcons.heart,
+                      color: post.liked ? colors.accent : colors.muted,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 5),
+                    Text('${post.likes}', style: mono(13, color: colors.muted)),
+                    const SizedBox(width: 18),
+                    Icon(
+                      CupertinoIcons.chat_bubble,
+                      color: colors.muted,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '${post.comments}',
+                      style: mono(13, color: colors.muted),
+                    ),
+                    if (!detail) ...[
+                      const Spacer(),
+                      Icon(
+                        CupertinoIcons.chevron_forward,
+                        size: 14,
+                        color: colors.muted,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
+    if (detail) return card;
+    void open() => openSocial(
+      context,
+      _EventPage(post: post, studio: studio, onAuthor: onAuthor),
+    );
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      button: true,
+      label: '动态详情，${post.likes} 个赞，${post.comments} 条回复',
+      onTap: open,
+      child: GestureDetector(
+        key: ValueKey('post-detail-${post.id}'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: open,
+        child: FocusableActionDetector(
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                open();
+                return null;
+              },
+            ),
+          },
+          child: card,
+        ),
+      ),
+    );
   }
+}
+
+class _EventPage extends StatelessWidget {
+  const _EventPage({required this.post, required this.studio, this.onAuthor});
+  final SocialPost post;
+  final StudioController studio;
+  final VoidCallback? onAuthor;
+  @override
+  Widget build(BuildContext context) => FeatureFrame(
+    name: '动态详情',
+    child: SocialFeed<SocialComment>(
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PostRow(post, studio: studio, detail: true, onAuthor: onAuthor),
+          const SizedBox(height: 10),
+          SectionTitle('回复 · ${post.comments}'),
+        ],
+      ),
+      load: (offset, before) => post.threadId == null
+          ? Future.value(const SocialPage([]))
+          : SocialApi(studio.backend.runFeature)
+                .eventComments(post.threadId!, offset, before),
+      identity: (item) => item.id,
+      empty: '还没有回复',
+      row: (item, _) => CommentTile(item: item, studio: studio),
+    ),
+  );
+}
+
+class _SharedSong extends StatefulWidget {
+  const _SharedSong({required this.studio, required this.song});
+  final StudioController studio;
+  final StudioTrack song;
+  @override
+  State<_SharedSong> createState() => _SharedSongState();
+}
+
+class _SharedSongState extends State<_SharedSong> {
+  bool busy = false;
+  String? error;
+  Future<void> play() async {
+    final studio = widget.studio, song = widget.song;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final notice = studio.noticeNumber;
+    await studio.play(song, [song]);
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (notice != studio.noticeNumber || studio.current?.id != song.id) {
+        error = studio.notice;
+      }
+    });
+    if (error == null && ModalRoute.isCurrentOf(context) == true) {
+      await openPlayer(context, studio);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FeatureFrame(
+    name: '分享的单曲',
+    child: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Center(
+          child: RecordArt(
+            widget.song,
+            backend: widget.studio.backend,
+            online: true,
+            size: (MediaQuery.sizeOf(context).width - 64).clamp(80, 250),
+            radius: 28,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          widget.song.title,
+          textAlign: TextAlign.center,
+          style: type(26, weight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          widget.song.credit,
+          textAlign: TextAlign.center,
+          style: type(15, color: palette(context).muted),
+        ),
+        const SizedBox(height: 22),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            ActionPill(
+              '播放',
+              primary: true,
+              icon: CupertinoIcons.play_fill,
+              onTap: busy ? null : play,
+            ),
+            ActionPill(
+              '歌曲评论',
+              icon: CupertinoIcons.chat_bubble,
+              onTap: () => openSocial(
+                context,
+                SongCommentsPage(studio: widget.studio, song: widget.song),
+              ),
+            ),
+          ],
+        ),
+        if (error != null) SocialNotice(error!),
+      ],
+    ),
+  );
 }
 
 class _Photo extends StatelessWidget {
@@ -142,6 +354,7 @@ class _Photo extends StatelessWidget {
     );
     return Image.network(
       url,
+      headers: cloudImageHeaders,
       fit: fit,
       cacheWidth: fit == BoxFit.cover ? 640 : null,
       errorBuilder: (_, error, stack) => fallback,

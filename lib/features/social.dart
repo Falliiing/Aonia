@@ -38,8 +38,11 @@ class SocialUser {
     return SocialUser(
       id,
       name.isEmpty ? '网易云用户' : name,
-      avatar: officialImage(user['avatarUrl']),
-      cover: officialImage(user['backgroundUrl']),
+      avatar: cloudImage(
+        [user['avatarUrl']],
+        [user['avatarImgIdStr'], user['avatarImgId_str'], user['avatarImgId']],
+      ),
+      cover: profileBackground(user) ?? profileBackground(detail),
       signature: _text(user['signature']),
       follows: _count(user['follows']),
       followers: _count(user['followeds']),
@@ -62,8 +65,17 @@ class SocialPlaylist {
     return SocialPlaylist(
       id,
       _text(item['name']),
-      officialImage(item['coverImgUrl']) ?? officialImage(item['picUrl']),
-      _integer(item['trackCount'] ?? item['trackNumberUpdate']),
+      cloudImage(
+        [item['coverImgUrl'], item['picUrl'], item['coverUrl'], item['cover']],
+        [
+          item['coverImgId_str'],
+          item['coverImgIdStr'],
+          item['coverImgId'],
+          item['picId_str'],
+          item['picId'],
+        ],
+      ),
+      _integer(item['trackCount']),
     );
   }
 }
@@ -74,11 +86,15 @@ class SocialComment {
     this.author,
     this.content,
     this.count,
-    this.time,
-  );
+    this.time, {
+    this.liked = false,
+    this.quotes = const [],
+  });
   final String id, content;
   final SocialUser? author;
   final int count, time;
+  final bool liked;
+  final List<String> quotes;
   static SocialComment? parse(dynamic raw) {
     final item = _map(raw),
         id = socialId(item['commentId']),
@@ -91,6 +107,11 @@ class SocialComment {
             content,
             _integer(item['likedCount']),
             _integer(item['time']),
+            liked: item['liked'] == true,
+            quotes: [
+              for (final parent in _list(item['beReplied']).whereType<Map>())
+                '${SocialUser.parse(parent['user'])?.name ?? '用户'}：${_text(parent['content']).isEmpty ? '原评论已删除' : _text(parent['content'])}',
+            ],
           );
   }
 }
@@ -223,9 +244,97 @@ class SocialApi {
     );
   }
 
-  Future<SocialPage<SocialPlaylist>> recommendations() async {
-    final body = await _body(NeteaseEndpoint.personalized, {'limit': 30});
-    final raw = _list(body['result'] ?? body['playlists']);
+  Future<SocialPage<SocialUser>> connections(
+    String uid,
+    int offset, {
+    required bool followers,
+  }) async {
+    final body = await _body(
+      followers ? NeteaseEndpoint.userFolloweds : NeteaseEndpoint.userFollows,
+      {'uid': uid, 'offset': offset, 'limit': pageSize},
+    );
+    final raw = _list(body[followers ? 'followeds' : 'follow']);
+    return SocialPage(
+      raw.map(SocialUser.parse).whereType<SocialUser>().toList(),
+      next:
+          raw.isNotEmpty &&
+              (body['more'] == true ||
+                  body['more'] == null && raw.length == pageSize)
+          ? offset + raw.length
+          : null,
+    );
+  }
+
+  Future<SocialPage<SocialComment>> eventComments(
+    String thread,
+    int offset,
+    String before,
+  ) async {
+    final body = await _body(NeteaseEndpoint.commentEvent, {
+      'threadId': thread,
+      'offset': offset,
+      'limit': pageSize,
+      'before': before.isEmpty ? 0 : before,
+    });
+    final rows = _list(body['comments']);
+    final items = rows
+        .map(SocialComment.parse)
+        .whereType<SocialComment>()
+        .toList();
+    return SocialPage(
+      items,
+      next: body['more'] == true && rows.isNotEmpty
+          ? offset + rows.length
+          : null,
+      cursor: '${_map(rows.lastOrNull)['time'] ?? 0}',
+    );
+  }
+
+  Future<void> likeComment(String song, String comment, bool liked) async {
+    await _body(NeteaseEndpoint.commentLike, {
+      'type': 0,
+      'id': song,
+      'cid': comment,
+      't': liked ? 1 : 0,
+    });
+  }
+
+  Future<void> writeComment(String song, String text, {String? parent}) async {
+    if (text.trim().isEmpty) throw const FeatureFailure('请先填写评论');
+    await _body(
+      parent == null
+          ? NeteaseEndpoint.commentAdd
+          : NeteaseEndpoint.commentReply,
+      {'type': 0, 'id': song, 'cid': ?parent, 'content': text.trim()},
+    );
+  }
+
+  Future<List<StudioTrack>> recommendedSongs({required bool daily}) async {
+    final body = await _body(
+      daily
+          ? NeteaseEndpoint.recommendSongs
+          : NeteaseEndpoint.personalizedNewsong,
+      daily ? {} : {'limit': 12},
+    );
+    final rows = daily
+        ? _list(_map(body['data'])['dailySongs'])
+        : _list(body['result']);
+    return [
+      for (final row in rows)
+        if (StudioTrack.fromCloud(daily ? row : _map(row)['song'])
+            case final StudioTrack song)
+          song,
+    ];
+  }
+
+  Future<SocialPage<SocialPlaylist>> recommendations({
+    bool daily = false,
+  }) async {
+    final body = await _body(
+      daily ? NeteaseEndpoint.recommendResource : NeteaseEndpoint.personalized,
+      daily ? {} : {'limit': 30},
+    );
+    final raw = _list(body['recommend'] ?? body['result'] ?? body['playlists']);
     return SocialPage(
       raw.map(SocialPlaylist.parse).whereType<SocialPlaylist>().toList(),
     );

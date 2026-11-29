@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
+import '../studio/track.dart';
 import 'design.dart';
 import 'social_widgets.dart';
 
@@ -16,21 +17,21 @@ class ProfileCard extends StatelessWidget {
     this.membership,
     this.pendant,
     this.total,
+    this.background,
+    this.onConnections,
   });
   final SocialUser? user;
   final Future<Membership?>? membership;
-  final Future<String?>? pendant, total;
+  final Future<String?>? pendant, total, background;
+  final ValueChanged<bool>? onConnections;
   final VoidCallback? onArchive, onLogin;
 
   @override
   Widget build(BuildContext context) {
     final account = user, colors = palette(context);
     final radius = BorderRadius.circular(40);
-    final fallback = Image.asset(
-      'assets/art/tidal.jpg',
-      fit: BoxFit.cover,
-      alignment: const Alignment(0, .16),
-      excludeFromSemantics: true,
+    final fallback = ColoredBox(
+      color: Color.lerp(const Color(0xff434650), colors.accent, .20)!,
     );
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -45,21 +46,35 @@ class ProfileCard extends StatelessWidget {
             alignment: Alignment.center,
             children: [
               Positioned.fill(
-                child: account?.cover == null
-                    ? fallback
-                    : Image.network(
-                        account!.cover!,
-                        fit: BoxFit.cover,
-                        cacheWidth:
-                            (bounds.maxWidth *
-                                    MediaQuery.devicePixelRatioOf(context))
-                                .ceil()
-                                .clamp(480, 2400),
-                        excludeFromSemantics: true,
-                        errorBuilder: (_, error, stack) => fallback,
-                        frameBuilder: (context, child, frame, sync) =>
-                            artworkFrame(context, child, frame, sync, fallback),
-                      ),
+                child: FutureBuilder<String?>(
+                  future: background,
+                  builder: (context, result) {
+                    final url = result.data ?? account?.cover;
+                    return url == null
+                        ? fallback
+                        : Image.network(
+                            url,
+                            key: ValueKey('profile-cover-$url'),
+                            headers: cloudImageHeaders,
+                            fit: BoxFit.cover,
+                            cacheWidth:
+                                (bounds.maxWidth *
+                                        MediaQuery.devicePixelRatioOf(context))
+                                    .ceil()
+                                    .clamp(480, 2400),
+                            excludeFromSemantics: true,
+                            errorBuilder: (_, error, stack) => fallback,
+                            frameBuilder: (context, child, frame, sync) =>
+                                artworkFrame(
+                                  context,
+                                  child,
+                                  frame,
+                                  sync,
+                                  fallback,
+                                ),
+                          );
+                  },
+                ),
               ),
               Positioned.fill(
                 child: DecoratedBox(
@@ -242,13 +257,25 @@ class ProfileCard extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 18,
                         children: [
-                          _Stat('关注', account.follows),
+                          _Stat(
+                            '关注',
+                            account.follows,
+                            onConnections == null
+                                ? null
+                                : () => onConnections!(false),
+                          ),
                           Container(
                             width: 1,
                             height: 19,
                             color: const Color(0x71ffffff),
                           ),
-                          _Stat('粉丝', account.followers),
+                          _Stat(
+                            '粉丝',
+                            account.followers,
+                            onConnections == null
+                                ? null
+                                : () => onConnections!(true),
+                          ),
                         ],
                       )
                     else if (onLogin != null)
@@ -298,7 +325,13 @@ class ProfileCard extends StatelessWidget {
                   child: FutureBuilder<String?>(
                     future: total,
                     builder: (context, snapshot) => _ArchiveCorner(
-                      value: snapshot.data,
+                      value:
+                          snapshot.data ??
+                          (snapshot.connectionState == ConnectionState.waiting
+                              ? '读取中'
+                              : snapshot.hasError
+                              ? socialError(snapshot.error)
+                              : null),
                       guest: account == null,
                       onTap: onArchive!,
                     ),
@@ -340,9 +373,10 @@ class _Badge extends StatelessWidget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
+  const _Stat(this.label, this.value, this.onTap);
   final String label;
   final int? value;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
     final count = value,
@@ -351,24 +385,29 @@ class _Stat extends StatelessWidget {
             : count < 10000
             ? '$count'
             : '${(count / 10000).toStringAsFixed(1)}万';
-    return Semantics(
+    return SpringTap(
+      key: ValueKey('connections-$label'),
       label: '$label：${count ?? '未公开'}',
-      excludeSemantics: true,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: number,
-              style: mono(
-                17,
-                color: white,
-              ).copyWith(fontWeight: FontWeight.w700),
-            ),
-            TextSpan(
-              text: '  $label',
-              style: type(13, color: const Color(0xfff4f4f6)),
-            ),
-          ],
+      onTap: onTap,
+      hint: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: number,
+                style: mono(
+                  17,
+                  color: white,
+                ).copyWith(fontWeight: FontWeight.w700),
+              ),
+              TextSpan(
+                text: '  $label',
+                style: type(13, color: const Color(0xfff4f4f6)),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -437,7 +476,7 @@ class _ArchiveCorner extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        value ?? (guest ? '登录查看' : '未提供'),
+                        value ?? (guest ? '登录查看' : '暂无统计'),
                         key: ValueKey(value ?? guest),
                         textAlign: TextAlign.center,
                         maxLines: 1,

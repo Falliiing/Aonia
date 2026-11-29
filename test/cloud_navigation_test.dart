@@ -26,6 +26,18 @@ void main() {
               ],
             }),
             NeteaseEndpoint.loginStatus => login(viewer),
+            NeteaseEndpoint.recommendResource => ok({
+              'recommend': [
+                {'id': 72, 'name': '每日歌单'},
+              ],
+            }),
+            NeteaseEndpoint.recommendSongs => ok({
+              'data': {
+                'dailySongs': [
+                  {'id': 88, 'name': '每日歌曲'},
+                ],
+              },
+            }),
             NeteaseEndpoint.likelist => ok({
               'ids': [80],
             }),
@@ -37,8 +49,18 @@ void main() {
             _ => throw StateError(endpoint.name),
           };
         };
-      await launch(tester, studio);
-      expect(calls, isEmpty);
+      await launch(tester, studio, isolateHome: false);
+      expect(
+        calls,
+        containsAll([
+          NeteaseEndpoint.loginStatus,
+          NeteaseEndpoint.recommendResource,
+          NeteaseEndpoint.recommendSongs,
+        ]),
+      );
+      expect(find.text('每日歌曲'), findsOneWidget);
+      expect(find.text('每日歌单'), findsOneWidget);
+      calls.clear();
       await tester.ensureVisible(keyed('open-discovery'));
       await tapKey(tester, 'open-discovery');
       expect(find.text('沿岸录音'), findsOneWidget);
@@ -50,15 +72,10 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tapKey(tester, 'open-favorites');
-      expect(find.text('还没有喜欢的歌曲'), findsOneWidget);
+      expect(find.text('云上的歌'), findsOneWidget);
       expect(calls, [
         NeteaseEndpoint.personalized,
         NeteaseEndpoint.toplistDetail,
-      ]);
-      await tester.tap(find.text('网易云'));
-      await tester.pumpAndSettle();
-      expect(find.text('云上的歌'), findsOneWidget);
-      expect(calls.skip(2), [
         NeteaseEndpoint.loginStatus,
         NeteaseEndpoint.likelist,
         NeteaseEndpoint.songDetail,

@@ -86,6 +86,11 @@ class _QrAccountPageState extends State<QrAccountPage>
     if (!mounted) return;
     phase = value;
     if (value == QrPhase.expired || value == QrPhase.authorized) image = null;
+    if (value == QrPhase.authorized &&
+        ModalRoute.isCurrentOf(context) == true &&
+        Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
   });
   Future<void> logout() async {
     if (!await confirmFeature(context, '退出登录') || !mounted) return;

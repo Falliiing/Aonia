@@ -22,6 +22,31 @@ const _peer = {'userId': 21, 'nickname': '晴川', 'avatarUrl': '$_cdn/cover.jpg
 
 Future<Json> previewSocial(NeteaseEndpoint endpoint, Json args) async {
   final body = switch (endpoint) {
+    NeteaseEndpoint.recommendResource => {
+      'recommend': [
+        for (final (index, title) in ['沿着海岸线', '公路的另一端', '云间电台'].indexed)
+          {
+            'id': index + 1,
+            'name': title,
+            'picUrl': '$_cdn/${['cover', 'dunes', 'avatar'][index]}.jpg',
+          },
+      ],
+    },
+    NeteaseEndpoint.recommendSongs => {
+      'data': {
+        'dailySongs': [
+          {
+            'id': 101,
+            'name': '潮汐之间',
+            'al': {'name': '地表来信', 'picUrl': '$_cdn/cover.jpg'},
+            'ar': [
+              {'name': '潮汐录音室'},
+            ],
+            'dt': 214000,
+          },
+        ],
+      },
+    },
     NeteaseEndpoint.loginStatus => {
       'data': {'code': 200, 'profile': _owner},
     },
@@ -65,7 +90,11 @@ Future<Json> previewSocial(NeteaseEndpoint endpoint, Json args) async {
           ],
           'json': {
             'msg': '傍晚的沙丘很安静。把今天听的这首放在这里。',
-            'song': {'name': '沙丘漫步'},
+            'song': {
+              'id': 102,
+              'name': '沙丘漫步',
+              'album': {'picUrl': '$_cdn/dunes.jpg'},
+            },
           },
         },
       ],
@@ -75,10 +104,18 @@ Future<Json> previewSocial(NeteaseEndpoint endpoint, Json args) async {
         {
           'id': 9,
           'user': _peer,
+          'info': {'likedCount': 18, 'commentCount': 2},
           'showTime': DateTime(2026, 11, 28).millisecondsSinceEpoch,
           'json': {
             'msg': '回程路上一直在听这张。',
-            'album': {'name': '地表来信'},
+            'song': {
+              'id': 101,
+              'name': '潮汐之间',
+              'al': {'picUrl': '$_cdn/cover.jpg'},
+              'ar': [
+                {'name': '潮汐录音室'},
+              ],
+            },
           },
         },
       ],
@@ -108,9 +145,7 @@ Future<void> installPreviewArt() async {
     ('dunes', 'dunes'),
     ('avatar', 'clouds'),
   ]) {
-    files['$name.jpg'] = Uint8List.sublistView(
-      await rootBundle.load('assets/art/$asset.jpg'),
-    );
+    files['$name.jpg'] = await File('assets/art/$asset.jpg').readAsBytes();
   }
   final recorder = ui.PictureRecorder(), canvas = ui.Canvas(recorder);
   const center = ui.Offset(96, 96);
@@ -167,7 +202,14 @@ class _ImageRequest extends Fake implements HttpClientRequest {
   _ImageRequest(this.bytes);
   final Uint8List bytes;
   @override
+  final HttpHeaders headers = _ImageHeaders();
+  @override
   Future<HttpClientResponse> close() async => _ImageResponse(bytes);
+}
+
+class _ImageHeaders extends Fake implements HttpHeaders {
+  @override
+  void add(String name, Object value, {bool preserveHeaderCase = false}) {}
 }
 
 class _ImageResponse extends Stream<List<int>> implements HttpClientResponse {

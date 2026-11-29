@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:aonia/api/netease.dart';
-import 'package:aonia/library/local_player.dart';
 import 'package:aonia/studio/album_art_cache.dart';
 import 'package:aonia/studio/backend.dart';
 import 'package:aonia/studio/track.dart';
@@ -24,106 +23,110 @@ void main() {
     () async => root = await Directory.systemTemp.createTemp('aonia-art-test-'),
   );
   tearDown(() => root.delete(recursive: true));
-  test('native artwork resolver hydrates only the requested legacy bookmark on an explicit online view', () async {
-    var serviceCalls = 0, downloads = 0;
-    final fixture = StudioTrack.fromCloud({'id': 17, 'name': '海风'})!;
-    final studio = NativeStudio(
-      LocalPlayer(LocalMusicLibrary(root), TestAudio(), () async => []),
-      albumArt: AlbumArtCache(
+  test(
+    'native artwork resolver hydrates only the requested cloud track',
+    () async {
+      var serviceCalls = 0, downloads = 0;
+      final fixture = StudioTrack.fromCloud({'id': 17, 'name': '海风'})!;
+      final studio = NativeStudio(
         root,
-        client: MockClient((request) async {
-          expect(request.url.path, '/album.jpg');
-          downloads++;
-          return http.Response.bytes(pixel, 200);
-        }),
-      ),
-      online: () => NeteaseMusic(
-        offline: false,
-        sender: (path, data, options) async {
-          serviceCalls++;
-          return {
-            'status': 200,
-            'body': {
-              'code': 200,
-              if (serviceCalls > 1)
-                'songs': [
-                  {
-                    'id': 15,
-                    'name': '别的歌',
-                    'al': {'picUrl': 'https://p3.music.126.net/wrong.jpg'},
-                  },
-                  {
-                    'id': 17,
-                    'name': '海风',
-                    'al': {'picUrl': photo},
-                  },
-                ],
-            },
-          };
+        TestAudio(),
+        albumArt: AlbumArtCache(
+          root,
+          client: MockClient((request) async {
+            expect(request.url.path, '/album.jpg');
+            downloads++;
+            return http.Response.bytes(pixel, 200);
+          }),
+        ),
+        online: () => NeteaseMusic(
+          offline: false,
+          sender: (path, data, options) async {
+            serviceCalls++;
+            return {
+              'status': 200,
+              'body': {
+                'code': 200,
+                if (serviceCalls > 1)
+                  'songs': [
+                    {
+                      'id': 15,
+                      'name': '别的歌',
+                      'al': {'picUrl': 'https://p3.music.126.net/wrong.jpg'},
+                    },
+                    {
+                      'id': 17,
+                      'name': '海风',
+                      'al': {'picUrl': photo},
+                    },
+                  ],
+              },
+            };
+          },
+        ),
+      );
+      addTearDown(studio.close);
+      expect(await studio.artwork(fixture, online: false), isNull);
+      expect(serviceCalls, 0);
+      expect(await studio.artwork(fixture), isNull);
+      final uri = await studio.artwork(fixture);
+      expect(uri, isNotNull);
+      expect(await File.fromUri(uri!).readAsBytes(), pixel);
+      expect(await studio.artwork(fixture, online: false), uri);
+      expect(serviceCalls, 2);
+      expect(downloads, 1);
+    },
+  );
+  test(
+    'cloud sleeves normalize official URLs and derive from nonzero picture IDs',
+    () {
+      for (final url in [
+        'http://p3.music.126.net/album.jpg',
+        '//p3.music.126.net/album.jpg',
+        photo,
+      ]) {
+        expect(officialImage(url), photo);
+      }
+      for (final url in [
+        null,
+        'data:image/png,foo',
+        'https://music.126.net.bad/c',
+        'https://user@p3.music.126.net/c',
+        'https://p3.music.126.net:888/c',
+      ]) {
+        expect(officialImage(url), isNull);
+      }
+      StudioTrack from(Map fields) =>
+          StudioTrack.fromCloud({'id': 17, 'name': '岛', ...fields})!;
+      for (final fields in [
+        {
+          'al': {'picUrl': photo},
         },
-      ),
-    );
-    addTearDown(studio.close);
-    await studio.favorite(fixture, true);
-    final legacy = (await studio.collection()).favorites.single;
-    expect(await studio.artwork(sessions.first), isNull);
-    expect(await studio.artwork(legacy), isNull);
-    expect(serviceCalls, 0);
-    expect(await studio.artwork(legacy, online: true), isNull);
-    final uri = await studio.artwork(legacy, online: true);
-    expect(uri, isNotNull);
-    expect(await File.fromUri(uri!).readAsBytes(), pixel);
-    expect(await studio.artwork(legacy), uri);
-    expect(serviceCalls, 2);
-    expect(downloads, 1);
-  });
-  test('cloud sleeves normalize official URLs, derive from nonzero picture IDs and survive bookmarks', () {
-    for (final url in [
-      'http://p3.music.126.net/album.jpg',
-      '//p3.music.126.net/album.jpg',
-      photo,
-    ]) {
-      expect(officialImage(url), photo);
-    }
-    for (final url in [
-      null,
-      'data:image/png,foo',
-      'https://music.126.net.bad/c',
-      'https://user@p3.music.126.net/c',
-      'https://p3.music.126.net:888/c',
-    ]) {
-      expect(officialImage(url), isNull);
-    }
-    StudioTrack from(Map fields) =>
-        StudioTrack.fromCloud({'id': 17, 'name': '岛', ...fields})!;
-    for (final fields in [
-      {
-        'al': {'picUrl': photo},
-      },
-      {
-        'album': {'blurPicUrl': photo},
-      },
-      {'coverImgUrl': photo},
-    ]) {
-      expect(StudioTrack.fromBookmark(from(fields).toBookmark())!.art, photo);
-    }
-    final url = from({
-      'al': {'picId_str': '1234567890123456789'},
-    }).art;
-    expect(
-      url,
-      matches(
-        r'^https://p3\.music\.126\.net/[\w=-]+/1234567890123456789\.jpg$',
-      ),
-    );
-    expect(
-      from({
-        'al': {'pic': 0},
-      }).art,
-      isNull,
-    );
-    expect(from({}).art, isNull);
-  });
+        {
+          'album': {'blurPicUrl': photo},
+        },
+        {'coverImgUrl': photo},
+      ]) {
+        expect(from(fields).art, photo);
+      }
+      final url = from({
+        'al': {'picId_str': '1234567890123456789'},
+      }).art;
+      expect(
+        url,
+        matches(
+          r'^https://p3\.music\.126\.net/[\w=-]+/1234567890123456789\.jpg$',
+        ),
+      );
+      expect(
+        from({
+          'al': {'pic': 0},
+        }).art,
+        isNull,
+      );
+      expect(from({}).art, isNull);
+    },
+  );
   test('only an online view can fetch cover data; requests coalesce and restarts reuse disk', () async {
     var calls = 0, hydrated = 0;
     final pending = Completer<http.Response>();

@@ -105,6 +105,7 @@ class _MessagesPageState extends State<MessagesPage> {
                             empty: '朋友圈还没有动态',
                             row: (item, items) => PostRow(
                               item,
+                              studio: widget.studio,
                               key: ValueKey('friend-post-${item.id}'),
                               onAuthor: () => openSocial(
                                 context,

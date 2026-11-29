@@ -7,12 +7,11 @@ import 'package:flutter/services.dart';
 import 'studio/backend.dart';
 import 'studio/controller.dart';
 import 'ui/cloud_pages.dart';
+import 'ui/appearance.dart';
 import 'ui/design.dart';
 import 'ui/feature_center.dart';
-import 'ui/feature_layout.dart';
 import 'ui/frosted.dart';
 import 'ui/glass_nav.dart';
-import 'ui/pages.dart';
 import 'ui/record_widgets.dart';
 import 'ui/sheets.dart';
 import 'ui/social_messages.dart';
@@ -24,29 +23,54 @@ void main() {
   runApp(const AoniaApp());
 }
 
-class AoniaApp extends StatelessWidget {
+class AoniaApp extends StatefulWidget {
   const AoniaApp({super.key, this.connect = openStudio});
   final Future<StudioBackend> Function() connect;
   @override
-  Widget build(BuildContext context) => CupertinoApp(
-    title: 'Aonia',
-    debugShowCheckedModeBanner: false,
-    localizationsDelegates: GlobalCupertinoLocalizations.delegates,
-    supportedLocales: const [Locale('zh'), Locale('en')],
-    theme: CupertinoThemeData(
-      primaryColor: const CupertinoDynamicColor.withBrightness(
-        color: Color(0xffbf2951),
-        darkColor: Color(0xffff819e),
-      ),
-      textTheme: CupertinoTextThemeData(
-        textStyle: type(16, color: CupertinoColors.label),
+  State<AoniaApp> createState() => _AoniaAppState();
+}
+
+class _AoniaAppState extends State<AoniaApp> {
+  final appearance = Appearance();
+  @override
+  void initState() {
+    super.initState();
+    unawaited(appearance.restore());
+  }
+
+  @override
+  void dispose() {
+    appearance.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AppearanceScope(
+    appearance: appearance,
+    child: ListenableBuilder(
+      listenable: appearance,
+      builder: (_, _) => CupertinoApp(
+        title: 'Aonia',
+        debugShowCheckedModeBanner: false,
+        localizationsDelegates: GlobalCupertinoLocalizations.delegates,
+        supportedLocales: const [Locale('zh'), Locale('en')],
+        theme: CupertinoThemeData(
+          brightness: appearance.brightness,
+          primaryColor: CupertinoDynamicColor.withBrightness(
+            color: appearance.tint.light,
+            darkColor: appearance.tint.dark,
+          ),
+          textTheme: CupertinoTextThemeData(
+            textStyle: type(16, color: CupertinoColors.label),
+          ),
+        ),
+        builder: (context, child) => DefaultTextStyle(
+          style: type(16, color: palette(context).ink),
+          child: child!,
+        ),
+        home: _ListeningRoom(connect: widget.connect),
       ),
     ),
-    builder: (context, child) => DefaultTextStyle(
-      style: type(16, color: palette(context).ink),
-      child: child!,
-    ),
-    home: _ListeningRoom(connect: connect),
   );
 }
 
@@ -61,7 +85,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
   final _scene = WaterSceneLink();
   StudioController? _studio;
   bool _failed = false;
-  int _page = 0, _sleeve = 0, _notice = 0;
+  int _page = 0, _notice = 0;
   Timer? _timer;
   String? _message;
   @override
@@ -102,17 +126,6 @@ class _ListeningRoomState extends State<_ListeningRoom> {
 
   void _push(Widget page) =>
       Navigator.of(context).push(featureRoute(context, page));
-  void _library() => _push(LibraryPage(studio: _studio!));
-  Future<void> _import() async {
-    final studio = _studio!;
-    final before = studio.tracks.length;
-    await studio.importAudio();
-    if (mounted &&
-        ModalRoute.isCurrentOf(context) == true &&
-        studio.tracks.length > before) {
-      _library();
-    }
-  }
 
   @override
   void dispose() {
@@ -208,28 +221,18 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                                                     )
                                                   : null,
                                             ),
-                                            RoundTool(
-                                              key: const ValueKey('search'),
-                                              label: '搜索',
-                                              icon: CupertinoIcons.search,
-                                              onTap: ready
-                                                  ? () => setState(
-                                                      () => _page = 1,
-                                                    )
-                                                  : null,
-                                            ),
                                           ],
                                         ),
                                       ),
                                       const SizedBox(width: 8),
                                       RoundTool(
-                                        key: const ValueKey('import'),
-                                        label: '导入音乐',
-                                        icon: CupertinoIcons.plus,
+                                        key: const ValueKey('search'),
+                                        label: '搜索',
+                                        icon: CupertinoIcons.search,
                                         fill: colors.ink,
                                         color: colors.surface,
-                                        onTap: ready && !studio.importing
-                                            ? _import
+                                        onTap: ready
+                                            ? () => setState(() => _page = 1)
                                             : null,
                                       ),
                                     ],
@@ -253,7 +256,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                                                         .music_albums,
                                                     text:
                                                         studio?.loadError ??
-                                                        '曲库暂不可用',
+                                                        '播放器暂不可用',
                                                     action: '重试',
                                                     onTap:
                                                         studio?.initialize ??
@@ -262,21 +265,8 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                                                 : const GlassActivity(),
                                           )
                                         : switch (_page) {
-                                            0 => ListeningPage(
+                                            0 => RecommendationPage(
                                               studio: studio,
-                                              index: _sleeve,
-                                              onBrowse: (index) => setState(
-                                                () => _sleeve = index,
-                                              ),
-                                              onLibrary: _library,
-                                              onDiscovery: () => _push(
-                                                FeatureFrame(
-                                                  name: '推荐歌单',
-                                                  child: CloudDiscoveryPage(
-                                                    studio: studio,
-                                                  ),
-                                                ),
-                                              ),
                                             ),
                                             1 => SearchPage(studio: studio),
                                             2 => MessagesPage(studio: studio),

@@ -4,6 +4,7 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'appearance_page.dart';
 import 'feature_account.dart';
 import 'feature_layout.dart';
 import 'listening_archive.dart';
@@ -32,7 +33,7 @@ class _ProfilePageState extends State<ProfilePage> {
   late Future<SocialUser?> future = _load();
   int revision = 0, section = 0;
   Future<Membership?>? membership;
-  Future<String?>? pendant, total;
+  Future<String?>? pendant, total, background;
   Future<T?> optional<T>(Future<T?> request) async {
     try {
       return await request;
@@ -48,10 +49,13 @@ class _ProfilePageState extends State<ProfilePage> {
     final account = await api.profile(target.id);
     if (mounted && generation == revision) {
       membership = optional(api.membership(account.id));
-      pendant = account.pendant == null
-          ? optional(api.pendant(account.id))
-          : null;
-      total = widget.peer == null ? optional(api.listeningTotal()) : null;
+      final details = optional(api.decoration(account.id));
+      pendant = details.then((value) => value?.pendant);
+      background = details.then(
+        (value) => value?.background ?? account.cover ?? target.cover,
+      );
+      total = widget.peer == null ? api.listeningTotal() : null;
+      total?.ignore();
     }
     return account;
   }
@@ -60,6 +64,7 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() {
       revision++;
       total = null;
+      background = null;
       membership = null;
       pendant = null;
       future = _load();
@@ -79,6 +84,12 @@ class _ProfilePageState extends State<ProfilePage> {
     runSpacing: 4,
     children: [
       if (widget.peer == null) ...[
+        RoundTool(
+          key: const ValueKey('profile-settings'),
+          label: '外观设置',
+          icon: CupertinoIcons.settings,
+          onTap: () => openSocial(context, const AppearancePage()),
+        ),
         ActionPill(
           '找人',
           key: const ValueKey('find-friends'),
@@ -149,6 +160,36 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 ProfileCard(
                   user: user,
+                  background: background,
+                  onConnections: user == null
+                      ? null
+                      : (followers) => openSocial(
+                          context,
+                          FeatureFrame(
+                            name: followers ? '粉丝' : '关注',
+                            child: SocialFeed<SocialUser>(
+                              load: (offset, _) => api.connections(
+                                user.id,
+                                offset,
+                                followers: followers,
+                              ),
+                              identity: (person) => person.id,
+                              empty: followers ? '暂无可见粉丝' : '暂无可见关注',
+                              row: (person, _) => StudioRow(
+                                title: person.name,
+                                detail: person.signature,
+                                leading: SocialImage(person.avatar),
+                                onTap: () => openSocial(
+                                  context,
+                                  ProfilePage(
+                                    studio: widget.studio,
+                                    peer: person,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                   membership: membership,
                   total: total,
                   pendant: pendant,
@@ -219,8 +260,11 @@ class _ProfilePageState extends State<ProfilePage> {
             load: (before, _) => api.posts(before, author: user.id),
             identity: (item) => item.id,
             empty: '还没有发布笔记',
-            row: (item, items) =>
-                PostRow(item, key: ValueKey('note-${item.id}')),
+            row: (item, items) => PostRow(
+              item,
+              studio: widget.studio,
+              key: ValueKey('note-${item.id}'),
+            ),
           ),
       ],
     );

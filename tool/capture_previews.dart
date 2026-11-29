@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:aonia/main.dart';
-import 'package:aonia/studio/track.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,13 +14,11 @@ import 'preview_profile.dart';
 void main() {
   const destination = String.fromEnvironment('AONIA_PREVIEW_DIR');
   testWidgets(
-    'render Aonia previews using bundled recordings',
+    'render Aonia previews using a simulated cloud account',
     (tester) async {
       final folder = Directory(destination).absolute;
       final frame = GlobalKey();
-      final backend = TestStudio()
-        ..saved = [sessions[1], sessions[2]]
-        ..featureCall = previewSocial;
+      final backend = TestStudio()..featureCall = previewSocial;
       final previousShadowSetting = debugDisableShadows;
       debugDisableShadows = false;
       addTearDown(() => debugDisableShadows = previousShadowSetting);
@@ -125,7 +122,8 @@ void main() {
       await capture('services');
       await tester.tap(find.bySemanticsLabel('返回').first);
       await settle();
-      await tester.tap(byKey('feature-play'));
+      await tester.ensureVisible(byKey('track-cloud:101'));
+      await tester.tap(byKey('track-cloud:101'));
       await settle();
       await tester.tap(byKey('open-player'));
       await settle();

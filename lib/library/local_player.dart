@@ -12,6 +12,7 @@ abstract interface class AudioOutput {
   Future<void> pause();
   Future<void> resume();
   Future<void> seek(Duration position);
+  Future<void> setVolume(double value);
   Future<void> close();
 }
 

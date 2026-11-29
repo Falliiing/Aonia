@@ -41,11 +41,16 @@ class _FeatureCenterState extends State<FeatureCenter> {
 
   @override
   Widget build(BuildContext context) {
-    final found = MusicFeature.search(query, group);
+    final found = MusicFeature.search(
+      query,
+      group,
+    ).where((item) => !item.local).toList();
     final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 30.0;
     return FeatureFrame(
       name: '音乐服务',
-      trailing: SmallLabel('${MusicFeature.all.length}   '),
+      trailing: SmallLabel(
+        '${MusicFeature.all.where((item) => !item.local).length}   ',
+      ),
       child: CustomScrollView(
         key: const PageStorageKey('music-features'),
         slivers: [

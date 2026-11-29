@@ -14,6 +14,15 @@ Map _payload(dynamic value) {
   }
 }
 
+String? profileBackground(Map data) => cloudImage(
+  [data['backgroundUrl'], data['backgroundImgUrl'], data['backgroundImageUrl']],
+  [
+    data['backgroundImgIdStr'],
+    data['backgroundImgId_str'],
+    data['backgroundImgId'],
+  ],
+);
+
 String? _pendant(Map profile) {
   for (final item in [
     profile['avatarDecoration'],
@@ -83,12 +92,21 @@ class SocialPost {
     this.text,
     this.pictures,
     this.shared,
-    this.repost,
-  );
+    this.repost, {
+    this.song,
+    this.likes = 0,
+    this.comments = 0,
+    this.liked = false,
+    this.threadId,
+  });
   final String id, text, shared, repost;
   final SocialUser author;
   final int time;
   final List<String> pictures;
+  final StudioTrack? song;
+  final int likes, comments;
+  final bool liked;
+  final String? threadId;
   static SocialPost? parse(dynamic raw) {
     final item = _map(raw),
         author = SocialUser.parse(item['user']),
@@ -96,6 +114,16 @@ class SocialPost {
     if (id == null || author == null) return null;
     final content = _payload(item['json']);
     final original = _map(content['event']);
+    final song =
+        StudioTrack.fromCloud(content['song']) ??
+        StudioTrack.fromCloud(_payload(original['json'])['song']);
+    final info = _map(item['info']);
+    final thread = _text(
+      _map(info['commentThread'])['id'] ??
+          info['threadId'] ??
+          item['threadId'] ??
+          item['commentThreadId'],
+    );
     final originalAuthor = SocialUser.parse(original['user']);
     final originalText = _text(_payload(original['json'])['msg']);
     final text = _text(content['msg'] ?? item['msg']);
@@ -130,7 +158,11 @@ class SocialPost {
             if (originalAuthor != null) '@${originalAuthor.name}',
             originalText,
           ].where((part) => part.isNotEmpty).join('：');
-    if (text.isEmpty && pictures.isEmpty && shared.isEmpty && repost.isEmpty) {
+    if (text.isEmpty &&
+        pictures.isEmpty &&
+        shared.isEmpty &&
+        repost.isEmpty &&
+        song == null) {
       return null;
     }
     return SocialPost(
@@ -141,6 +173,13 @@ class SocialPost {
       pictures,
       shared,
       repost,
+      song: song,
+      likes: _integer(info['likedCount'] ?? item['likedCount']),
+      comments: _integer(info['commentCount'] ?? item['commentCount']),
+      liked: info['liked'] == true,
+      threadId: RegExp(r'^A_EV_2_\d+(?:_\d+)?$').hasMatch(thread)
+          ? thread
+          : 'A_EV_2_${id}_${author.id}',
     );
   }
 }
@@ -206,8 +245,11 @@ Duration? _listeningTime(Map data) {
       : null;
 }
 
-String listeningLabel(Duration value) =>
-    value.inHours > 0 ? '${value.inHours} 小时' : '${value.inMinutes} 分钟';
+String listeningLabel(Duration value) {
+  final hours = value.inMilliseconds / Duration.millisecondsPerHour;
+  if (hours > 0 && hours < .01) return '<0.01 小时';
+  return '${hours.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')} 小时';
+}
 
 String? _durationLabel(Map data) {
   final parsed = _listeningTime(data);
@@ -222,7 +264,15 @@ String? _durationLabel(Map data) {
   ]) {
     final text = _text(data[field]);
     if (RegExp(r'^(?:\d+(?:\.\d+)?\s*(?:天|小时|分钟|秒)\s*)+$').hasMatch(text)) {
-      return text;
+      var seconds = 0.0;
+      for (final part in RegExp(
+        r'(\d+(?:\.\d+)?)\s*(天|小时|分钟|秒)',
+      ).allMatches(text)) {
+        seconds +=
+            double.parse(part[1]!) *
+            const {'天': 86400, '小时': 3600, '分钟': 60, '秒': 1}[part[2]]!;
+      }
+      return listeningLabel(Duration(milliseconds: (seconds * 1000).round()));
     }
   }
   return null;
@@ -248,7 +298,7 @@ String? _reportedTime(dynamic raw, [int depth = 0]) {
     final value = _count(raw[key] ?? raw['${key}s']);
     if (value != null) parts.add('$value$label');
   }
-  if (parts.isNotEmpty) return parts.join('');
+  if (parts.isNotEmpty) return _durationLabel({'durationText': parts.join('')});
   for (final key in [
     'total',
     'totalListenTime',
@@ -308,13 +358,20 @@ extension ProfileActivity on SocialApi {
     return Membership.fromVip(data, DateTime.now());
   }
 
-  Future<String?> pendant(String uid) async {
+  Future<({String? background, String? pendant})?> decoration(
+    String uid,
+  ) async {
     final body = await _body(NeteaseEndpoint.userDetailNew, {'uid': uid});
     final data = body['data'] is Map ? _map(body['data']) : body;
     final profile = _map(data['profile'] ?? data['userProfile']);
     if (socialId(profile['userId'] ?? data['userId']) != uid) return null;
-    return _pendant(profile) ?? _pendant(data);
+    return (
+      background: profileBackground(profile) ?? profileBackground(data),
+      pendant: _pendant(profile) ?? _pendant(data),
+    );
   }
+
+  Future<String?> pendant(String uid) async => (await decoration(uid))?.pendant;
 
   Future<SocialPage<SocialPost>> posts(int before, {String? author}) async {
     final body = author == null
@@ -348,7 +405,16 @@ extension ProfileActivity on SocialApi {
 
   Future<String?> listeningTotal() async {
     final body = await _body(NeteaseEndpoint.listenDataTotal, {});
-    return _reportedTime(body['data']);
+    final data = _map(body['data']);
+    if (data['totalDuration'] != null &&
+        data['unit'] == null &&
+        data['timeUnit'] == null) {
+      final seconds = num.tryParse('${data['totalDuration']}');
+      if (seconds != null && seconds.isFinite && seconds >= 0) {
+        return listeningLabel(Duration(milliseconds: (seconds * 1000).round()));
+      }
+    }
+    return _reportedTime(data);
   }
 
   Future<List<HeardTrack>> footprints() async {

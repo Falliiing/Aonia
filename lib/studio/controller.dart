@@ -25,28 +25,49 @@ class StudioController extends ChangeNotifier {
     ]);
   }
   final StudioBackend backend;
+  final volume = ValueNotifier(1.0);
+  Future<void>? _volumeWrite;
+  double _appliedVolume = 1;
+  Future<void> setVolume(double value) {
+    if (_closed || !value.isFinite) return Future.value();
+    volume.value = value.clamp(0, 1);
+    return _volumeWrite ??= _applyVolume().whenComplete(
+      () => _volumeWrite = null,
+    );
+  }
+
+  Future<void> _applyVolume() async {
+    while (!_closed && volume.value != _appliedVolume) {
+      final target = volume.value;
+      try {
+        await backend.output.setVolume(target);
+        _appliedVolume = target;
+      } catch (_) {
+        if (!_closed) {
+          volume.value = _appliedVolume;
+          _say('音量调整失败');
+        }
+        return;
+      }
+    }
+  }
+
   final timeline = ValueNotifier<Timeline>((
     position: Duration.zero,
     total: Duration.zero,
   ));
   final _events = <StreamSubscription<dynamic>>[];
-  List<StudioTrack> tracks = [], favorites = [], queue = [];
+  List<StudioTrack> queue = [];
   Set<String> cloudFavoriteIds = {};
   StudioTrack? current;
   PlaybackPhase phase = PlaybackPhase.stopped;
-  bool importing = false, ready = false, _closed = false, _switching = false;
+  bool ready = false, _closed = false, _switching = false;
   String? loadError;
   int noticeNumber = 0;
   String notice = '';
   Future<void> _commands = Future.value(), _writes = Future.value();
-  Future<void>? _importTask;
   bool get playing => phase == PlaybackPhase.playing;
-  bool liked(StudioTrack track, {bool online = false}) =>
-      online && track.origin == TrackOrigin.cloud
-      ? cloudFavoriteIds.contains(track.id)
-      : favorites.any((item) => item.id == track.id);
-  List<StudioTrack> localResults(String query) =>
-      [...tracks, ...sessions].where((track) => track.matches(query)).toList();
+  bool liked(StudioTrack track) => cloudFavoriteIds.contains(track.id);
   void _changed() {
     if (!_closed) notifyListeners();
   }
@@ -79,60 +100,20 @@ class StudioController extends ChangeNotifier {
   Future<void> initialize() async {
     if (_closed) return;
     loadError = null;
-    try {
-      await _readCollection();
-      ready = true;
-    } catch (_) {
-      ready = false;
-      loadError = '曲库读取失败';
-    }
+    ready = true;
     _changed();
   }
 
-  Future<void> _readCollection() async {
-    final snapshot = await backend.collection();
-    if (_closed) return;
-    tracks = List.unmodifiable(snapshot.tracks);
-    favorites = List.unmodifiable(snapshot.favorites);
-  }
-
-  Future<void> importAudio() {
-    if (_closed) return Future.value();
-    return _importTask ??= _import().whenComplete(() => _importTask = null);
-  }
-
-  Future<void> _import() async {
-    importing = true;
-    _changed();
-    try {
-      final count = await backend.importAudio();
-      if (count > 0 && !_closed) {
-        await _readCollection();
-        _say('已导入 $count 首');
-      }
-    } catch (_) {
-      _say('部分文件未能导入');
-    } finally {
-      importing = false;
-      _changed();
-    }
-  }
-
-  Future<void> toggleFavorite(StudioTrack track, {bool online = false}) {
+  Future<void> toggleFavorite(StudioTrack track) {
     return _writes = _writes.then((_) async {
       if (_closed) return;
       try {
-        final remote = online && track.origin == TrackOrigin.cloud;
-        final next = !liked(track, online: remote);
-        await backend.favorite(track, next, online: remote);
-        if (remote) {
-          if (next) {
-            cloudFavoriteIds.add(track.id);
-          } else {
-            cloudFavoriteIds.remove(track.id);
-          }
+        final next = !liked(track);
+        await backend.favorite(track, next);
+        if (next) {
+          cloudFavoriteIds.add(track.id);
         } else {
-          await _readCollection();
+          cloudFavoriteIds.remove(track.id);
         }
         _changed();
       } on StudioError catch (error) {
@@ -219,10 +200,11 @@ class StudioController extends ChangeNotifier {
       unawaited(subscription.cancel());
     }
     unawaited(
-      Future.wait([_commands, _writes, ?_importTask])
+      Future.wait([_commands, _writes, ?_volumeWrite])
           .then((_) => backend.close()),
     );
     timeline.dispose();
+    volume.dispose();
     super.dispose();
   }
 }

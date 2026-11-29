@@ -1,0 +1,77 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:path_provider/path_provider.dart';
+
+enum StudioTint {
+  rose('玫瑰', Color(0xffbf2951), Color(0xffff819e)),
+  ocean('海蓝', Color(0xff00649b), Color(0xff80caff)),
+  fern('松绿', Color(0xff176e52), Color(0xff79d9b4)),
+  iris('鸢尾', Color(0xff6c42ac), Color(0xffc8a6ff));
+
+  const StudioTint(this.label, this.light, this.dark);
+  final String label;
+  final Color light, dark;
+}
+
+class Appearance extends ChangeNotifier {
+  Brightness? brightness;
+  StudioTint tint = StudioTint.rose;
+  int _revision = 0;
+  bool _closed = false;
+  Future<void> _writes = Future.value();
+  Future<File> _file() async => File.fromUri(
+    (await getApplicationSupportDirectory()).uri.resolve('appearance.json'),
+  );
+  Future<void> restore() async {
+    try {
+      final data = jsonDecode(await (await _file()).readAsString());
+      if (_revision != 0 || _closed || data is! Map) return;
+      brightness = Brightness.values
+          .where((value) => value.name == data['brightness'])
+          .firstOrNull;
+      tint =
+          StudioTint.values
+              .where((value) => value.name == data['tint'])
+              .firstOrNull ??
+          StudioTint.rose;
+      notifyListeners();
+    } catch (_) {
+      return;
+    }
+  }
+
+  void change(Brightness? mode, StudioTint color) {
+    _revision++;
+    brightness = mode;
+    tint = color;
+    notifyListeners();
+    final json = jsonEncode({'brightness': mode?.name, 'tint': color.name});
+    _writes = _writes
+        .then((_) async {
+          final file = await _file();
+          await file.parent.create(recursive: true);
+          final stage = File('${file.path}.tmp');
+          await stage.writeAsString(json, flush: true);
+          await stage.rename(file.path);
+        })
+        .catchError((Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    super.dispose();
+  }
+}
+
+class AppearanceScope extends InheritedNotifier<Appearance> {
+  const AppearanceScope({
+    super.key,
+    required Appearance appearance,
+    required super.child,
+  }) : super(notifier: appearance);
+  static Appearance? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppearanceScope>()?.notifier;
+}

@@ -111,6 +111,10 @@ class FeatureReply {
                   '${item['trackCount'] ?? 0} 首',
                   NeteaseEndpoint.playlistTrackAll,
                   {'id': '${item['id']}'},
+                  cloudImage(
+                    [item['coverImgUrl'], item['picUrl']],
+                    [item['coverImgId_str'], item['coverImgId']],
+                  ),
                 ),
           ];
     if (const {
@@ -181,9 +185,11 @@ class FeatureRow {
     this.detail, [
     this.next,
     this.parameters = const {},
+    this.cover,
   ]);
   final String title, detail;
   final NeteaseEndpoint? next;
+  final String? cover;
   final Map<String, String> parameters;
 }
 

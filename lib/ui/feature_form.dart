@@ -9,6 +9,7 @@ import '../features/service.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'social_widgets.dart' show SocialImage;
 import 'feature_layout.dart';
 import 'record_widgets.dart';
 
@@ -504,6 +505,9 @@ class _FeatureFormState extends State<FeatureForm> {
                     final row = resultRows[index];
                     return StudioRow(
                       key: ValueKey('feature-row-$index'),
+                      leading: row.next == NeteaseEndpoint.playlistTrackAll
+                          ? SocialImage(row.cover, person: false)
+                          : null,
                       title: row.title,
                       detail: row.detail,
                       onTap: row.next == null

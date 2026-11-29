@@ -109,8 +109,9 @@ void main() {
     () async {
       Future<String?> total(Object? value) =>
           SocialApi((_, args) async => ok({'data': value})).listeningTotal();
-      expect(await total({'totalMinutes': 125}), '2 小时');
-      expect(await total({'totalDurationMs': 60000}), '1 分钟');
+      expect(await total({'totalMinutes': 125}), '2.08 小时');
+      expect(await total({'totalDurationMs': 60000}), '0.02 小时');
+      expect(await total({'totalDuration': 5400}), '1.5 小时');
       expect(
         await total({
           'totalListenTime': {'value': 3600, 'unit': 'seconds'},
@@ -121,11 +122,11 @@ void main() {
         await total({
           'total': {'hour': 98, 'minute': 3},
         }),
-        '98小时3分钟',
+        '98.05 小时',
       );
-      expect(await total({'totalTime': 4.5, 'unit': '小时'}), '4 小时');
-      expect(await total({'totalTimeDesc': '12小时30分钟'}), '12小时30分钟');
-      expect(await total({'totalSeconds': 0}), '0 分钟');
+      expect(await total({'totalTime': 4.5, 'unit': '小时'}), '4.5 小时');
+      expect(await total({'totalTimeDesc': '12小时30分钟'}), '12.5 小时');
+      expect(await total({'totalSeconds': 0}), '0 小时');
       expect(await total({'totalTime': 320}), isNull);
       expect(await total({'totalMinutes': -1}), isNull);
     },
