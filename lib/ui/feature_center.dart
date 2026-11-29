@@ -30,7 +30,10 @@ class _FeatureCenterState extends State<FeatureCenter> {
   ];
   void open(NeteaseEndpoint? endpoint) {
     final page = endpoint == null
-        ? QrAccountPage(call: widget.studio.backend.runFeature)
+        ? QrAccountPage(
+            call: widget.studio.backend.runFeature,
+            onAccountChanged: widget.studio.refreshLibrary,
+          )
         : FeatureForm(
             studio: widget.studio,
             endpoint: endpoint,

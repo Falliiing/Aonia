@@ -3,10 +3,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-class WaterSceneLink {
+class WaterSceneLink extends ChangeNotifier {
   _SceneBoundary? _source;
-  VoidCallback? onChanged;
   bool _sampling = false;
+  void notifyChanged() => notifyListeners();
 
   ui.Image? sample(RenderBox target, double padding, double ratio) {
     final source = _source;
@@ -29,6 +29,36 @@ class WaterSceneLink {
     } finally {
       _sampling = false;
     }
+  }
+}
+
+class SceneScope extends InheritedWidget {
+  const SceneScope({super.key, required this.link, required super.child});
+  final WaterSceneLink link;
+  static WaterSceneLink? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SceneScope>()?.link;
+  @override
+  bool updateShouldNotify(SceneScope oldWidget) => oldWidget.link != link;
+}
+
+class RouteScene extends StatefulWidget {
+  const RouteScene({super.key, required this.child});
+  final Widget child;
+  @override
+  State<RouteScene> createState() => _RouteSceneState();
+}
+
+class _RouteSceneState extends State<RouteScene> {
+  final link = WaterSceneLink();
+  @override
+  Widget build(BuildContext context) => SceneScope(
+    link: link,
+    child: WaterScene(link: link, child: widget.child),
+  );
+  @override
+  void dispose() {
+    link.dispose();
+    super.dispose();
   }
 }
 
@@ -75,7 +105,7 @@ class _SceneBoundary extends RenderRepaintBoundary {
   }) =>
       oldLayer ??
       _WaterLayer(() {
-        if (!_link._sampling) _link.onChanged?.call();
+        if (attached && !_link._sampling) _link.notifyChanged();
       });
 }
 

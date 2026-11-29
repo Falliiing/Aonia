@@ -9,8 +9,9 @@ import 'design.dart';
 import 'feature_layout.dart';
 
 class QrAccountPage extends StatefulWidget {
-  const QrAccountPage({super.key, required this.call});
+  const QrAccountPage({super.key, required this.call, this.onAccountChanged});
   final FeatureCall call;
+  final VoidCallback? onAccountChanged;
   @override
   State<QrAccountPage> createState() => _QrAccountPageState();
 }
@@ -86,6 +87,7 @@ class _QrAccountPageState extends State<QrAccountPage>
     if (!mounted) return;
     phase = value;
     if (value == QrPhase.expired || value == QrPhase.authorized) image = null;
+    if (value == QrPhase.authorized) widget.onAccountChanged?.call();
     if (value == QrPhase.authorized &&
         ModalRoute.isCurrentOf(context) == true &&
         Navigator.canPop(context)) {
@@ -97,6 +99,7 @@ class _QrAccountPageState extends State<QrAccountPage>
     await run(() async {
       FeatureReply(await widget.call(NeteaseEndpoint.logout, {}))
           .requireSuccess();
+      widget.onAccountChanged?.call();
       if (mounted) {
         phase = null;
         keyValue = null;

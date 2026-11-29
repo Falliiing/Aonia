@@ -4,16 +4,24 @@ import '../features/service.dart';
 import '../features/social.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'cloud_art.dart';
 import 'feature_layout.dart';
 
 Future<void> openSocial(BuildContext context, Widget page) =>
     Navigator.of(context).push(featureRoute(context, page));
 
 class SocialImage extends StatelessWidget {
-  const SocialImage(this.url, {super.key, this.size = 46, this.person = true});
+  const SocialImage(
+    this.url, {
+    super.key,
+    this.size = 46,
+    this.person = true,
+    this.radius,
+  });
   final String? url;
   final double size;
   final bool person;
+  final double? radius;
   @override
   Widget build(BuildContext context) {
     final pixels = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
@@ -30,20 +38,12 @@ class SocialImage extends StatelessWidget {
     );
     return ExcludeSemantics(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(person ? size : 17),
+        borderRadius: BorderRadius.circular(radius ?? (person ? size : 17)),
         child: SizedBox.square(
           dimension: size,
           child: thumbnail == null
               ? fallback
-              : Image.network(
-                  thumbnail,
-                  headers: cloudImageHeaders,
-                  fit: BoxFit.cover,
-                  cacheWidth: pixels,
-                  errorBuilder: (_, error, stack) => fallback,
-                  frameBuilder: (context, child, frame, sync) =>
-                      artworkFrame(context, child, frame, sync, fallback),
-                ),
+              : CloudArt(thumbnail, pixels: pixels, placeholder: fallback),
         ),
       ),
     );

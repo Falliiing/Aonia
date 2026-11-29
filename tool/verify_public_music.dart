@@ -23,6 +23,16 @@ Future<void> main() async {
   }
 
   try {
+    await check('charts and podcast episodes', () async {
+      final stations = await social.podcastStations();
+      if (stations.items.isEmpty || (await social.charts()).items.isEmpty) {
+        return false;
+      }
+      for (final station in stations.items.take(3)) {
+        if ((await social.episodes(station, 0)).items.isNotEmpty) return true;
+      }
+      return false;
+    });
     await check('public recommendations and playlist thumbnail', () async {
       final playlists = await social.recommendations();
       final songs = await social.recommendedSongs(daily: false);

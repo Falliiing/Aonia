@@ -6,6 +6,8 @@ uniform vec2 uOrigin;
 uniform float uPad;
 uniform float uDark;
 uniform float uRail;
+uniform float uCorner;
+uniform float uSurface;
 uniform sampler2D uScene;
 out vec4 fragColor;
 
@@ -19,7 +21,7 @@ vec3 scene(vec2 pixel) {
 void main() {
   vec2 point = FlutterFragCoord().xy;
   vec2 halfSize = .5 * uLens;
-  float radius = min(halfSize.x, halfSize.y);
+  float radius = min(uCorner, min(halfSize.x, halfSize.y));
   vec2 local = point - halfSize;
   vec2 spine = clamp(local, -(halfSize - radius), halfSize - radius);
   vec2 edge = (local - spine) / max(radius, 1.0);
@@ -35,5 +37,20 @@ void main() {
   float reflection = pow(max(0.0, dot(normal, normalize(vec3(-.48, -.73, .48)))), 10.0);
   glass = mix(glass, vec3(1.0), (.21 * reflection + .065 * rim) * mix(1.0, .64, uRail));
   float alpha = mix(.34 + .56 * smoothstep(.20, .87, depth), .27 + .56 * rim, uRail);
+  if (uSurface > .5) {
+    vec2 wall = abs(local) - (halfSize - radius);
+    float distanceIn = radius - length(max(wall, 0.0)) - min(max(wall.x, wall.y), 0.0);
+    float shoulder = 1.0 - smoothstep(0.0, mix(8.0, 13.0, uSurface - 1.0), distanceIn);
+    vec2 direction = length(max(wall, 0.0)) > .001
+        ? normalize(max(wall, 0.0)) * sign(local)
+        : (wall.x > wall.y ? vec2(sign(local.x), 0.0) : vec2(0.0, sign(local.y)));
+    vec3 surfaceNormal = normalize(vec3(direction * shoulder, 1.0 - .63 * shoulder));
+    vec3 surfaceRay = refract(vec3(0., 0., -1.), surfaceNormal, 1.0 / 1.42);
+    vec2 refracted = uOrigin + point + 15.0 * surfaceRay.xy / max(.48, -surfaceRay.z);
+    vec3 edgeColor = .5 * scene(refracted) + .25 * scene(refracted + direction * 1.6) + .25 * scene(refracted - direction * 1.6);
+    float glint = pow(max(0.0, dot(surfaceNormal, normalize(vec3(-.46, -.67, .58)))), 6.0);
+    glass = mix(mix(edgeColor, tint, .12), vec3(1.0), .36 * glint);
+    alpha = shoulder * (.59 + .15 * glint);
+  }
   fragColor = vec4(glass * alpha, alpha);
 }

@@ -219,22 +219,28 @@ class CloudDiscoveryPage extends StatelessWidget {
 }
 
 class CloudChartsPage extends StatelessWidget {
-  const CloudChartsPage({super.key, required this.studio});
+  const CloudChartsPage({super.key, required this.studio, this.onOpen});
   final StudioController studio;
+  final ValueChanged<SocialPlaylist>? onOpen;
   @override
   Widget build(BuildContext context) =>
-      _PlaylistShelf(studio: studio, charts: true);
+      _PlaylistShelf(studio: studio, charts: true, onOpen: onOpen);
 }
 
 class _PlaylistShelf extends StatelessWidget {
-  const _PlaylistShelf({required this.studio, required this.charts});
+  const _PlaylistShelf({
+    required this.studio,
+    required this.charts,
+    this.onOpen,
+  });
   final StudioController studio;
   final bool charts;
+  final ValueChanged<SocialPlaylist>? onOpen;
   @override
   Widget build(BuildContext context) {
     final api = SocialApi(studio.backend.runFeature), colors = palette(context);
     return SocialFeed<SocialPlaylist>(
-      bottom: 24,
+      bottom: onOpen == null ? 24 : dockClearance(studio.current != null),
       load: (_, cursor) => charts ? api.charts() : api.recommendations(),
       identity: (list) => list.id,
       empty: charts ? '暂无排行榜' : '暂无推荐歌单',
@@ -249,10 +255,12 @@ class _PlaylistShelf extends StatelessWidget {
                 style: mono(20, color: colors.muted),
               )
             : null,
-        onTap: () => openSocial(
-          context,
-          SocialPlaylistPage(studio: studio, playlist: list),
-        ),
+        onTap: onOpen != null
+            ? () => onOpen!(list)
+            : () => openSocial(
+                context,
+                SocialPlaylistPage(studio: studio, playlist: list),
+              ),
       ),
     );
   }
@@ -347,6 +355,8 @@ class _CloudLikesPageState extends State<CloudLikesPage> {
                                   await openSocial(
                                     context,
                                     QrAccountPage(
+                                      onAccountChanged:
+                                          widget.studio.refreshLibrary,
                                       call: widget.studio.backend.runFeature,
                                     ),
                                   );

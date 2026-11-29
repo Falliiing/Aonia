@@ -4,6 +4,7 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'cloud_art.dart';
 import 'feature_layout.dart';
 import 'record_widgets.dart';
 import 'sheets.dart';
@@ -352,14 +353,11 @@ class _Photo extends StatelessWidget {
         child: Icon(CupertinoIcons.photo, color: palette(context).muted),
       ),
     );
-    return Image.network(
+    return CloudArt(
       url,
-      headers: cloudImageHeaders,
       fit: fit,
-      cacheWidth: fit == BoxFit.cover ? 640 : null,
-      errorBuilder: (_, error, stack) => fallback,
-      frameBuilder: (context, child, frame, sync) =>
-          artworkFrame(context, child, frame, sync, fallback),
+      pixels: fit == BoxFit.cover ? 640 : 1600,
+      placeholder: fallback,
     );
   }
 }

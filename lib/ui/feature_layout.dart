@@ -2,14 +2,15 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'design.dart';
 import 'frosted.dart';
+import 'water_scene.dart';
 
 Route<void> featureRoute(BuildContext context, Widget view) => quiet(context)
     ? PageRouteBuilder<void>(
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
-        pageBuilder: (_, animation, secondary) => view,
+        pageBuilder: (_, animation, secondary) => RouteScene(child: view),
       )
-    : CupertinoPageRoute<void>(builder: (_) => view);
+    : CupertinoPageRoute<void>(builder: (_) => RouteScene(child: view));
 
 class FeatureFrame extends StatelessWidget {
   const FeatureFrame({
@@ -17,10 +18,12 @@ class FeatureFrame extends StatelessWidget {
     required this.name,
     required this.child,
     this.trailing,
+    this.onBack,
   });
   final String name;
   final Widget child;
   final Widget? trailing;
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) {
     final colors = palette(context);
@@ -40,7 +43,7 @@ class FeatureFrame extends StatelessWidget {
                         label: '返回',
                         icon: CupertinoIcons.chevron_back,
                         fill: colors.surface,
-                        onTap: () => Navigator.maybePop(context),
+                        onTap: onBack ?? () => Navigator.maybePop(context),
                       ),
                       const SizedBox(width: 12),
                       Expanded(

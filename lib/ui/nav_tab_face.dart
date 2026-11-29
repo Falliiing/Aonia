@@ -12,6 +12,7 @@ class NavTabFace extends StatelessWidget {
     required this.hovered,
     required this.focused,
     required this.colors,
+    this.side = 0,
   });
 
   final int index;
@@ -19,6 +20,7 @@ class NavTabFace extends StatelessWidget {
   final double proximity;
   final bool hovered, focused;
   final StudioPalette colors;
+  final double side;
 
   @override
   Widget build(BuildContext context) {
@@ -96,57 +98,121 @@ class NavTabFace extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: EdgeInsets.symmetric(horizontal: 12 + side * 2),
               child: SizedBox(
                 height: NavGeometry.railHeight - 18,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Transform.translate(
-                    offset: Offset(0, reduce ? 0 : -hover),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox.square(
-                          key: ValueKey('nav-glyph-$index'),
-                          dimension: 20,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Opacity(
-                                opacity: 1 - proximity,
-                                child: Icon(
-                                  item.$1,
-                                  size: 20,
+                child: side >= .5
+                    ? Opacity(
+                        opacity: ((side - .5) * 2).clamp(0, 1),
+                        child: Row(
+                          children: [
+                            SizedBox.square(
+                              key: ValueKey('nav-glyph-$index'),
+                              dimension: 20,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Opacity(
+                                    opacity: 1 - proximity,
+                                    child: Icon(
+                                      item.$1,
+                                      size: 19,
+                                      color: color,
+                                    ),
+                                  ),
+                                  Opacity(
+                                    opacity: proximity,
+                                    child: Icon(
+                                      item.$2,
+                                      size: 19,
+                                      color: color,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                item.$3,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: type(
+                                  14,
+                                  weight: FontWeight.lerp(
+                                    FontWeight.w500,
+                                    FontWeight.w700,
+                                    proximity,
+                                  )!,
                                   color: color,
-                                  shadows: inkEdge,
                                 ),
                               ),
-                              Opacity(
-                                opacity: proximity,
-                                child: Icon(
-                                  item.$2,
-                                  size: 20,
-                                  color: color,
-                                  shadows: inkEdge,
-                                ),
+                            ),
+                            if (item.$3 == '个人红心')
+                              Text('FM', style: mono(10, color: colors.muted)),
+                          ],
+                        ),
+                      )
+                    : Opacity(
+                        opacity: (1 - side * 2).clamp(0, 1),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Transform.translate(
+                            offset: Offset(0, reduce ? 0 : -hover),
+                            child: SizedBox(
+                              width: 48 + 68 * side,
+                              height: 40,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Transform.translate(
+                                    offset: Offset(-34 * side, -9 * (1 - side)),
+                                    child: SizedBox.square(
+                                      key: ValueKey('nav-glyph-$index'),
+                                      dimension: 20,
+                                      child: Stack(
+                                        alignment: Alignment.center,
+                                        children: [
+                                          Opacity(
+                                            opacity: 1 - proximity,
+                                            child: Icon(
+                                              item.$1,
+                                              size: 20,
+                                              color: color,
+                                              shadows: inkEdge,
+                                            ),
+                                          ),
+                                          Opacity(
+                                            opacity: proximity,
+                                            child: Icon(
+                                              item.$2,
+                                              size: 20,
+                                              color: color,
+                                              shadows: inkEdge,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  Transform.translate(
+                                    offset: Offset(4 * side, 12 * (1 - side)),
+                                    child: Text(
+                                      item.$3,
+                                      style: type(
+                                        12 + 3 * side,
+                                        height: 1.17,
+                                        weight: FontWeight.w600,
+                                        color: color,
+                                      ).copyWith(shadows: inkEdge),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.$3,
-                          style: type(
-                            12,
-                            height: 1.17,
-                            weight: FontWeight.w600,
-                            color: color,
-                          ).copyWith(shadows: inkEdge),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                      ),
               ),
             ),
           ],

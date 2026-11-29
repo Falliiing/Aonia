@@ -143,9 +143,14 @@ void main() {
       await tester.tap(find.text('播放'));
       await tester.pumpAndSettle();
       expect(backend.played, ['cloud:101']);
-      await tester.tap(keyed('volume-track'));
+      expect(keyed('sheet-volume-track'), findsNothing);
+      await tapKey(tester, 'sheet-volume');
+      await tester.tap(keyed('sheet-volume-track'));
       await tester.pumpAndSettle();
       expect(backend.output.calls.last, startsWith('volume:0.5'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(keyed('sheet-volume-track'), findsNothing);
       await tapKey(tester, 'segment-歌词');
       expect(tester.widget<SpringTap>(keyed('lyric-0')).selected, true);
       backend.output.positions.add(const Duration(seconds: 27));

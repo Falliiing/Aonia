@@ -26,7 +26,13 @@ abstract interface class StudioBackend {
   Future<void> close();
 }
 
-class NativeStudio implements StudioBackend {
+abstract interface class QualityPlayback {
+  String get quality;
+  set quality(String level);
+  Future<void> playAtQuality(StudioTrack track, String level);
+}
+
+class NativeStudio implements StudioBackend, QualityPlayback {
   NativeStudio(
     Directory directory,
     this.output, {
@@ -69,8 +75,14 @@ class NativeStudio implements StudioBackend {
   }
 
   @override
-  Future<void> play(StudioTrack track) async {
-    final entries = _body(await _cloud.playbackUrl(track.remoteId))['data'];
+  String quality = 'standard';
+  @override
+  Future<void> play(StudioTrack track) => playAtQuality(track, quality);
+  @override
+  Future<void> playAtQuality(StudioTrack track, String level) async {
+    final entries = _body(
+      await _cloud.playbackUrl(track.remoteId, level: level),
+    )['data'];
     final entry = entries is List ? entries.firstOrNull : null;
     final raw = entry is Map && (entry['code'] == null || entry['code'] == 200)
         ? entry['url']

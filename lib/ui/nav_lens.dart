@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'design.dart';
+import 'glass_optics.dart';
 import 'nav_geometry.dart';
 
 class NavLens extends CustomPainter {
@@ -14,20 +15,26 @@ class NavLens extends CustomPainter {
     this.colors,
     this.contact, {
     this.rail = false,
+    this.origin,
+    this.captureSize,
+    this.corner,
   }) : super(repaint: image);
-  static const capturePad = 36.0;
+  static const capturePad = glassCapturePad;
   final ui.FragmentShader? shader;
   final ValueNotifier<ui.Image?> image;
   final NavGeometry frame;
   final double width, contact;
   final bool rail;
+  final Offset? origin;
+  final Size? captureSize;
+  final double? corner;
   final StudioPalette colors;
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size,
         capsule = RRect.fromRectAndRadius(
           rect.deflate(.8),
-          Radius.circular(size.height / 2),
+          Radius.circular(corner ?? size.height / 2),
         );
     final program = shader, pixels = image.value;
     final path = Path()..addRRect(capsule);
@@ -42,26 +49,34 @@ class NavLens extends CustomPainter {
       canvas.drawShadow(
         path,
         const Color(0xff202334).withValues(alpha: rail ? .26 : .34),
-        rail ? 4 : 3,
+        rail ? 9 : 4,
         true,
       );
+      if (rail) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = const Color(0x44203149)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+        );
+      }
       canvas.restore();
     }
     if (!colors.high && pixels != null && program != null) {
-      final origin =
+      final sampleOrigin =
+          origin ??
           (rail ? NavGeometry.rail(width) : frame.lens).topLeft +
-          Offset(frame.barShift, 0);
-      program
-        ..setFloat(0, size.width)
-        ..setFloat(1, size.height)
-        ..setFloat(2, width)
-        ..setFloat(3, NavGeometry.height)
-        ..setFloat(4, origin.dx)
-        ..setFloat(5, origin.dy)
-        ..setFloat(6, capturePad)
-        ..setFloat(7, colors.dark ? 1 : 0)
-        ..setFloat(8, rail ? 1 : 0)
-        ..setImageSampler(0, pixels, filterQuality: ui.FilterQuality.low);
+              Offset(frame.barShift, 0);
+      bindGlass(
+        program,
+        size: size,
+        capture: captureSize ?? Size(width, NavGeometry.height),
+        origin: sampleOrigin,
+        corner: corner ?? size.height / 2,
+        dark: colors.dark,
+        image: pixels,
+        rail: rail,
+      );
       canvas.drawRRect(capsule, Paint()..shader = program);
     } else {
       canvas.drawRRect(
@@ -123,6 +138,10 @@ class NavLens extends CustomPainter {
       (!rail && old.frame.lens != frame.lens) ||
       old.frame.barShift != frame.barShift ||
       old.width != width ||
+      old.origin != origin ||
+      old.captureSize != captureSize ||
+      old.corner != corner ||
+      old.colors.accent != colors.accent ||
       old.colors.dark != colors.dark ||
       old.colors.high != colors.high ||
       old.contact != contact;

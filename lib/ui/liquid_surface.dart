@@ -1,0 +1,300 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+
+import 'design.dart';
+import 'glass_optics.dart';
+import 'water_scene.dart';
+
+class LiquidSurface extends StatefulWidget {
+  const LiquidSurface({
+    super.key,
+    required this.child,
+    this.radius = 32,
+    this.density = .45,
+    this.diffusion = 14,
+    this.scene,
+    this.panel = false,
+    this.elevation = 1,
+    this.movement,
+  });
+  final Widget child;
+  final double radius, density, diffusion;
+  final WaterSceneLink? scene;
+  final bool panel;
+  final double elevation;
+  final Listenable? movement;
+  @override
+  State<LiquidSurface> createState() => _LiquidSurfaceState();
+}
+
+class _LiquidSurfaceState extends State<LiquidSurface> {
+  final target = GlobalKey();
+  final pixels = ValueNotifier<ui.Image?>(null);
+  ui.FragmentShader? shader;
+  Animation<double>? route;
+  bool queued = false, high = false, loading = false;
+  double ratio = 1;
+
+  void listen(WaterSceneLink? old) {
+    old?.removeListener(captureSoon);
+    widget.scene?.addListener(captureSoon);
+    if (widget.scene != null && shader == null && !loading) load();
+    captureSoon();
+  }
+
+  Future<void> load() async {
+    loading = true;
+    try {
+      final program = await glassProgram;
+      if (!mounted) return;
+      shader = program.fragmentShader();
+      setState(() {});
+      captureSoon();
+    } on Exception {
+      return;
+    } finally {
+      loading = false;
+    }
+  }
+
+  void captureSoon() {
+    if (queued || !mounted || high || shader == null || widget.scene == null) {
+      return;
+    }
+    queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      queued = false;
+      if (!mounted || high || shader == null) return;
+      final box = target.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return;
+      final area =
+          box.size + const Offset(glassCapturePad * 2, glassCapturePad * 2);
+      final scale = math.min(
+        ratio,
+        math.sqrt(1000000 / (area.width * area.height)),
+      );
+      final image = widget.scene?.sample(box, glassCapturePad, scale);
+      if (image == null) return;
+      final old = pixels.value;
+      pixels.value = image;
+      old?.dispose();
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    listen(null);
+    widget.movement?.addListener(captureSoon);
+  }
+
+  @override
+  void didUpdateWidget(LiquidSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scene != widget.scene) listen(oldWidget.scene);
+    if (oldWidget.movement != widget.movement) {
+      oldWidget.movement?.removeListener(captureSoon);
+      widget.movement?.addListener(captureSoon);
+    }
+    captureSoon();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    high = MediaQuery.highContrastOf(context);
+    ratio = MediaQuery.devicePixelRatioOf(context);
+    final next = ModalRoute.of(context)?.animation;
+    if (route != next) {
+      route?.removeListener(captureSoon);
+      route = next;
+      route?.addListener(captureSoon);
+    }
+    captureSoon();
+  }
+
+  @override
+  void dispose() {
+    widget.scene?.removeListener(captureSoon);
+    widget.movement?.removeListener(captureSoon);
+    route?.removeListener(captureSoon);
+    pixels.value?.dispose();
+    pixels.dispose();
+    shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context),
+        corners = BorderRadius.circular(widget.radius);
+    final fill = colors.surface.withValues(alpha: high ? 1 : widget.density);
+    return CustomPaint(
+      key: target,
+      painter: high
+          ? null
+          : _CastShadow(widget.radius, colors.dark, widget.elevation),
+      child: ClipRRect(
+        borderRadius: corners,
+        child: Stack(
+          children: [
+            if (!high)
+              Positioned.fill(
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(
+                    sigmaX: widget.diffusion,
+                    sigmaY: widget.diffusion,
+                    tileMode: TileMode.clamp,
+                  ),
+                  blendMode: BlendMode.src,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      high
+                          ? fill
+                          : Color.alphaBlend(
+                              white.withValues(alpha: colors.dark ? .065 : .22),
+                              fill,
+                            ),
+                      fill,
+                      high
+                          ? fill
+                          : Color.alphaBlend(
+                              colors.accent.withValues(
+                                alpha: colors.dark ? .045 : .027,
+                              ),
+                              fill,
+                            ),
+                    ],
+                    stops: const [0, .48, 1],
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _OpticalEdge(
+                    pixels,
+                    shader,
+                    widget.radius,
+                    colors,
+                    widget.panel,
+                  ),
+                ),
+              ),
+            ),
+            widget.child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CastShadow extends CustomPainter {
+  const _CastShadow(this.radius, this.dark, this.elevation);
+  final double radius, elevation;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final shape = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(radius),
+    ).scaleRadii();
+    canvas.save();
+    canvas.clipPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(rect.inflate(40))
+        ..addRRect(shape),
+    );
+    canvas.drawRRect(
+      shape.shift(Offset(0, 4 * elevation)),
+      Paint()
+        ..color = const Color(0xff242734)
+            .withValues(alpha: (dark ? .30 : .14) * elevation)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3 + 4 * elevation),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_CastShadow old) =>
+      old.radius != radius || dark != old.dark || old.elevation != elevation;
+}
+
+class _OpticalEdge extends CustomPainter {
+  _OpticalEdge(this.image, this.shader, this.radius, this.colors, this.panel)
+    : super(repaint: image);
+  final ValueNotifier<ui.Image?> image;
+  final ui.FragmentShader? shader;
+  final double radius;
+  final StudioPalette colors;
+  final bool panel;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final shape = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(radius),
+    ).scaleRadii();
+    final program = shader, pixels = image.value;
+    if (program != null && pixels != null && !colors.high) {
+      bindGlass(
+        program,
+        size: size,
+        capture: size,
+        origin: Offset.zero,
+        corner: shape.tlRadiusX,
+        dark: colors.dark,
+        image: pixels,
+        surface: panel ? 2 : 1,
+      );
+      final band = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRRect(shape)
+        ..addRRect(shape.deflate(panel ? 14 : 9));
+      canvas.drawPath(band, Paint()..shader = program);
+    }
+    canvas.drawRRect(
+      shape.deflate(.65),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors.high
+              ? [colors.ink, colors.ink]
+              : [
+                  white.withValues(alpha: colors.dark ? .58 : .96),
+                  white.withValues(alpha: .18),
+                  white.withValues(alpha: colors.dark ? .10 : .25),
+                  white.withValues(alpha: colors.dark ? .40 : .86),
+                ],
+          stops: colors.high ? null : const [0, .29, .70, 1],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OpticalEdge old) =>
+      old.image != image ||
+      old.shader != shader ||
+      old.radius != radius ||
+      old.colors.dark != colors.dark ||
+      old.colors.high != colors.high ||
+      old.panel != panel;
+}

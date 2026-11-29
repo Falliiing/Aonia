@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../library/local_player.dart';
+import '../features/social.dart';
 import 'backend.dart';
 import 'track.dart';
 
@@ -25,6 +26,44 @@ class StudioController extends ChangeNotifier {
     ]);
   }
   final StudioBackend backend;
+  final libraryRevision = ValueNotifier(0);
+  Future<SocialUser?>? _viewer;
+  Future<SocialUser?> get viewer =>
+      _viewer ??= SocialApi(backend.runFeature).me();
+  Future<AccountPlaylists>? _library;
+  Future<AccountPlaylists> get library =>
+      _library ??= SocialApi(backend.runFeature)
+          .accountPlaylists(account: viewer);
+  void refreshLibrary() {
+    if (_closed) return;
+    _library = null;
+    _viewer = null;
+    libraryRevision.value++;
+  }
+
+  void notifyUser(String message) {
+    if (!_closed) _say(message);
+  }
+
+  String get quality => backend is QualityPlayback
+      ? (backend as QualityPlayback).quality
+      : 'standard';
+  Future<void> changeQuality(String level) => _command(() async {
+    final player = backend;
+    if (player is! QualityPlayback) throw const StudioError('此播放器不支持切换音质');
+    final output = player as QualityPlayback;
+    if (output.quality == level) return;
+    final track = current, position = timeline.value.position, resume = playing;
+    if (track != null) {
+      await output.playAtQuality(track, level);
+      if (_closed) return;
+      await backend.output.seek(position);
+      if (!resume) await backend.output.pause();
+      phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
+    }
+    output.quality = level;
+    _changed();
+  });
   final volume = ValueNotifier(1.0);
   Future<void>? _volumeWrite;
   double _appliedVolume = 1;
@@ -204,6 +243,7 @@ class StudioController extends ChangeNotifier {
           .then((_) => backend.close()),
     );
     timeline.dispose();
+    libraryRevision.dispose();
     volume.dispose();
     super.dispose();
   }

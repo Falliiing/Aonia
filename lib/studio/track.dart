@@ -42,6 +42,17 @@ String? _albumArt(Map record, dynamic album) {
 
 const cloudImageHeaders = {'Referer': 'https://music.163.com/'};
 
+Iterable<String> cloudImageCandidates(String? source) sync* {
+  final url = officialImage(source);
+  if (url == null) return;
+  yield url;
+  final uri = Uri.parse(url);
+  if (!RegExp(r'^p\d+\.music\.126\.net$').hasMatch(uri.host)) return;
+  for (final host in ['p3.music.126.net', 'p4.music.126.net']) {
+    if (host != uri.host) yield uri.replace(host: host).toString();
+  }
+}
+
 String? cloudThumbnail(String? source, int pixels) {
   final url = officialImage(source);
   if (url == null) return null;

@@ -162,6 +162,15 @@ class _FeatureFormState extends State<FeatureForm> {
         ),
       );
       if (!mounted) return;
+      if (result.ok &&
+          const {
+            NeteaseEndpoint.playlistCreate,
+            NeteaseEndpoint.playlistDelete,
+            NeteaseEndpoint.playlistTracks,
+            NeteaseEndpoint.playlistSubscribe,
+          }.contains(widget.endpoint)) {
+        widget.studio.refreshLibrary();
+      }
       setState(() {
         reply = result;
         tracks = result.tracks(widget.endpoint);

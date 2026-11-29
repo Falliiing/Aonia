@@ -5,6 +5,8 @@ import '../studio/track.dart';
 import 'service.dart';
 
 part 'profile_activity.dart';
+part 'playlist_library.dart';
+part 'listening_shelves.dart';
 
 String? socialId(dynamic value) =>
     RegExp(r'^[1-9]\d{0,21}$').hasMatch('$value') ? '$value' : null;
@@ -55,8 +57,19 @@ class SocialUser {
 }
 
 class SocialPlaylist {
-  const SocialPlaylist(this.id, this.name, this.cover, this.count);
+  const SocialPlaylist(
+    this.id,
+    this.name,
+    this.cover,
+    this.count, {
+    this.owner,
+    this.special = 0,
+  });
   final String id, name;
+  final String? owner;
+  final int special;
+  bool writableBy(String? uid) => uid != null && owner == uid;
+  bool deletableBy(String? uid) => writableBy(uid) && special == 0;
   final String? cover;
   final int count;
   static SocialPlaylist? parse(dynamic raw) {
@@ -76,6 +89,10 @@ class SocialPlaylist {
         ],
       ),
       _integer(item['trackCount']),
+      owner: socialId(
+        item['userId'] ?? item['creatorId'] ?? _map(item['creator'])['userId'],
+      ),
+      special: _integer(item['specialType']),
     );
   }
 }

@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
-import '../studio/track.dart';
+import 'cloud_art.dart';
 import 'design.dart';
 import 'social_widgets.dart';
 
@@ -52,26 +52,15 @@ class ProfileCard extends StatelessWidget {
                     final url = result.data ?? account?.cover;
                     return url == null
                         ? fallback
-                        : Image.network(
+                        : CloudArt(
                             url,
                             key: ValueKey('profile-cover-$url'),
-                            headers: cloudImageHeaders,
-                            fit: BoxFit.cover,
-                            cacheWidth:
+                            placeholder: fallback,
+                            pixels:
                                 (bounds.maxWidth *
                                         MediaQuery.devicePixelRatioOf(context))
                                     .ceil()
                                     .clamp(480, 2400),
-                            excludeFromSemantics: true,
-                            errorBuilder: (_, error, stack) => fallback,
-                            frameBuilder: (context, child, frame, sync) =>
-                                artworkFrame(
-                                  context,
-                                  child,
-                                  frame,
-                                  sync,
-                                  fallback,
-                                ),
                           );
                   },
                 ),

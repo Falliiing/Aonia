@@ -1,0 +1,117 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+
+import '../features/social.dart';
+import '../studio/controller.dart';
+import 'design.dart';
+import 'liquid_surface.dart';
+import 'social_widgets.dart';
+import 'water_scene.dart';
+
+class SidebarPlate extends StatelessWidget {
+  const SidebarPlate({super.key, required this.scene});
+  final WaterSceneLink scene;
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    return LiquidSurface(
+      scene: scene,
+      radius: 28,
+      diffusion: 10,
+      density: colors.dark ? .42 : .30,
+      child: const SizedBox.expand(),
+    );
+  }
+}
+
+class RailSelection extends StatelessWidget {
+  const RailSelection({super.key, this.scene, this.movement});
+  final WaterSceneLink? scene;
+  final Listenable? movement;
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    return LiquidSurface(
+      scene: scene,
+      movement: movement,
+      radius: 16,
+      density: .22,
+      diffusion: 3,
+      elevation: .25,
+      child: ColoredBox(
+        color: colors.accent.withValues(alpha: colors.dark ? .16 : .08),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+class SidebarAccount extends StatelessWidget {
+  const SidebarAccount({
+    super.key,
+    required this.studio,
+    required this.onProfile,
+    required this.selected,
+  });
+  final StudioController studio;
+  final VoidCallback onProfile;
+  final bool selected;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: studio.libraryRevision,
+    builder: (context, revision, _) => FutureBuilder<SocialUser?>(
+      future: studio.viewer,
+      builder: (context, snapshot) {
+        final user = snapshot.data,
+            ready = snapshot.connectionState == ConnectionState.done,
+            colors = palette(context);
+        final name =
+            user?.name ?? (ready && !snapshot.hasError ? '登录网易云' : '网易云账号');
+        return SpringTap(
+          key: const ValueKey('sidebar-account'),
+          label: '$name，个人主页',
+          onTap: onProfile,
+          selected: selected,
+          hint: false,
+          radius: 18,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                SocialImage(user?.avatar, size: 34),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(14, weight: FontWeight.w700),
+                      ),
+                      Text(
+                        '个人主页',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(
+                          11,
+                          color: selected ? colors.accent : colors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  CupertinoIcons.chevron_forward,
+                  size: 13,
+                  color: colors.muted,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}

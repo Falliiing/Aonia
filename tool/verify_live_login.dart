@@ -3,13 +3,18 @@ import 'dart:io';
 
 import 'package:aonia/api/netease.dart';
 import 'package:aonia/features/service.dart';
+import 'package:aonia/features/social.dart';
+import 'package:aonia/studio/track.dart';
+import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as image;
 
 import 'live_mutations.dart';
 
 Future<void> main(List<String> arguments) async {
   final writable =
       arguments.length == 2 && arguments.last == '--reversible-writes';
-  if (arguments.length != 1 && !writable) {
+  final inspectUi = arguments.length == 2 && arguments.last == '--inspect-ui';
+  if (arguments.length != 1 && !writable && !inspectUi) {
     throw ArgumentError('需要一个新的临时输出目录；写入测试必须显式添加 --reversible-writes');
   }
   final directory = Directory(arguments.first).absolute;
@@ -84,6 +89,70 @@ Future<void> main(List<String> arguments) async {
       if (!account.ok || uid == null || uid == 0) {
         await record('not_authenticated', '没有收到有效的账号会话');
         return;
+      }
+      if (inspectUi) {
+        final social = SocialApi(music.call);
+        for (final probe in <String, Future<int> Function()>{
+          'privateFmSongs': () async => (await social.privateFm()).length,
+          'cloudTracksOnFirstPage': () async =>
+              (await social.cloudTracks(0)).items.length,
+          'recentSongs': () async => (await social.recentTracks()).items.length,
+        }.entries) {
+          try {
+            checks[probe.key] = await probe.value();
+          } catch (error) {
+            checks[probe.key] = {
+              'ok': false,
+              'errorType': error.runtimeType.toString(),
+            };
+            exitCode = 1;
+          }
+        }
+        Future<bool> decodes(String? source) async {
+          if (source == null) return false;
+          try {
+            final reply = await http
+                .get(Uri.parse(source), headers: cloudImageHeaders)
+                .timeout(const Duration(seconds: 10));
+            return reply.statusCode == 200 &&
+                image.decodeImage(reply.bodyBytes) != null;
+          } catch (_) {
+            return false;
+          }
+        }
+
+        try {
+          final user = await social.profile('$uid');
+          checks['profileIdentityMatches'] = user.id == '$uid';
+          checks['primaryProfileBackgroundDecodes'] = await decodes(user.cover);
+          final chunk = await social.playlists('$uid', 0);
+          checks['playlistPageReturned'] = chunk.items.length;
+          checks['primaryPlaylistThumbnailDecodes'] = await decodes(
+            cloudThumbnail(chunk.items.firstOrNull?.cover, 96),
+          );
+        } catch (_) {
+          checks['artProbeFailed'] = true;
+        }
+        await record('checking_account_widgets');
+        final sdk = File(Platform.resolvedExecutable)
+            .parent
+            .parent
+            .parent
+            .parent;
+        final flutter = File.fromUri(
+          sdk.uri.resolve(Platform.isWindows ? 'flutter.bat' : 'flutter'),
+        );
+        final run = await Process.run(
+          flutter.path,
+          ['test', '--no-pub', 'tool/render_account_ui.dart'],
+          environment: {
+            'AONIA_READONLY_SESSION': jsonEncode(music.sessionCookies),
+            'AONIA_UI_REPORT': directory.path,
+          },
+          runInShell: Platform.isWindows,
+        );
+        checks['authenticatedWidgetRun'] = run.exitCode == 0;
+        if (run.exitCode != 0) exitCode = 1;
       }
       final playlists = await check(
         'user/playlist',

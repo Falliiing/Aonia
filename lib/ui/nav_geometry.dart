@@ -9,7 +9,8 @@ class NavGeometry {
   static const edgeTravel = 22.0;
   static Rect rail(double width) =>
       Rect.fromLTWH(0, (height - railHeight) / 2, width, railHeight);
-  static double slot(double width) => (width - 2 * inset) / count;
+  static double slot(double width, [int slots = count]) =>
+      (width - 2 * inset) / slots;
   static double tabAt(double pixel, double width) =>
       (pixel - inset) / slot(width) - .5;
   static double _resist(double distance, double limit) =>
@@ -21,8 +22,9 @@ class NavGeometry {
     double contact = 0,
     double speed = 0,
     bool reduced = false,
+    int slots = count,
   }) {
-    final cell = slot(width), position = raw.clamp(0.0, count - 1.0);
+    final cell = slot(width, slots), position = raw.clamp(0.0, slots - 1.0);
     final overflow = reduced ? 0.0 : (raw - position) * cell;
     final pressure = _resist(overflow.abs(), 28) / 28;
     final shift =

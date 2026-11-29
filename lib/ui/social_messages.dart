@@ -27,7 +27,10 @@ class _MessagesPageState extends State<MessagesPage> {
   Future<void> login() async {
     await openSocial(
       context,
-      QrAccountPage(call: widget.studio.backend.runFeature),
+      QrAccountPage(
+        call: widget.studio.backend.runFeature,
+        onAccountChanged: widget.studio.refreshLibrary,
+      ),
     );
     if (mounted) reload();
   }
@@ -360,7 +363,10 @@ class _ConversationPageState extends State<ConversationPage> {
                   onAction: () async {
                     await openSocial(
                       context,
-                      QrAccountPage(call: widget.studio.backend.runFeature),
+                      QrAccountPage(
+                        call: widget.studio.backend.runFeature,
+                        onAccountChanged: widget.studio.refreshLibrary,
+                      ),
                     );
                     if (mounted) read(refresh: true);
                   },

@@ -52,41 +52,43 @@ class AlbumArtCache {
     try {
       final url = officialImage(source ?? await missingUrl?.call());
       if (_closed || url == null) return null;
-      final original = Uri.parse(url);
-      final request = http.Request(
-        'GET',
-        original.replace(
-          queryParameters: {...original.queryParameters, 'param': '512y512'},
-        ),
-      )..followRedirects = false;
-      request.headers.addAll(cloudImageHeaders);
-      const deadline = Duration(seconds: 8);
-      final response = await (_client ??= http.Client())
-          .send(request)
-          .timeout(deadline);
-      final body = StreamIterator(response.stream.timeout(deadline));
-      final data = BytesBuilder(copy: false);
-      try {
-        if (response.statusCode != 200 ||
-            (response.contentLength ?? 0) > _limit) {
-          return null;
-        }
-        while (await body.moveNext()) {
-          if (_closed || data.length + body.current.length > _limit) {
+      for (final candidate in cloudImageCandidates(cloudThumbnail(url, 512))) {
+        final request = http.Request('GET', Uri.parse(candidate))
+          ..followRedirects = false;
+        request.headers.addAll(cloudImageHeaders);
+        const deadline = Duration(seconds: 8);
+        final response = await (_client ??= http.Client())
+            .send(request)
+            .timeout(deadline);
+        final body = StreamIterator(response.stream.timeout(deadline));
+        final data = BytesBuilder(copy: false);
+        try {
+          if (response.statusCode == 403 || response.statusCode == 404) {
+            await body.cancel();
+            continue;
+          }
+          if (response.statusCode != 200 ||
+              (response.contentLength ?? 0) > _limit) {
             return null;
           }
-          data.add(body.current);
+          while (await body.moveNext()) {
+            if (_closed || data.length + body.current.length > _limit) {
+              return null;
+            }
+            data.add(body.current);
+          }
+        } finally {
+          await body.cancel();
         }
-      } finally {
-        await body.cancel();
+        final bytes = data.takeBytes();
+        if (_closed || !_image(bytes)) return null;
+        await _directory.create(recursive: true);
+        await stage.writeAsBytes(bytes, flush: true);
+        await stage.rename(file.path);
+        if (_writes++ % 24 == 0) await _trim();
+        return file.uri;
       }
-      final bytes = data.takeBytes();
-      if (_closed || !_image(bytes)) return null;
-      await _directory.create(recursive: true);
-      await stage.writeAsBytes(bytes, flush: true);
-      await stage.rename(file.path);
-      if (_writes++ % 24 == 0) await _trim();
-      return file.uri;
+      return null;
     } on Exception {
       return null;
     } finally {

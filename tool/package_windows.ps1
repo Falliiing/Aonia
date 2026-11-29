@@ -1,5 +1,7 @@
 param(
-  [string]$BundlePath
+  [string]$BundlePath,
+  [string]$RedistPath,
+  [switch]$Replace
 )
 
 $ErrorActionPreference = 'Stop'
@@ -8,6 +10,23 @@ if (-not $BundlePath) {
   $BundlePath = Join-Path $projectRoot 'build/windows/x64/runner/Release'
 }
 $bundle = (Resolve-Path -LiteralPath $BundlePath).Path
+$runtime = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+if (-not $RedistPath -and $env:VCToolsRedistDir) {
+  $RedistPath = Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT'
+}
+if (-not $RedistPath -and $env:ProgramFiles) {
+  $locator = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path -LiteralPath $locator) {
+    $found = & $locator -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT\vcruntime140.dll' | Select-Object -Last 1
+    if ($found) { $RedistPath = Split-Path -Parent $found }
+  }
+}
+foreach ($dll in $runtime) {
+  if (-not (Test-Path -LiteralPath (Join-Path $bundle $dll))) {
+    if (-not $RedistPath) { throw "Missing $dll. Specify -RedistPath with the Visual C++ x64 CRT redistributable directory." }
+    Copy-Item -LiteralPath (Join-Path $RedistPath $dll) -Destination $bundle
+  }
+}
 foreach ($required in @('aonia.exe', 'flutter_windows.dll', 'data/app.so', 'data/flutter_assets')) {
   if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) {
     throw "Windows build is missing $required in $bundle"
@@ -20,7 +39,7 @@ $version = $versionLine.Matches[0].Groups[1].Value
 $outputDirectory = Join-Path $projectRoot 'build/releases'
 $archive = Join-Path $outputDirectory "Aonia-$version-Windows-x64.zip"
 [IO.Directory]::CreateDirectory($outputDirectory) | Out-Null
-if (Test-Path -LiteralPath $archive) { throw "Archive already exists: $archive" }
+if ((Test-Path -LiteralPath $archive) -and !$Replace) { throw "Archive already exists: $archive. Use -Replace to rebuild this local package." }
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $temporaryArchive = Join-Path $outputDirectory ([guid]::NewGuid().ToString('N') + '.tmp')
@@ -42,7 +61,11 @@ try {
   } finally {
     $zip.Dispose()
   }
-  [IO.File]::Move($temporaryArchive, $archive)
+  if ($Replace -and (Test-Path -LiteralPath $archive)) {
+    [IO.File]::Replace($temporaryArchive, $archive, [NullString]::Value)
+  } else {
+    [IO.File]::Move($temporaryArchive, $archive)
+  }
   Get-Item -LiteralPath $archive
 } finally {
   if (Test-Path -LiteralPath $temporaryArchive) { Remove-Item -LiteralPath $temporaryArchive }

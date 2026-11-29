@@ -13,6 +13,8 @@ import 'record_widgets.dart';
 import 'social_messages.dart';
 import 'social_post.dart';
 import 'social_widgets.dart';
+import 'playlist_tools.dart';
+import 'glass_popover.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -74,7 +76,10 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> login() async {
     await openSocial(
       context,
-      QrAccountPage(call: widget.studio.backend.runFeature),
+      QrAccountPage(
+        call: widget.studio.backend.runFeature,
+        onAccountChanged: widget.studio.refreshLibrary,
+      ),
     );
     if (mounted) reload();
   }
@@ -204,13 +209,30 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                 ),
                 const SizedBox(height: 19),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ModeSelector(
-                    const ['歌单', '笔记'],
-                    section,
-                    (value) => setState(() => section = value),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: ModeSelector(
+                        const ['歌单', '笔记'],
+                        section,
+                        (value) => setState(() => section = value),
+                      ),
+                    ),
+                    if (widget.peer == null && user != null && section == 0)
+                      Builder(
+                        builder: (button) => RoundTool(
+                          label: '新建歌单',
+                          icon: CupertinoIcons.folder_badge_plus,
+                          onTap: () => createPlaylist(
+                            context,
+                            widget.studio,
+                            anchorRect(button),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -233,23 +255,27 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
           )
         else if (section == 0)
-          SocialFeed<SocialPlaylist>(
-            sliver: true,
-            key: ValueKey('lists-${user.id}-$revision'),
-            bottom: bottom,
-            load: (offset, _) => api.playlists(user.id, offset),
-            identity: (item) => item.id,
-            empty: '暂无公开歌单',
-            row: (item, items) => StudioRow(
-              key: ValueKey('profile-list-${item.id}'),
-              leading: SocialImage(item.cover, person: false),
-              title: item.name,
-              detail: '${item.count} 首',
-              onTap: () => openSocial(
-                context,
-                SocialPlaylistPage(studio: widget.studio, playlist: item),
-              ),
-            ),
+          ValueListenableBuilder(
+            valueListenable: widget.studio.libraryRevision,
+            builder: (context, libraryRevision, _) =>
+                SocialFeed<SocialPlaylist>(
+                  sliver: true,
+                  key: ValueKey('lists-${user.id}-$revision-$libraryRevision'),
+                  bottom: bottom,
+                  load: (offset, _) => api.playlists(user.id, offset),
+                  identity: (item) => item.id,
+                  empty: '暂无公开歌单',
+                  row: (item, items) => StudioRow(
+                    key: ValueKey('profile-list-${item.id}'),
+                    leading: SocialImage(item.cover, person: false),
+                    title: item.name,
+                    detail: '${item.count} 首',
+                    onTap: () => openSocial(
+                      context,
+                      SocialPlaylistPage(studio: widget.studio, playlist: item),
+                    ),
+                  ),
+                ),
           )
         else
           SocialFeed<SocialPost>(
@@ -402,25 +428,59 @@ class SocialPlaylistPage extends StatelessWidget {
     super.key,
     required this.studio,
     required this.playlist,
+    this.onBack,
   });
   final StudioController studio;
   final SocialPlaylist playlist;
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) => FeatureFrame(
     name: playlist.name,
-    child: SocialFeed<StudioTrack>(
-      load: (offset, _) =>
-          SocialApi(studio.backend.runFeature).songs(playlist.id, offset),
-      identity: (song) => song.id,
-      empty: '歌单里还没有歌曲',
-      row: (song, items) => ListenableBuilder(
-        listenable: studio,
-        builder: (context, child) => TrackRow(
-          track: song,
-          onlineArt: true,
-          order: items.indexOf(song),
-          studio: studio,
-          playlist: items,
+    onBack: onBack,
+    trailing: FutureBuilder(
+      future: studio.library,
+      builder: (context, snapshot) {
+        final uid = snapshot.data?.viewer?.id;
+        return reveal(
+          context,
+          uid != null && playlist.deletableBy(uid)
+              ? RoundTool(
+                  label: '删除歌单',
+                  icon: CupertinoIcons.trash,
+                  onTap: () async {
+                    if (await deletePlaylist(context, studio, playlist, uid) &&
+                        context.mounted) {
+                      if (onBack != null) {
+                        onBack!();
+                      } else {
+                        Navigator.maybePop(context);
+                      }
+                    }
+                  },
+                )
+              : null,
+          axis: Axis.horizontal,
+        );
+      },
+    ),
+    child: ValueListenableBuilder(
+      valueListenable: studio.libraryRevision,
+      builder: (context, revision, _) => SocialFeed<StudioTrack>(
+        bottom: onBack == null ? 28 : dockClearance(studio.current != null),
+        key: ValueKey(revision),
+        load: (offset, _) =>
+            SocialApi(studio.backend.runFeature).songs(playlist.id, offset),
+        identity: (song) => song.id,
+        empty: '歌单里还没有歌曲',
+        row: (song, items) => ListenableBuilder(
+          listenable: studio,
+          builder: (context, child) => TrackRow(
+            track: song,
+            onlineArt: true,
+            order: items.indexOf(song),
+            studio: studio,
+            playlist: items,
+          ),
         ),
       ),
     ),

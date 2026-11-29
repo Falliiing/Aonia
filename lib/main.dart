@@ -5,6 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'studio/backend.dart';
+import 'features/social.dart';
 import 'studio/controller.dart';
 import 'ui/cloud_pages.dart';
 import 'ui/appearance.dart';
@@ -12,6 +13,12 @@ import 'ui/design.dart';
 import 'ui/feature_center.dart';
 import 'ui/frosted.dart';
 import 'ui/glass_nav.dart';
+import 'ui/workspace_geometry.dart';
+import 'ui/playlist_tools.dart';
+import 'ui/room_destination.dart';
+import 'ui/sidebar_chrome.dart';
+import 'ui/listening_shelves_page.dart';
+import 'ui/window_chrome.dart';
 import 'ui/record_widgets.dart';
 import 'ui/sheets.dart';
 import 'ui/social_messages.dart';
@@ -66,7 +73,7 @@ class _AoniaAppState extends State<AoniaApp> {
         ),
         builder: (context, child) => DefaultTextStyle(
           style: type(16, color: palette(context).ink),
-          child: child!,
+          child: WindowChrome(child: child!),
         ),
         home: _ListeningRoom(connect: widget.connect),
       ),
@@ -84,8 +91,11 @@ class _ListeningRoom extends StatefulWidget {
 class _ListeningRoomState extends State<_ListeningRoom> {
   final _scene = WaterSceneLink();
   StudioController? _studio;
+  SocialPlaylist? _collection;
+  bool _librarySelection = false;
   bool _failed = false;
-  int _page = 0, _notice = 0;
+  RoomDestination _page = RoomDestination.recommend;
+  int _notice = 0;
   Timer? _timer;
   String? _message;
   @override
@@ -127,11 +137,24 @@ class _ListeningRoomState extends State<_ListeningRoom> {
   void _push(Widget page) =>
       Navigator.of(context).push(featureRoute(context, page));
 
+  void _select(RoomDestination page) => setState(() {
+    _page = page;
+    _collection = null;
+    _librarySelection = false;
+  });
+
+  void _openList(SocialPlaylist list, {bool fromLibrary = false}) =>
+      setState(() {
+        _collection = list;
+        _librarySelection = fromLibrary;
+      });
+
   @override
   void dispose() {
     _timer?.cancel();
     _studio?.removeListener(_changed);
     _studio?.dispose();
+    _scene.dispose();
     super.dispose();
   }
 
@@ -153,215 +176,375 @@ class _ListeningRoomState extends State<_ListeningRoom> {
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1256),
+              constraints: const BoxConstraints.expand(),
               child: LayoutBuilder(
                 builder: (context, box) {
                   final side = pageInset(box.maxWidth);
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: WaterScene(
-                          link: _scene,
-                          child: ColoredBox(
-                            color: colors.paper,
-                            child: Column(
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    side,
-                                    12,
-                                    side,
-                                    6,
-                                  ),
-                                  child: Row(
+                  final size = box.biggest, desktop = desktopWorkspace(size);
+                  return TweenAnimationBuilder<double>(
+                    tween: Tween(end: desktop ? 1 : 0),
+                    duration: motionTime(context, 440),
+                    curve: cleanEase,
+                    builder: (context, morph, _) {
+                      final railWidth = sidebarWidth(size.width);
+                      final railHeight = (size.height * .39).clamp(
+                        186.0,
+                        260.0,
+                      );
+                      const railTop = 73.0;
+                      final desktopItems = morph >= .5;
+                      final destinations = desktopItems
+                          ? RoomDestination.desktop
+                          : RoomDestination.mobile;
+                      final navIndex = destinations.indexOf(_page);
+                      final contentLeft =
+                          math.min(
+                            railWidth + 28,
+                            math.max(0.0, size.width - 322),
+                          ) *
+                          morph;
+                      final navRect = Rect.lerp(
+                        Rect.fromCenter(
+                          center: Offset(size.width / 2, size.height - 48),
+                          width: math.min(size.width - 40, 372),
+                          height: 88,
+                        ),
+                        Rect.fromLTWH(20, railTop, railWidth - 16, railHeight),
+                        morph,
+                      )!;
+                      return Stack(
+                        children: [
+                          Positioned.fill(
+                            key: const ValueKey('workspace-content'),
+                            child: WaterScene(
+                              link: _scene,
+                              child: ColoredBox(
+                                color: colors.paper,
+                                child: Padding(
+                                  padding: EdgeInsets.only(left: contentLeft),
+                                  child: Column(
                                     children: [
-                                      Expanded(
+                                      Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          side,
+                                          12,
+                                          side,
+                                          6,
+                                        ),
                                         child: Row(
                                           children: [
-                                            Icon(
-                                              CupertinoIcons.music_note_2,
-                                              color: colors.accent,
-                                              size: 27,
-                                            ),
-                                            const SizedBox(width: 5),
-                                            Flexible(
-                                              child: Text(
-                                                'Aonia',
-                                                style: type(
-                                                  24,
-                                                  weight: FontWeight.w800,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
+                                            Expanded(
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    CupertinoIcons.music_note_2,
+                                                    color: colors.accent,
+                                                    size: 27,
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Flexible(
+                                                    child: Text(
+                                                      'Aonia',
+                                                      style: type(
+                                                        24,
+                                                        weight: FontWeight.w800,
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ],
-                                        ),
-                                      ),
-                                      DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: colors.surface,
-                                          borderRadius: BorderRadius.circular(
-                                            50,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
+                                            if (morph > 0)
+                                              Opacity(
+                                                opacity: morph,
+                                                child: RoundTool(
+                                                  key: const ValueKey(
+                                                    'desktop-inbox',
+                                                  ),
+                                                  label: '私信与朋友圈',
+                                                  icon: CupertinoIcons
+                                                      .bubble_left_bubble_right,
+                                                  onTap: ready
+                                                      ? () => _select(
+                                                          RoomDestination.inbox,
+                                                        )
+                                                      : null,
+                                                ),
+                                              ),
+                                            DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: colors.surface,
+                                                borderRadius:
+                                                    BorderRadius.circular(50),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  RoundTool(
+                                                    key: const ValueKey(
+                                                      'features',
+                                                    ),
+                                                    label: '音乐服务',
+                                                    icon: CupertinoIcons
+                                                        .square_grid_2x2,
+                                                    onTap: ready
+                                                        ? () => _push(
+                                                            FeatureCenter(
+                                                              studio: studio,
+                                                            ),
+                                                          )
+                                                        : null,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
                                             RoundTool(
-                                              key: const ValueKey('features'),
-                                              label: '音乐服务',
-                                              icon: CupertinoIcons
-                                                  .square_grid_2x2,
+                                              key: const ValueKey('search'),
+                                              label: '搜索',
+                                              icon: CupertinoIcons.search,
+                                              fill: colors.ink,
+                                              color: colors.surface,
                                               onTap: ready
-                                                  ? () => _push(
-                                                      FeatureCenter(
-                                                        studio: studio,
-                                                      ),
+                                                  ? () => _select(
+                                                      RoomDestination.search,
                                                     )
                                                   : null,
                                             ),
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      RoundTool(
-                                        key: const ValueKey('search'),
-                                        label: '搜索',
-                                        icon: CupertinoIcons.search,
-                                        fill: colors.ink,
-                                        color: colors.surface,
-                                        onTap: ready
-                                            ? () => setState(() => _page = 1)
-                                            : null,
+                                      Expanded(
+                                        child: softSwap(
+                                          context,
+                                          expand: true,
+                                          child: !ready
+                                              ? Center(
+                                                  key: ValueKey(
+                                                    _failed ||
+                                                        studio?.loadError !=
+                                                            null,
+                                                  ),
+                                                  child:
+                                                      _failed ||
+                                                          studio?.loadError !=
+                                                              null
+                                                      ? EmptyShelf(
+                                                          icon: CupertinoIcons
+                                                              .music_albums,
+                                                          text:
+                                                              studio
+                                                                  ?.loadError ??
+                                                              '播放器暂不可用',
+                                                          action: '重试',
+                                                          onTap:
+                                                              studio
+                                                                  ?.initialize ??
+                                                              _start,
+                                                        )
+                                                      : const GlassActivity(),
+                                                )
+                                              : _collection != null
+                                              ? SocialPlaylistPage(
+                                                  key: ValueKey(
+                                                    _collection!.id,
+                                                  ),
+                                                  studio: studio,
+                                                  playlist: _collection!,
+                                                  onBack: () => _select(_page),
+                                                )
+                                              : switch (_page) {
+                                                  RoomDestination.recommend =>
+                                                    RecommendationPage(
+                                                      studio: studio,
+                                                    ),
+                                                  RoomDestination.search =>
+                                                    SearchPage(studio: studio),
+                                                  RoomDestination.inbox =>
+                                                    MessagesPage(
+                                                      studio: studio,
+                                                    ),
+                                                  RoomDestination.profile =>
+                                                    ProfilePage(
+                                                      studio: studio,
+                                                      embedded: true,
+                                                    ),
+                                                  _ => ListeningShelvesPage(
+                                                    key: ValueKey(_page),
+                                                    destination: _page,
+                                                    studio: studio,
+                                                    onPlaylist: _openList,
+                                                  ),
+                                                },
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                Expanded(
-                                  child: softSwap(
-                                    context,
-                                    expand: true,
-                                    child: !ready
-                                        ? Center(
-                                            key: ValueKey(
-                                              _failed ||
-                                                  studio?.loadError != null,
-                                            ),
-                                            child:
-                                                _failed ||
-                                                    studio?.loadError != null
-                                                ? EmptyShelf(
-                                                    icon: CupertinoIcons
-                                                        .music_albums,
-                                                    text:
-                                                        studio?.loadError ??
-                                                        '播放器暂不可用',
-                                                    action: '重试',
-                                                    onTap:
-                                                        studio?.initialize ??
-                                                        _start,
-                                                  )
-                                                : const GlassActivity(),
-                                          )
-                                        : switch (_page) {
-                                            0 => RecommendationPage(
-                                              studio: studio,
-                                            ),
-                                            1 => SearchPage(studio: studio),
-                                            2 => MessagesPage(studio: studio),
-                                            _ => ProfilePage(
-                                              studio: studio,
-                                              embedded: true,
-                                            ),
-                                          },
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 4,
-                        left: 16,
-                        right: 16,
-                        child: reveal(
-                          context,
-                          !ready
-                              ? null
-                              : Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    reveal(
-                                      context,
-                                      _message == null
-                                          ? null
-                                          : Padding(
-                                              key: ValueKey(_message),
-                                              padding: const EdgeInsets.only(
-                                                bottom: 8,
-                                              ),
-                                              child: IgnorePointer(
-                                                child: Semantics(
-                                                  liveRegion: true,
-                                                  child: FrostedSurface(
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 18,
-                                                            vertical: 8,
+                          if (ready && morph > 0) ...[
+                            Positioned(
+                              top: 10,
+                              bottom: 12,
+                              left: 12 - (1 - morph) * railWidth,
+                              width: railWidth,
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: morph,
+                                  child: SidebarPlate(scene: _scene),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 17,
+                              height: 50,
+                              left: 20 - (1 - morph) * railWidth,
+                              width: railWidth - 16,
+                              child: IgnorePointer(
+                                ignoring: morph < .94,
+                                child: Opacity(
+                                  opacity: morph,
+                                  child: SidebarAccount(
+                                    studio: studio,
+                                    selected:
+                                        _collection == null &&
+                                        _page == RoomDestination.profile,
+                                    onProfile: () =>
+                                        _select(RoomDestination.profile),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              key: const ValueKey('workspace-library'),
+                              left: 20 - (1 - morph) * railWidth,
+                              width: railWidth - 16,
+                              top: math.min(
+                                railTop + railHeight + 13,
+                                size.height - 12,
+                              ),
+                              bottom: 12,
+                              child: IgnorePointer(
+                                ignoring: morph < .94,
+                                child: Opacity(
+                                  opacity: morph,
+                                  child: PlaylistSidebar(
+                                    studio: studio,
+                                    scene: _scene,
+                                    active: _librarySelection
+                                        ? _collection?.id
+                                        : null,
+                                    onOpen: (list) =>
+                                        _openList(list, fromLibrary: true),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          Positioned(
+                            key: const ValueKey('workspace-miniplayer'),
+                            bottom: 98 - 84 * morph,
+                            left: 16 + contentLeft,
+                            right: 16,
+                            child: softSwap(
+                              context,
+                              child: !ready
+                                  ? const SizedBox.shrink()
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        reveal(
+                                          context,
+                                          _message == null
+                                              ? null
+                                              : Padding(
+                                                  key: ValueKey(_message),
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        bottom: 8,
+                                                      ),
+                                                  child: IgnorePointer(
+                                                    child: Semantics(
+                                                      liveRegion: true,
+                                                      child: FrostedSurface(
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 18,
+                                                                vertical: 8,
+                                                              ),
+                                                          child: Text(
+                                                            _message!,
+                                                            style: type(14),
                                                           ),
-                                                      child: Text(
-                                                        _message!,
-                                                        style: type(14),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                            ),
-                                    ),
-                                    reveal(
-                                      context,
-                                      studio.current == null
-                                          ? null
-                                          : Padding(
-                                              padding: const EdgeInsets.only(
-                                                bottom: 8,
-                                              ),
-                                              child: SizedBox(
-                                                width: math.min(
-                                                  box.maxWidth - 32,
-                                                  428,
-                                                ),
-                                                child: MiniPlayer(
-                                                  studio: studio,
-                                                  onOpen: () => openPlayer(
-                                                    context,
-                                                    studio,
+                                        ),
+                                        softSwap(
+                                          context,
+                                          child: studio.current == null
+                                              ? const SizedBox.shrink()
+                                              : Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        bottom: 8,
+                                                      ),
+                                                  child: SizedBox(
+                                                    width:
+                                                        math.min(
+                                                              box.maxWidth - 32,
+                                                              470,
+                                                            ) *
+                                                            (1 - morph) +
+                                                        (box.maxWidth -
+                                                                contentLeft -
+                                                                32) *
+                                                            morph,
+                                                    child: MiniPlayer(
+                                                      studio: studio,
+                                                      scene: _scene,
+                                                      onOpen: () => openPlayer(
+                                                        context,
+                                                        studio,
+                                                        scene: _scene,
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                            ),
+                                        ),
+                                      ],
                                     ),
-                                    SizedBox(
-                                      width: math.min(box.maxWidth - 40, 372),
-                                      child: GlassNav(
-                                        index: _page,
-                                        onSelect: (page) {
-                                          if (_page != page) {
-                                            setState(() => _page = page);
-                                          }
-                                        },
-                                        scene: _scene,
-                                      ),
-                                    ),
-                                  ],
+                            ),
+                          ),
+                          if (ready)
+                            Positioned.fromRect(
+                              key: const ValueKey('workspace-nav'),
+                              rect: navRect,
+                              child: GlassNav(
+                                index: math.max(navIndex, 0),
+                                desktopItems: desktopItems,
+                                showSelection:
+                                    navIndex >= 0 &&
+                                    (!desktopItems || !_librarySelection),
+                                onSelect: (slot) => _select(destinations[slot]),
+                                onReselect: () => _select(
+                                  destinations[math.max(navIndex, 0)],
                                 ),
-                        ),
-                      ),
-                    ],
+                                scene: _scene,
+                                side: morph,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   );
                 },
               ),

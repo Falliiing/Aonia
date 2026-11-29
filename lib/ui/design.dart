@@ -332,6 +332,7 @@ class RoundTool extends StatelessWidget {
     this.size = 44,
     this.iconSize = 21,
     this.selected,
+    this.hint = true,
   });
   final String label;
   final IconData icon;
@@ -339,9 +340,11 @@ class RoundTool extends StatelessWidget {
   final Color? fill, color;
   final double size, iconSize;
   final bool? selected;
+  final bool hint;
   @override
   Widget build(BuildContext context) => SpringTap(
     label: label,
+    hint: hint,
     onTap: onTap,
     radius: 100,
     selected: selected,

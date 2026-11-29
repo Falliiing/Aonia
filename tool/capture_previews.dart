@@ -90,7 +90,7 @@ void main() {
 
       await show(const Size(1180, 720));
       await capture('desktop');
-      await tester.tap(byKey('nav-3'));
+      await tester.tap(byKey('sidebar-account'));
       await settle();
       await capture('profile');
       await show(const Size(390, 812));

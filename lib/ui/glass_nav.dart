@@ -7,11 +7,15 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import 'design.dart';
+import 'glass_optics.dart';
 import 'nav_follower.dart';
 import 'nav_geometry.dart';
 import 'nav_lens.dart';
 import 'nav_tab_face.dart';
+import 'room_destination.dart';
+import 'sidebar_chrome.dart';
 import 'water_scene.dart';
+import 'workspace_geometry.dart';
 
 class GlassNav extends StatefulWidget {
   const GlassNav({
@@ -19,30 +23,32 @@ class GlassNav extends StatefulWidget {
     required this.index,
     required this.onSelect,
     required this.scene,
-  }) : assert(index >= 0 && index < NavGeometry.count);
+    this.side = 0,
+    this.onReselect,
+    this.desktopItems = false,
+    this.showSelection = true,
+  }) : assert(index >= 0 && index < (desktopItems ? 6 : 4));
   final int index;
   final ValueChanged<int> onSelect;
   final WaterSceneLink scene;
+  final double side;
+  final bool desktopItems, showSelection;
+  final VoidCallback? onReselect;
   @override
   State<GlassNav> createState() => _GlassNavState();
 }
 
 class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
-  static const items = [
-    (CupertinoIcons.compass, CupertinoIcons.compass_fill, '推荐'),
-    (CupertinoIcons.search, CupertinoIcons.search, '搜索'),
-    (
-      CupertinoIcons.bubble_left_bubble_right,
-      CupertinoIcons.bubble_left_bubble_right_fill,
-      '私信',
-    ),
-    (CupertinoIcons.person, CupertinoIcons.person_fill, '主页'),
-  ];
+  List<RoomDestination> get items =>
+      widget.desktopItems ? RoomDestination.desktop : RoomDestination.mobile;
   final _target = GlobalKey(), _image = ValueNotifier<ui.Image?>(null);
   late final _position = NavFollower(this, widget.index.toDouble());
   late final _contact = AnimationController.unbounded(vsync: this);
   late final _motion = Listenable.merge([_position, _contact]);
-  final _nodes = List.generate(items.length, (_) => FocusNode());
+  final _nodes = List.generate(
+    RoomDestination.desktop.length,
+    (_) => FocusNode(),
+  );
   ui.FragmentShader? _shader, _railShader;
   int? _finger, _pending, _focus, _hover;
   VelocityTracker? _tracker;
@@ -50,19 +56,18 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   late int _destination = widget.index;
   double _width = 0, _ratio = 1, _start = 0, _dragTarget = 0;
   Offset _down = Offset.zero;
+  late DockPath path;
 
   @override
   void initState() {
     super.initState();
-    widget.scene.onChanged = _captureSoon;
+    widget.scene.addListener(_captureSoon);
     _load();
   }
 
   Future<void> _load() async {
     try {
-      final program = await ui.FragmentProgram.fromAsset(
-        'shaders/liquid_glass.frag',
-      );
+      final program = await glassProgram;
       if (!mounted) return;
       setState(() {
         _shader = program.fragmentShader();
@@ -75,7 +80,7 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   }
 
   void _captureSoon() {
-    if (_queued || !mounted || _shader == null) return;
+    if (_queued || !mounted || _shader == null || widget.side >= 1) return;
     _queued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _queued = false;
@@ -130,7 +135,13 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
       _inflate(0, pop: !keyboard && commit && index != widget.index);
       _position.aim(index.toDouble(), tracking: false);
     }
-    if (commit && widget.index != index) widget.onSelect(index);
+    if (commit) {
+      if (widget.index != index) {
+        widget.onSelect(index);
+      } else {
+        widget.onReselect?.call();
+      }
+    }
   }
 
   void _onDown(PointerDownEvent event) {
@@ -140,11 +151,12 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
     _down = event.localPosition;
     _dragging = false;
     final geometry = _frame(_width, quiet(context));
-    final at = NavGeometry.tabAt(_down.dx - geometry.barShift, _width);
+    final at = path.index(_down - path.unit * geometry.barShift);
     _pending = at.round().clamp(0, items.length - 1);
     _start =
-        geometry.lens
-            .shift(Offset(geometry.barShift, 0))
+        path
+            .lens(geometry)
+            .shift(path.unit * geometry.barShift)
             .inflate(2)
             .contains(_down)
         ? _position.value
@@ -160,15 +172,17 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
     if (_finger != event.pointer) return;
     _tracker?.addPosition(event.timeStamp, event.position);
     final distance = event.localPosition - _down;
+    final travel = path.along(distance),
+        across = (distance - path.unit * travel).distance;
     if (!_dragging) {
-      if (distance.dy.abs() > 10 && distance.dy.abs() > distance.dx.abs()) {
+      if (across > 10 && across > travel.abs()) {
         _finish(widget.index, commit: false);
         return;
       }
-      if (distance.dx.abs() < 5) return;
+      if (travel.abs() < 5) return;
       _dragging = true;
     }
-    _dragTarget = _start + distance.dx / NavGeometry.slot(_width);
+    _dragTarget = _start + travel / NavGeometry.slot(_width, items.length);
     if (quiet(context)) {
       _position.jumpTo(_dragTarget.clamp(0.0, items.length - 1.0));
     } else {
@@ -184,11 +198,13 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
     }
     _tracker?.addPosition(event.timeStamp, event.position);
     final velocity =
-        ((_tracker?.getVelocity().pixelsPerSecond.dx ?? 0) /
-                NavGeometry.slot(_width))
+        (path.along(_tracker?.getVelocity().pixelsPerSecond ?? Offset.zero) /
+                NavGeometry.slot(_width, items.length))
             .clamp(-9.0, 9.0);
     final released =
-        _start + (event.localPosition.dx - _down.dx) / NavGeometry.slot(_width);
+        _start +
+        path.along(event.localPosition - _down) /
+            NavGeometry.slot(_width, items.length);
     final projected =
         released + (quiet(context) ? 0.0 : (velocity * .035).clamp(-.30, .30));
     _finish(projected.round().clamp(0, items.length - 1));
@@ -197,13 +213,10 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   void _updateHover(Offset? pointer) {
     int? next;
     if (pointer != null && _finger == null && _width > 0) {
-      final shift = NavGeometry.measure(_width, _position.value).barShift;
-      final local = pointer - Offset(shift, 0);
-      if (NavGeometry.rail(_width).contains(local)) {
-        next = NavGeometry.tabAt(
-          local.dx,
-          _width,
-        ).round().clamp(0, items.length - 1);
+      final shift = _frame(_width, quiet(context)).barShift;
+      final local = pointer - path.unit * shift;
+      if (path.rail.contains(local)) {
+        next = path.index(local).round().clamp(0, items.length - 1);
       }
     }
     if (_hover != next) setState(() => _hover = next);
@@ -213,11 +226,18 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   void didUpdateWidget(GlassNav oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.scene != widget.scene) {
-      oldWidget.scene.onChanged = null;
-      widget.scene.onChanged = _captureSoon;
+      oldWidget.scene.removeListener(_captureSoon);
+      widget.scene.addListener(_captureSoon);
       _captureSoon();
     }
-    if (oldWidget.index != widget.index &&
+    if (oldWidget.desktopItems != widget.desktopItems) {
+      _finger = _pending = _hover = null;
+      _dragging = false;
+      _tracker = null;
+      _destination = widget.index;
+      _position.jumpTo(widget.index.toDouble());
+      _contact.value = 0;
+    } else if (oldWidget.index != widget.index &&
         (_finger != null || _destination != widget.index)) {
       _finish(widget.index, commit: false);
     }
@@ -240,7 +260,7 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    widget.scene.onChanged = null;
+    widget.scene.removeListener(_captureSoon);
     for (final node in _nodes) {
       node.dispose();
     }
@@ -264,17 +284,21 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
     contact: _contact.value,
     speed: _position.velocity,
     reduced: reduced,
+    slots: items.length,
   );
 
   Widget _tab(int index, NavGeometry frame, StudioPalette colors) {
-    final item = items[index],
-        proximity = (1.0 - (frame.position - index).abs()).clamp(0.0, 1.0);
-    return Expanded(
+    final item = items[index].item,
+        proximity = widget.showSelection || _finger != null
+            ? (1.0 - (frame.position - index).abs()).clamp(0.0, 1.0)
+            : 0.0;
+    return Positioned.fromRect(
+      rect: path.face(index),
       child: Semantics(
         key: ValueKey('nav-$index'),
         label: item.$3,
         button: true,
-        selected: index == widget.index,
+        selected: widget.showSelection && index == widget.index,
         inMutuallyExclusiveGroup: true,
         onTap: () => _finish(index),
         excludeSemantics: true,
@@ -293,6 +317,8 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
             SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
             SingleActivator(LogicalKeyboardKey.arrowRight): _Step(1),
             SingleActivator(LogicalKeyboardKey.arrowLeft): _Step(-1),
+            SingleActivator(LogicalKeyboardKey.arrowDown): _Step(1),
+            SingleActivator(LogicalKeyboardKey.arrowUp): _Step(-1),
           },
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
@@ -312,9 +338,12 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
             index: index,
             item: item,
             proximity: proximity,
-            hovered: _hover == index && index != widget.index,
+            hovered:
+                _hover == index &&
+                (!widget.showSelection || index != widget.index),
             focused: _focus == index,
             colors: colors,
+            side: widget.side,
           ),
         ),
       ),
@@ -326,15 +355,24 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
     final colors = palette(context), reduce = quiet(context);
     return LayoutBuilder(
       builder: (context, bounds) {
-        if (_width != bounds.maxWidth) {
-          _width = bounds.maxWidth;
+        final height = bounds.hasTightHeight
+            ? bounds.maxHeight
+            : NavGeometry.height;
+        path = DockPath(
+          Size(bounds.maxWidth, height),
+          widget.side,
+          verticalCount: RoomDestination.desktop.length,
+          slots: items.length,
+        );
+        if (_width != path.length) {
+          _width = path.length;
           _captureSoon();
         }
         return SizedBox(
           key: _target,
-          height: NavGeometry.height,
+          height: height,
           child: ClipPath(
-            clipper: _DockHitPath(_motion, (width) => _frame(width, reduce)),
+            clipper: _DockHitPath(_motion, path, () => _frame(_width, reduce)),
             clipBehavior: Clip.none,
             child: MouseRegion(
               onEnter: (event) => _updateHover(event.localPosition),
@@ -359,58 +397,83 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
                   animation: _motion,
                   builder: (context, _) {
                     final frame = _frame(_width, reduce);
+                    final shift = path.unit * frame.barShift,
+                        rail = path.rail,
+                        lens = path.lens(frame);
                     return Transform.translate(
                       key: const ValueKey('dock-offset'),
-                      offset: Offset(frame.barShift, 0),
+                      offset: shift,
                       child: Stack(
                         fit: StackFit.expand,
                         clipBehavior: Clip.none,
                         children: [
                           Positioned.fromRect(
-                            rect: NavGeometry.rail(_width),
-                            child: CustomPaint(
-                              key: const ValueKey('glass-rail'),
-                              painter: NavLens(
-                                _railShader,
-                                _image,
-                                frame,
-                                _width,
-                                colors,
-                                0,
-                                rail: true,
+                            rect: rail,
+                            child: Opacity(
+                              opacity: 1 - widget.side,
+                              child: CustomPaint(
+                                key: const ValueKey('glass-rail'),
+                                painter: NavLens(
+                                  _railShader,
+                                  _image,
+                                  frame,
+                                  _width,
+                                  colors,
+                                  0,
+                                  rail: true,
+                                  origin: rail.topLeft + shift,
+                                  captureSize: path.size,
+                                  corner: path.radius(rail),
+                                ),
                               ),
                             ),
                           ),
                           Positioned.fromRect(
-                            rect: frame.lens,
-                            child: CustomPaint(
-                              key: const ValueKey('glass-lens'),
-                              painter: NavLens(
-                                _shader,
-                                _image,
-                                frame,
-                                _width,
-                                colors,
-                                _contact.value,
+                            rect: lens,
+                            child: AnimatedOpacity(
+                              opacity: widget.showSelection || _finger != null
+                                  ? 1
+                                  : 0,
+                              duration: motionTime(context, 160),
+                              child: Stack(
+                                key: const ValueKey('glass-lens'),
+                                fit: StackFit.expand,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (widget.side > 0)
+                                    Opacity(
+                                      opacity: widget.side,
+                                      child: RailSelection(
+                                        scene:
+                                            widget.showSelection ||
+                                                _finger != null
+                                            ? widget.scene
+                                            : null,
+                                        movement: _motion,
+                                      ),
+                                    ),
+                                  Opacity(
+                                    opacity: 1 - widget.side,
+                                    child: CustomPaint(
+                                      painter: NavLens(
+                                        _shader,
+                                        _image,
+                                        frame,
+                                        _width,
+                                        colors,
+                                        _contact.value,
+                                        origin: lens.topLeft + shift,
+                                        captureSize: path.size,
+                                        corner: path.radius(lens),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: NavGeometry.inset,
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < items.length;
-                                  index++
-                                )
-                                  _tab(index, frame, colors),
-                              ],
-                            ),
-                          ),
+                          for (var index = 0; index < items.length; index++)
+                            _tab(index, frame, colors),
                         ],
                       ),
                     );
@@ -426,19 +489,21 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
 }
 
 class _DockHitPath extends CustomClipper<Path> {
-  _DockHitPath(Listenable motion, this.frame) : super(reclip: motion);
-  final NavGeometry Function(double width) frame;
+  _DockHitPath(Listenable motion, this.layout, this.frame)
+    : super(reclip: motion);
+  final DockPath layout;
+  final NavGeometry Function() frame;
 
   @override
   Path getClip(Size size) {
-    final current = frame(size.width);
-    final offset = Offset(current.barShift, 0);
+    final current = frame();
+    final offset = layout.unit * current.barShift;
     final path = Path();
-    for (final bounds in [NavGeometry.rail(size.width), current.lens]) {
+    for (final bounds in [layout.rail, layout.lens(current)]) {
       path.addRRect(
         RRect.fromRectAndRadius(
           bounds.shift(offset),
-          Radius.circular(bounds.height / 2),
+          Radius.circular(layout.radius(bounds)),
         ),
       );
     }
