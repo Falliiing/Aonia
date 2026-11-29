@@ -1,0 +1,493 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/netease.dart';
+import '../features/catalog.dart';
+import '../features/service.dart';
+import '../studio/controller.dart';
+import '../studio/track.dart';
+import 'design.dart';
+import 'feature_layout.dart';
+import 'record_widgets.dart';
+
+Future<MusicUpload?> pickFeatureFile(String name) async {
+  const image = XTypeGroup(
+    label: '图片',
+    extensions: ['jpg', 'jpeg', 'png', 'webp'],
+    mimeTypes: ['image/*'],
+    uniformTypeIdentifiers: ['public.image'],
+  );
+  const audio = XTypeGroup(
+    label: '音频',
+    extensions: [
+      'mp3',
+      'm4a',
+      'aac',
+      'wav',
+      'flac',
+      'ogg',
+      'opus',
+      'aiff',
+      'aif',
+      'wma',
+    ],
+    mimeTypes: ['audio/*'],
+    uniformTypeIdentifiers: ['public.audio'],
+  );
+  final file = await openFile(
+    acceptedTypeGroups: [name == 'imgFile' ? image : audio],
+  );
+  if (file == null) return null;
+  final bytes = await file.readAsBytes();
+  if (bytes.isEmpty) throw const FeatureFailure('所选文件为空');
+  final extension = file.name.split('.').last.toLowerCase();
+  final type =
+      file.mimeType ??
+      const {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'webp': 'image/webp',
+        'mp3': 'audio/mpeg',
+        'wav': 'audio/wav',
+        'm4a': 'audio/mp4',
+        'flac': 'audio/flac',
+        'ogg': 'audio/ogg',
+        'opus': 'audio/ogg',
+      }[extension] ??
+      'application/octet-stream';
+  return MusicUpload(file.name, bytes, contentType: type);
+}
+
+class FeatureForm extends StatefulWidget {
+  const FeatureForm({
+    super.key,
+    required this.studio,
+    required this.endpoint,
+    this.initial = const {},
+    this.useCurrentUser = false,
+    this.pick = pickFeatureFile,
+  });
+  final StudioController studio;
+  final NeteaseEndpoint endpoint;
+  final Map<String, String> initial;
+  final bool useCurrentUser;
+  final Future<MusicUpload?> Function(String name) pick;
+  @override
+  State<FeatureForm> createState() => _FeatureFormState();
+}
+
+class _FeatureFormState extends State<FeatureForm> {
+  late final feature = MusicFeature.byEndpoint[widget.endpoint]!;
+  late final inputs = <String, String>{...widget.initial};
+  final files = <String, MusicUpload>{};
+  final scroll = ScrollController();
+  String extra = '', error = '', verification = '';
+  bool busy = false, selecting = false, details = false, showPrivate = false;
+  bool sending = false;
+  FeatureReply? reply;
+  List<StudioTrack> tracks = [];
+  List<FeatureRow> rows = [];
+  bool get currentUser =>
+      widget.useCurrentUser && (inputs['uid'] ?? '').trim().isEmpty;
+  String get title => feature.title;
+
+  Future<void> pick(String key) async {
+    if (selecting || busy) return;
+    setState(() => selecting = true);
+    try {
+      final file = await widget.pick(key);
+      if (mounted && file != null) {
+        setState(() {
+          files[key] = file;
+          error = '';
+        });
+      }
+    } catch (failure) {
+      if (mounted) {
+        setState(
+          () => error = failure is FeatureFailure ? failure.message : '文件读取失败',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => selecting = false);
+    }
+  }
+
+  Future<void> submit() async {
+    if (busy || selecting) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      final args = feature.parameters(
+        {...inputs, if (currentUser) 'uid': 'current'},
+        extra: extra,
+        files: files,
+      );
+      if (feature.needsConfirmation && !await confirmFeature(context, title)) {
+        return;
+      }
+      if (!mounted) return;
+      setState(() => sending = true);
+      final call = widget.studio.backend.runFeature;
+      if (currentUser) {
+        final account = FeatureReply(
+          await call(NeteaseEndpoint.userAccount, {}),
+        )..requireSuccess();
+        if (!mounted) return;
+        final profile = account.body is Map ? account.body['profile'] : null;
+        final remote = account.body is Map ? account.body['account'] : null;
+        final uid = profile is Map
+            ? profile['userId']
+            : remote is Map
+            ? remote['id']
+            : null;
+        if (uid == null || uid == 0) {
+          throw const FeatureFailure('请先登录网易云，或填写用户 ID');
+        }
+        args['uid'] = '$uid';
+      }
+      final token = verification.trim();
+      verification = '';
+      final result = FeatureReply(
+        await call(
+          widget.endpoint,
+          args,
+          verification: token.isEmpty ? null : token,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        reply = result;
+        tracks = result.tracks(widget.endpoint);
+        rows = result.rows(widget.endpoint);
+        details = false;
+        showPrivate = false;
+      });
+      if (scroll.hasClients) scroll.jumpTo(0);
+    } on FormatException catch (failure) {
+      if (mounted) {
+        setState(
+          () => error =
+              failure.message.startsWith('请') ||
+                  failure.message.startsWith('补充')
+              ? failure.message
+              : '请检查 JSON 格式',
+        );
+      }
+    } on FeatureFailure catch (failure) {
+      if (mounted) setState(() => error = failure.message);
+    } catch (_) {
+      if (mounted) setState(() => error = '未能执行，请检查参数或连接');
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          sending = false;
+        });
+      }
+    }
+  }
+
+  void edit() {
+    setState(() {
+      reply = null;
+      rows = [];
+      tracks = [];
+      details = false;
+      showPrivate = false;
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  void go(NeteaseEndpoint target, [Map<String, String> arguments = const {}]) =>
+      Navigator.of(context).push(
+        featureRoute(
+          context,
+          FeatureForm(
+            studio: widget.studio,
+            endpoint: target,
+            initial: arguments,
+          ),
+        ),
+      );
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Widget field(String key) {
+    final label =
+        '${fieldLabel(key)}${feature.requiredField(key) && !(widget.useCurrentUser && key == 'uid') ? ' *' : ''}';
+    if (MusicFeature.isFile(key)) {
+      return ListTile(
+        key: ValueKey('field-$key'),
+        contentPadding: EdgeInsets.zero,
+        enabled: !busy && !selecting,
+        leading: Icon(
+          key == 'imgFile' ? Icons.image_outlined : Icons.audio_file_outlined,
+        ),
+        title: Text(label),
+        subtitle: Text(
+          files[key]?.name ?? '未选择',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.folder_open_rounded),
+        onTap: () => pick(key),
+      );
+    }
+    final choices =
+        widget.endpoint == NeteaseEndpoint.playlistTracks && key == 'op'
+        ? const {'add': '添加', 'del': '移除'}
+        : widget.endpoint == NeteaseEndpoint.playlistCreate && key == 'privacy'
+        ? const {'0': '公开', '10': '私密'}
+        : null;
+    if (choices != null) {
+      return DropdownButtonFormField<String>(
+        key: ValueKey('field-$key'),
+        initialValue: choices.containsKey(inputs[key]) ? inputs[key] : null,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          for (final entry in choices.entries)
+            DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+        ],
+        onChanged: busy
+            ? null
+            : (value) {
+                if (value != null) inputs[key] = value;
+              },
+      );
+    }
+    return TextFormField(
+      key: ValueKey('field-$key'),
+      initialValue: inputs[key],
+      enabled: !busy,
+      obscureText: MusicFeature.secret(key),
+      enableSuggestions: !MusicFeature.secret(key),
+      autocorrect: false,
+      onChanged: (value) => inputs[key] = value,
+      minLines: 1,
+      maxLines: MusicFeature.secret(key)
+          ? 1
+          : const {'description', 'content', 'data'}.contains(key)
+          ? 4
+          : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: widget.useCurrentUser && key == 'uid'
+            ? '当前登录账号'
+            : key == 'ids' || key == 'tracks'
+            ? '123,456'
+            : null,
+        helperText: key != fieldLabel(key) ? key : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = reply;
+    final margin = MediaQuery.sizeOf(context).width < 600 ? 18.0 : 32.0;
+    return FeatureFrame(
+      name: title,
+      child: CustomScrollView(
+        controller: scroll,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(margin, 18, margin, 12),
+            sliver: SliverToBoxAdapter(
+              child: Text(feature.endpoint.path, style: mono(13)),
+            ),
+          ),
+          if (result == null)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(margin, 0, margin, 28),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final name in feature.fields)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: field(name),
+                      ),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('补充参数'),
+                      children: [
+                        if (!feature.local)
+                          TextFormField(
+                            key: const ValueKey('feature-verification'),
+                            initialValue: verification,
+                            obscureText: true,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            enabled: !busy,
+                            onChanged: (value) => verification = value,
+                            decoration: const InputDecoration(
+                              labelText: '官方验证凭证（如需）',
+                            ),
+                          ),
+                        TextFormField(
+                          key: const ValueKey('feature-extra'),
+                          initialValue: extra,
+                          enabled: !busy,
+                          minLines: 2,
+                          maxLines: 6,
+                          onChanged: (value) => extra = value,
+                          autocorrect: false,
+                          decoration: const InputDecoration(
+                            labelText: 'JSON',
+                            hintText: '{}',
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          error,
+                          style: type(
+                            14,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      key: const ValueKey('feature-run'),
+                      onPressed: busy || selecting ? null : submit,
+                      icon: Icon(
+                        feature.local
+                            ? Icons.play_arrow_rounded
+                            : Icons.cloud_outlined,
+                      ),
+                      label: Text(
+                        feature.local
+                            ? '本机执行'
+                            : feature.needsConfirmation
+                            ? '提交'
+                            : '查询',
+                      ),
+                    ),
+                    if (sending)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: LinearProgressIndicator(),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: margin),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      result.ok ? '已完成' : result.message,
+                      style: type(20, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const ValueKey('feature-edit'),
+                          onPressed: edit,
+                          icon: const Icon(Icons.tune_rounded),
+                          label: const Text('修改参数'),
+                        ),
+                        TextButton(
+                          key: const ValueKey('feature-details'),
+                          onPressed: () => setState(() => details = !details),
+                          child: Text(details ? '收起结果' : '结果详情'),
+                        ),
+                        if (result.ok &&
+                            widget.endpoint == NeteaseEndpoint.playlistTrackAll)
+                          TextButton(
+                            onPressed: () => go(
+                              NeteaseEndpoint.playlistTracks,
+                              {'pid': inputs['id'] ?? ''},
+                            ),
+                            child: const Text('编辑歌单歌曲'),
+                          ),
+                      ],
+                    ),
+                    if (details || tracks.isEmpty && rows.isEmpty) ...[
+                      TextButton.icon(
+                        onPressed: () =>
+                            setState(() => showPrivate = !showPrivate),
+                        icon: Icon(
+                          showPrivate
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                        ),
+                        label: Text(showPrivate ? '隐藏授权字段' : '显示授权字段'),
+                      ),
+                      SelectableText(
+                        showPrivate
+                            ? const JsonEncoder.withIndent('  ')
+                                  .convert(result.envelope)
+                            : result.display,
+                        style: mono(13),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: margin),
+              sliver: SliverList.builder(
+                itemCount: tracks.length,
+                itemBuilder: (context, index) => ListenableBuilder(
+                  listenable: widget.studio,
+                  builder: (context, child) => TrackRow(
+                    track: tracks[index],
+                    onlineArt: true,
+                    order: index,
+                    studio: widget.studio,
+                    playlist: tracks,
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(margin, 0, margin, 24),
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  return ListTile(
+                    key: ValueKey('feature-row-$index'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(row.title),
+                    subtitle: row.detail.isEmpty ? null : Text(row.detail),
+                    trailing: row.next == null
+                        ? null
+                        : const Icon(Icons.chevron_right_rounded),
+                    onTap: row.next == null
+                        ? null
+                        : () => go(row.next!, row.parameters),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

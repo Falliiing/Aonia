@@ -1,0 +1,73 @@
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'local_music_library.dart';
+import 'local_player.dart';
+
+Future<LocalPlayer> openLocalPlayer() async {
+  final root = await getApplicationSupportDirectory();
+  return LocalPlayer(
+    LocalMusicLibrary(Directory.fromUri(root.uri.resolve('music/'))),
+    NativeAudioOutput(),
+    selectAudioFiles,
+  );
+}
+
+Future<List<AudioImport>> selectAudioFiles() async {
+  const audio = XTypeGroup(
+    label: '音频',
+    extensions: [
+      'mp3',
+      'm4a',
+      'aac',
+      'flac',
+      'wav',
+      'ogg',
+      'opus',
+      'aif',
+      'aiff',
+      'wma',
+    ],
+    mimeTypes: ['audio/*'],
+    uniformTypeIdentifiers: ['public.audio'],
+  );
+  final files = await openFiles(acceptedTypeGroups: [audio]);
+  return [for (final file in files) AudioImport(file.name, file.openRead)];
+}
+
+abstract interface class NetworkAudioOutput {
+  Future<void> playUrl(Uri address);
+}
+
+class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
+  final _engine = AudioPlayer();
+  @override
+  Stream<PlaybackPhase> get phase => _engine.onPlayerStateChanged.map(
+    (state) => switch (state) {
+      PlayerState.playing => PlaybackPhase.playing,
+      PlayerState.paused => PlaybackPhase.paused,
+      PlayerState.completed => PlaybackPhase.completed,
+      PlayerState.stopped || PlayerState.disposed => PlaybackPhase.stopped,
+    },
+  );
+  @override
+  Stream<Duration> get position => _engine.onPositionChanged;
+  @override
+  Stream<Duration> get duration => _engine.onDurationChanged;
+  @override
+  Future<void> playFile(File file) => _engine.play(DeviceFileSource(file.path));
+  @override
+  Future<void> playUrl(Uri address) =>
+      _engine.play(UrlSource(address.toString()));
+  @override
+  Future<void> pause() => _engine.pause();
+  @override
+  Future<void> resume() => _engine.resume();
+  @override
+  Future<void> seek(Duration position) => _engine.seek(position);
+  @override
+  Future<void> close() => _engine.dispose();
+}
