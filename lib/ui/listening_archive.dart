@@ -6,6 +6,7 @@ import '../studio/track.dart';
 import 'design.dart';
 import 'feature_layout.dart';
 import 'record_widgets.dart';
+import 'recent_history_actions.dart';
 import 'social_post.dart';
 import 'social_widgets.dart';
 
@@ -19,6 +20,15 @@ class ListeningArchive extends StatefulWidget {
 class _ListeningArchiveState extends State<ListeningArchive> {
   late final api = SocialApi(widget.studio.backend.runFeature);
   int mode = 0;
+  int revision = 0;
+  String? historyOwner;
+  Future<List<HeardTrack>> history() async {
+    final uid = (await widget.studio.viewer)?.id;
+    final rows = await api.footprints();
+    historyOwner = uid;
+    return uid == null ? rows : widget.studio.recentHistory.visible(uid, rows);
+  }
+
   @override
   Widget build(BuildContext context) => FeatureFrame(
     name: '听歌档案',
@@ -38,8 +48,8 @@ class _ListeningArchiveState extends State<ListeningArchive> {
             expand: true,
             child: switch (mode) {
               0 => _ArchiveSection<List<HeardTrack>>(
-                key: const ValueKey('footprints'),
-                load: api.footprints,
+                key: ValueKey(('footprints', revision)),
+                load: history,
                 builder: (rows) {
                   if (rows.isEmpty) {
                     return const SocialNotice(
@@ -83,6 +93,15 @@ class _ListeningArchiveState extends State<ListeningArchive> {
                               studio: widget.studio,
                               playlist: tracks,
                               onlineArt: true,
+                              removal: historyOwner == null
+                                  ? null
+                                  : recentRemoval(
+                                      context,
+                                      widget.studio,
+                                      historyOwner!,
+                                      rows[index],
+                                      () => setState(() => revision++),
+                                    ),
                             ),
                           ],
                         );

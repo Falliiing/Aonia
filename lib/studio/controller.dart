@@ -7,6 +7,8 @@ import '../library/local_player.dart';
 import '../features/social.dart';
 import 'backend.dart';
 import 'playback_memory.dart';
+import 'recent_history.dart';
+import 'stream_options.dart';
 import 'track.dart';
 
 export 'playback_memory.dart' show QueueMode;
@@ -49,6 +51,7 @@ class StudioController extends ChangeNotifier {
   }
 
   final PlaybackMemory? memory;
+  late final recentHistory = RecentHistory(memory?.store.file.parent);
   QueueMode mode = QueueMode.sequential;
   bool privateFm = false, _restored = false;
   int _source = 0, _checkpoint = -1;
@@ -65,6 +68,8 @@ class StudioController extends ChangeNotifier {
         timeline.value.position,
         mode,
         privateFm,
+        quality: quality,
+        effect: effect,
       );
     } on Exception {
       if (!_closed && notice != '播放记录未能保存') _say('播放记录未能保存');
@@ -96,7 +101,7 @@ class StudioController extends ChangeNotifier {
         _restored = false;
         timeline.value = (position: Duration.zero, total: Duration.zero);
         await flush();
-        if (!_closed) refreshLibrary();
+        if (!_closed) refreshAccount();
         _changed();
       }),
     );
@@ -113,8 +118,19 @@ class StudioController extends ChangeNotifier {
   void refreshLibrary() {
     if (_closed) return;
     _library = null;
-    _viewer = null;
     libraryRevision.value++;
+  }
+
+  void refreshAccount() {
+    if (_closed) return;
+    _viewer = null;
+    ++_likesRevision;
+    _likeSync = null;
+    _likesOwner = null;
+    cloudFavoriteIds.clear();
+    unawaited(_syncLikes());
+    refreshLibrary();
+    _changed();
   }
 
   void notifyUser(String message) {
@@ -124,21 +140,51 @@ class StudioController extends ChangeNotifier {
   String get quality => backend is QualityPlayback
       ? (backend as QualityPlayback).quality
       : 'standard';
-  Future<void> changeQuality(String level) => _command(() async {
+  String get effect => backend is QualityPlayback
+      ? (backend as QualityPlayback).effect
+      : 'normal';
+  String? get streamLevel => backend is QualityPlayback
+      ? (backend as QualityPlayback).streamLevel
+      : null;
+  String? get streamEffect => backend is QualityPlayback
+      ? (backend as QualityPlayback).streamEffect
+      : null;
+  bool get trial =>
+      backend is QualityPlayback && (backend as QualityPlayback).trial;
+  Future<void> changeQuality(String level) => _changeStream(level, 'normal');
+  Future<void> changeEffect(String type) => _changeStream(quality, type);
+  Future<void> _changeStream(String level, String type) => _command(() async {
     final player = backend;
-    if (player is! QualityPlayback) throw const StudioError('此播放器不支持切换音质');
+    if (player is! QualityPlayback ||
+        !qualityNames.containsKey(level) ||
+        !effectNames.containsKey(type)) {
+      throw const StudioError('不支持此音源');
+    }
     final output = player as QualityPlayback;
-    if (output.quality == level) return;
+    if (output.quality == level &&
+        output.effect == type &&
+        !trial &&
+        streamLevel == (type == 'normal' ? level : 'sky') &&
+        (type == 'normal' || streamEffect == type)) {
+      return;
+    }
     final track = current, position = timeline.value.position, resume = playing;
     if (track != null && !_restored) {
-      await output.playAtQuality(track, level);
+      await output.playAtQuality(
+        track,
+        level,
+        effect: type,
+        requireMatch: true,
+      );
       if (_closed) return;
       await backend.output.seek(position);
       if (!resume) await backend.output.pause();
       phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
     }
     output.quality = level;
+    output.effect = type;
     _changed();
+    unawaited(flush());
   });
   final volume = ValueNotifier(1.0);
   Future<void>? _volumeWrite;
@@ -182,7 +228,58 @@ class StudioController extends ChangeNotifier {
   String notice = '';
   Future<void> _commands = Future.value(), _writes = Future.value();
   bool get playing => phase == PlaybackPhase.playing;
+  bool get switchingTrack => _switching;
+  Future<void> setSystemPlaying(bool wantPlay) => _command(() async {
+    final track = current;
+    if (track == null || wantPlay == playing) return;
+    if (wantPlay &&
+        (_restored ||
+            phase == PlaybackPhase.stopped ||
+            phase == PlaybackPhase.completed)) {
+      await _select(
+        track,
+        queue,
+        resumeAt: _restored ? timeline.value.position : null,
+      );
+    } else if (wantPlay) {
+      await backend.output.resume();
+      _onPhase(PlaybackPhase.playing);
+    } else {
+      await backend.output.pause();
+      _onPhase(PlaybackPhase.paused);
+    }
+  });
   bool liked(StudioTrack track) => cloudFavoriteIds.contains(track.id);
+  int _likesRevision = 0, _likeEdits = 0;
+  int get accountRevision => _likesRevision;
+  Future<bool>? _likeSync;
+  String? _likesOwner;
+  Future<bool> _syncLikes() =>
+      _likeSync ??= _loadRemoteFavorites(_likesRevision);
+  Future<bool> _loadRemoteFavorites(int revision) async {
+    try {
+      final account = await viewer;
+      if (_closed || revision != _likesRevision) return false;
+      if (_likesOwner != account?.id) {
+        _likesOwner = account?.id;
+        cloudFavoriteIds.clear();
+        _changed();
+      }
+      if (account == null) return true;
+      final ids = await SocialApi(backend.runFeature).likedIds(account.id);
+      if (_closed || revision != _likesRevision) return false;
+      cloudFavoriteIds = {for (final id in ids) 'cloud:$id'};
+      _changed();
+      return true;
+    } catch (_) {
+      if (revision == _likesRevision) {
+        _likeSync = null;
+        _viewer = null;
+      }
+      return false;
+    }
+  }
+
   void _changed() {
     if (!_closed) notifyListeners();
   }
@@ -218,6 +315,10 @@ class StudioController extends ChangeNotifier {
     final state = await memory?.read();
     if (_closed) return;
     if (!ready && state != null) {
+      if (backend case final QualityPlayback player) {
+        player.quality = state.quality;
+        player.effect = state.effect;
+      }
       mode = state.mode;
       privateFm = state.fm;
       queue = List.unmodifiable(state.queue);
@@ -229,20 +330,26 @@ class StudioController extends ChangeNotifier {
       }
     }
     ready = true;
+    unawaited(_syncLikes());
     _changed();
   }
 
   Future<void> toggleFavorite(StudioTrack track) {
+    final revision = _likesRevision;
     return _writes = _writes.then((_) async {
-      if (_closed) return;
+      if (_closed || revision != _likesRevision) return;
       try {
+        if (!await _syncLikes()) throw const StudioError('未能读取喜欢列表，请重试');
+        if (_closed || revision != _likesRevision) return;
         final next = !liked(track);
         await backend.favorite(track, next);
+        if (_closed || revision != _likesRevision) return;
         if (next) {
           cloudFavoriteIds.add(track.id);
         } else {
           cloudFavoriteIds.remove(track.id);
         }
+        ++_likeEdits;
         _changed();
       } on StudioError catch (error) {
         _say(error.message);
@@ -252,9 +359,17 @@ class StudioController extends ChangeNotifier {
     });
   }
 
-  void setCloudFavorites(List<StudioTrack> songs) {
-    cloudFavoriteIds = songs.map((song) => song.id).toSet();
-    _changed();
+  Future<List<StudioTrack>> favoriteTracks(String uid) async {
+    await _writes;
+    final revision = _likesRevision, edits = _likeEdits;
+    final api = SocialApi(backend.runFeature);
+    final ids = await api.likedIds(uid);
+    if (_closed || revision != _likesRevision) return [];
+    if (edits == _likeEdits) {
+      cloudFavoriteIds = {for (final id in ids) 'cloud:$id'};
+      _changed();
+    }
+    return api.tracksForLikes(ids);
   }
 
   Future<void> _command(Future<void> Function() action) {
@@ -303,12 +418,12 @@ class StudioController extends ChangeNotifier {
         timeline.value = (position: resumeAt, total: track.duration);
       }
       _checkpoint = timeline.value.position.inSeconds ~/ 5;
-      _changed();
     } catch (_) {
       if (!_closed) timeline.value = previous;
       rethrow;
     } finally {
       _switching = false;
+      _changed();
       unawaited(flush());
     }
   }
@@ -331,7 +446,7 @@ class StudioController extends ChangeNotifier {
     bool fm = false,
   }) {
     final sourceChange = !identical(context, queue);
-    if (current?.id != track.id || fm != privateFm && sourceChange) ++_source;
+    ++_source;
     return _command(() async {
       if (_restored && current?.id == track.id) {
         await _select(
@@ -345,12 +460,26 @@ class StudioController extends ChangeNotifier {
           phase == PlaybackPhase.completed ||
           phase == PlaybackPhase.stopped) {
         await _select(track, context, fm: sourceChange ? fm : null);
-      } else if (playing) {
-        await backend.output.pause();
-        _onPhase(PlaybackPhase.paused);
       } else {
-        await backend.output.resume();
-        _onPhase(PlaybackPhase.playing);
+        if (sourceChange &&
+            !privateFm &&
+            context.any((item) => item.id == track.id)) {
+          if (!listEquals(
+            queue.map((item) => item.id).toList(),
+            context.map((item) => item.id).toList(),
+          )) {
+            queue = List.unmodifiable(context);
+            _bag.clear();
+            _history.clear();
+          }
+        }
+        if (playing) {
+          await backend.output.pause();
+          _onPhase(PlaybackPhase.paused);
+        } else {
+          await backend.output.resume();
+          _onPhase(PlaybackPhase.playing);
+        }
       }
     });
   }
@@ -429,7 +558,33 @@ class StudioController extends ChangeNotifier {
         }
         target = (index + direction) % queue.length;
       }
-      if (target >= 0) await _select(queue[target], queue);
+      final visited = <int>{};
+      while (target >= 0 &&
+          visited.add(target) &&
+          generation == _source &&
+          !_closed) {
+        try {
+          await _select(queue[target], queue);
+          return;
+        } on UnavailableTrack {
+          if (!natural ||
+              privateFm ||
+              mode == QueueMode.repeatOne ||
+              visited.length >= queue.length) {
+            rethrow;
+          }
+          if (mode == QueueMode.shuffle) {
+            if (_bag.isEmpty) rethrow;
+            target = queue.indexWhere((item) => item.id == _bag.last);
+            _bag.removeLast();
+          } else {
+            if (mode == QueueMode.sequential && target + 1 >= queue.length) {
+              rethrow;
+            }
+            target = (target + 1) % queue.length;
+          }
+        }
+      }
     });
   }
 

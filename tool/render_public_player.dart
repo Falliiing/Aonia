@@ -143,16 +143,37 @@ void main() {
               'recommended-list-',
             ),
       );
-      await until(discoveries);
+      await until(find.byType(TrackRow));
       await shot('discover');
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.dark;
       await shot('discover-dark');
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.light;
+      await tester.pump();
+      for (
+        var step = 0;
+        step < 12 && discoveries.hitTestable().evaluate().isEmpty;
+        step++
+      ) {
+        await tester.dragFrom(const Offset(820, 600), const Offset(0, -270));
+        await advance();
+      }
+      await until(discoveries);
+      await Scrollable.ensureVisible(
+        tester.element(keyed('open-discovery')),
+        alignment: .05,
+      );
+      await shot('discover-playlists');
+      Scrollable.of(tester.element(discoveries.hitTestable().first)).position
+          .jumpTo(0);
       tester.view.physicalSize = const Size(390, 844);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       await shot('discover-mobile');
+      if (const bool.fromEnvironment('AONIA_DISCOVERY_ONLY')) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        return;
+      }
       tester.view.physicalSize = const Size(1200, 760);
       await tester.binding.setSurfaceSize(const Size(1200, 760));
       final chartTab = find.byWidgetPredicate(

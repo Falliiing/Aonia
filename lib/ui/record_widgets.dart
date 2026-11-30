@@ -108,136 +108,247 @@ class TrackRow extends StatelessWidget {
     this.compact = false,
     this.onlineArt = false,
     this.fm = false,
+    this.numbered = false,
+    this.removal,
   });
   final StudioTrack track;
   final int order;
   final StudioController studio;
   final List<StudioTrack> playlist;
-  final bool compact, onlineArt, fm;
+  final bool compact, onlineArt, fm, numbered;
+  final RowRemoval? removal;
   @override
   Widget build(BuildContext context) {
-    final colors = palette(context),
-        active = track.id == studio.current?.id,
-        liked = studio.liked(track);
-    return GestureDetector(
-      onSecondaryTapUp: (details) =>
-          songTools(context, studio, track, details.globalPosition & Size.zero),
-      onLongPressStart: (details) =>
-          songTools(context, studio, track, details.globalPosition & Size.zero),
-      child: Row(
-        children: [
-          Expanded(
-            child: SpringTap(
-              key: ValueKey('track-${track.id}'),
-              label:
-                  '${active && studio.playing ? '暂停' : '播放'} ${track.title}，${track.credit}',
-              onTap: () => studio.toggle(track, playlist, fm: fm),
-              hint: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        RecordArt(
-                          track,
-                          backend: studio.backend,
-                          online: onlineArt,
-                          size: compact ? 44 : 50,
-                        ),
-                        softSwap(
-                          context,
-                          child: !active
-                              ? const SizedBox.shrink()
-                              : Container(
-                                  width: compact ? 44 : 50,
-                                  height: compact ? 44 : 50,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0x66000000),
-                                    borderRadius: BorderRadius.circular(15),
-                                  ),
-                                  child: softSwap(
-                                    context,
-                                    child: Icon(
-                                      key: ValueKey(studio.playing),
-                                      studio.playing
-                                          ? CupertinoIcons.waveform
-                                          : CupertinoIcons.pause_fill,
-                                      color: white,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ],
+    final colors = palette(context), active = track.id == studio.current?.id;
+    final responsiveRow = LayoutBuilder(
+      builder: (context, bounds) {
+        final compactActions = bounds.maxWidth < 470;
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 8,
+            right: 8,
+            top: compact ? 1 : 3,
+            bottom: compact ? 1 : 3,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: SpringTap(
+                  key: ValueKey('track-${track.id}'),
+                  label:
+                      '${active && studio.playing ? '暂停' : '播放'} ${track.title}，${track.credit}',
+                  onTap: () => studio.toggle(track, playlist, fm: fm),
+                  hint: false,
+                  hoverTint: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          AnimatedDefaultTextStyle(
-                            duration: motionTime(context, stateDuration),
-                            curve: stateEase,
-                            style: type(
-                              17,
-                              color: active ? colors.accent : colors.ink,
-                              weight: FontWeight.w600,
-                            ),
-                            child: Text(
-                              track.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      children: [
+                        if (numbered) ...[
+                          SizedBox(
+                            width: 30,
+                            child: Center(
+                              child: softSwap(
+                                context,
+                                child: _TrackScope.hot(context)
+                                    ? Icon(
+                                        active && studio.playing
+                                            ? CupertinoIcons.pause_fill
+                                            : CupertinoIcons.play_fill,
+                                        key: const ValueKey('number-play'),
+                                        size: 15,
+                                        color: colors.accent,
+                                      )
+                                    : Text(
+                                        '${order + 1}',
+                                        key: ValueKey('number-${track.id}'),
+                                        style: mono(
+                                          13,
+                                          color: active
+                                              ? colors.accent
+                                              : colors.muted,
+                                        ),
+                                      ),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          ArtistByline(track, studio),
+                          const SizedBox(width: 4),
                         ],
-                      ),
-                    ),
-                    if (!compact && track.duration > Duration.zero)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Text(
-                          clockText(track.duration),
-                          style: mono(12, color: colors.muted),
+                        AnimatedScale(
+                          scale: active ? 1.055 : 1,
+                          duration: motionTime(context, 280),
+                          curve: cleanEase,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              RecordArt(
+                                track,
+                                backend: studio.backend,
+                                online: onlineArt,
+                                size: compact ? 44 : 50,
+                              ),
+                              softSwap(
+                                context,
+                                child: !active
+                                    ? const SizedBox.shrink()
+                                    : Container(
+                                        width: compact ? 44 : 50,
+                                        height: compact ? 44 : 50,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0x66000000),
+                                          borderRadius: BorderRadius.circular(
+                                            15,
+                                          ),
+                                        ),
+                                        child: softSwap(
+                                          context,
+                                          child: Icon(
+                                            key: ValueKey(studio.playing),
+                                            studio.playing
+                                                ? CupertinoIcons.waveform
+                                                : CupertinoIcons.pause_fill,
+                                            color: white,
+                                            size: 20,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AnimatedDefaultTextStyle(
+                                duration: motionTime(context, stateDuration),
+                                curve: stateEase,
+                                style: type(
+                                  17,
+                                  color: active ? colors.accent : colors.ink,
+                                  weight: FontWeight.w600,
+                                ),
+                                child: Text(
+                                  track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              ArtistByline(track, studio),
+                            ],
+                          ),
+                        ),
+                        if (!compact && track.duration > Duration.zero)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Text(
+                              clockText(track.duration),
+                              style: mono(12, color: colors.muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
+              RoundTool(
+                key: ValueKey('comments-${track.id}'),
+                label: '歌曲评论',
+                icon: CupertinoIcons.text_bubble,
+                iconSize: compactActions ? 16 : 18,
+                size: compactActions ? 34 : 42,
+                color: colors.muted,
+                onTap: () => openSocial(
+                  context,
+                  SongCommentsPage(studio: studio, song: track),
+                ),
+              ),
+              const SizedBox(width: 2),
+              ListenableBuilder(
+                listenable: studio,
+                builder: (context, _) {
+                  final currentLike = studio.liked(track);
+                  return RoundTool(
+                    key: ValueKey('heart-${track.id}'),
+                    label: '${currentLike ? '取消喜欢' : '喜欢'} ${track.title}',
+                    icon: currentLike
+                        ? CupertinoIcons.heart_fill
+                        : CupertinoIcons.heart,
+                    iconSize: compactActions ? 18 : 21,
+                    size: compactActions ? 34 : 42,
+                    color: currentLike ? colors.accent : colors.muted,
+                    selected: currentLike,
+                    onTap: () => studio.toggleFavorite(track),
+                  );
+                },
+              ),
+            ],
           ),
-          RoundTool(
-            key: ValueKey('comments-${track.id}'),
-            label: '歌曲评论',
-            icon: CupertinoIcons.text_bubble,
-            iconSize: 17,
-            color: colors.muted,
-            onTap: () => openSocial(
-              context,
-              SongCommentsPage(studio: studio, song: track),
-            ),
-          ),
-          RoundTool(
-            key: ValueKey('heart-${track.id}'),
-            label: '${liked ? '取消喜欢' : '喜欢'} ${track.title}',
-            icon: liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-            iconSize: 19,
-            color: liked ? colors.accent : colors.muted,
-            selected: liked,
-            onTap: () => studio.toggleFavorite(track),
-          ),
-        ],
-      ),
+        );
+      },
+    );
+    return GestureDetector(
+      onSecondaryTapUp: (details) {
+        final anchor = details.globalPosition & const Size(1, 1);
+        songTools(context, studio, track, anchor, removal: removal);
+      },
+      onLongPressStart: (details) {
+        final anchor = details.globalPosition & const Size(1, 1);
+        songTools(context, studio, track, anchor, removal: removal);
+      },
+      child: _TrackHover(active: active, child: responsiveRow),
     );
   }
+}
+
+class _TrackHover extends StatefulWidget {
+  const _TrackHover({required this.active, required this.child});
+  final bool active;
+  final Widget child;
+  @override
+  State<_TrackHover> createState() => _TrackHoverState();
+}
+
+class _TrackHoverState extends State<_TrackHover> {
+  bool hovered = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => hovered = true),
+    onExit: (_) => setState(() => hovered = false),
+    child: AnimatedContainer(
+      duration: motionTime(context, 230),
+      curve: cleanEase,
+      decoration: BoxDecoration(
+        color: palette(context).accent.withValues(
+          alpha: hovered
+              ? .075
+              : widget.active
+              ? .035
+              : 0,
+        ),
+        borderRadius: BorderRadius.circular(21),
+      ),
+      child: _TrackScope(hovered: hovered, child: widget.child),
+    ),
+  );
+}
+
+class _TrackScope extends InheritedWidget {
+  const _TrackScope({required this.hovered, required super.child});
+  final bool hovered;
+  static bool hot(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_TrackScope>()?.hovered ??
+      false;
+  @override
+  bool updateShouldNotify(_TrackScope oldWidget) =>
+      hovered != oldWidget.hovered;
 }
 
 class SectionTitle extends StatelessWidget {
@@ -429,6 +540,7 @@ class MiniPlayer extends StatelessWidget {
                     studio,
                     current,
                     anchor,
+                    playbackOptions: true,
                     fullscreen: () => openFullPlayer(context, studio),
                   ),
                 ),

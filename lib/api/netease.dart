@@ -184,8 +184,15 @@ class NeteaseMusic {
         'limit': limit,
         'offset': offset,
       });
-  Future<Json> playbackUrl(String id, {String level = 'standard'}) =>
-      call(NeteaseEndpoint.songUrlV1, {'id': id, 'level': level});
+  Future<Json> playbackUrl(
+    String id, {
+    String level = 'standard',
+    String immerseType = 'c51',
+  }) => call(NeteaseEndpoint.songUrlV1, {
+    'id': id,
+    'level': level,
+    if (level == 'sky') 'immerseType': immerseType,
+  });
   Future<Json> lyrics(String id) => call(NeteaseEndpoint.lyric, {'id': id});
   void close() {
     if (_closed) return;

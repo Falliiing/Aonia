@@ -20,6 +20,13 @@ void main() {
   }
 
   Json result(Json body) => {'status': 200, 'body': body};
+  Future<void> openServices(WidgetTester tester) async {
+    expect(keyed('features'), findsNothing);
+    await tap(tester, keyed('app-settings'));
+    await tester.scrollUntilVisible(keyed('features'), 240);
+    await tap(tester, keyed('features'));
+  }
+
   testWidgets(
     'the directory and per-keystroke route search stay offline and focused; mutations require confirmation',
     (tester) async {
@@ -33,7 +40,8 @@ void main() {
           });
         };
       await launch(tester, backend);
-      await tap(tester, keyed('features'));
+      await openServices(tester);
+      await tap(tester, keyed('feature-search-open'));
       await tester.enterText(keyed('feature-search'), '/playlist');
       await tester.pump();
       tester.testTextInput.updateEditingValue(
@@ -94,7 +102,7 @@ void main() {
           });
         };
       await launch(tester, backend);
-      await tap(tester, keyed('features'));
+      await openServices(tester);
       await tap(tester, keyed('quick-user_playlist'));
       await tap(tester, keyed('feature-run'));
       await tap(tester, keyed('feature-row-0'));
@@ -133,7 +141,7 @@ void main() {
           return result({'code': checks == 1 ? 800 : 803});
         };
       await launch(tester, backend);
-      await tap(tester, keyed('features'));
+      await openServices(tester);
       await tap(tester, keyed('quick-qr'));
       expect(calls, isEmpty);
       await tap(tester, keyed('qr-start'));
@@ -144,7 +152,10 @@ void main() {
       await tap(tester, keyed('qr-check'));
       expect(keyed('quick-qr'), findsOneWidget);
       expect(keyed('qr-start'), findsNothing);
-      expect(calls.last, Endpoint.loginQrCheck);
+      expect(
+        calls.where((endpoint) => endpoint == Endpoint.loginQrCheck),
+        hasLength(2),
+      );
     },
   );
 

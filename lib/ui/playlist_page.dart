@@ -1,0 +1,591 @@
+import 'dart:io';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:file_selector/file_selector.dart';
+
+import '../features/social.dart';
+import '../studio/controller.dart';
+import '../studio/song_download.dart';
+import '../studio/track.dart';
+import 'design.dart';
+import 'feature_layout.dart';
+import 'glass_popover.dart';
+import 'playlist_tools.dart';
+import 'record_widgets.dart';
+import 'search_control.dart';
+import 'social_widgets.dart';
+
+enum _SongOrder {
+  original('歌单顺序'),
+  title('歌曲名称'),
+  artist('歌手'),
+  duration('时长');
+
+  const _SongOrder(this.label);
+  final String label;
+}
+
+class SocialPlaylistPage extends StatefulWidget {
+  const SocialPlaylistPage({
+    super.key,
+    required this.studio,
+    required this.playlist,
+    this.onBack,
+    this.showHeading = true,
+  });
+  final StudioController studio;
+  final SocialPlaylist playlist;
+  final VoidCallback? onBack;
+  final bool showHeading;
+  @override
+  State<SocialPlaylistPage> createState() => _SocialPlaylistPageState();
+}
+
+class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
+  late final api = SocialApi(widget.studio.backend.runFeature);
+  late Future<PlaylistContents> data = api.openPlaylist(widget.playlist);
+  late final search = TextEditingController();
+  final selected = <String>{};
+  String query = '', message = '';
+  _SongOrder order = _SongOrder.original;
+  bool editing = false, busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.studio.libraryRevision.addListener(reload);
+  }
+
+  @override
+  void dispose() {
+    widget.studio.libraryRevision.removeListener(reload);
+    search.dispose();
+    super.dispose();
+  }
+
+  void reload() => setState(() {
+    data = api.openPlaylist(widget.playlist);
+    selected.clear();
+    editing = false;
+  });
+  Future<void> refresh() async {
+    reload();
+    await data.then<void>((_) {}, onError: (_) {});
+  }
+
+  List<StudioTrack> orderedTracks(List<StudioTrack> songs) {
+    final result = songs.toList();
+    if (order != _SongOrder.original) {
+      final indices = {
+        for (final (index, song) in result.indexed) song.id: index,
+      };
+      result.sort((left, right) {
+        final diff = switch (order) {
+          _SongOrder.title => left.title.toLowerCase().compareTo(
+            right.title.toLowerCase(),
+          ),
+          _SongOrder.artist => left.artist.toLowerCase().compareTo(
+            right.artist.toLowerCase(),
+          ),
+          _SongOrder.duration => left.duration.compareTo(right.duration),
+          _ => 0,
+        };
+        return diff == 0
+            ? indices[left.id]!.compareTo(indices[right.id]!)
+            : diff;
+      });
+    }
+    return result;
+  }
+
+  void toggle(String id) => setState(() {
+    if (!selected.remove(id)) selected.add(id);
+  });
+
+  Future<void> more(Rect anchor, SocialPlaylist list, String? uid) async {
+    final action = await glassPopover<String>(
+      context,
+      anchor,
+      title: '歌单操作',
+      builder: (context) => Column(
+        children: [
+          MenuLine(
+            '批量编辑',
+            CupertinoIcons.checkmark_alt_circle,
+            () => Navigator.pop(context, 'edit'),
+          ),
+          if (list.deletableBy(uid))
+            MenuLine(
+              '删除此歌单',
+              CupertinoIcons.trash,
+              () => Navigator.pop(context, 'delete'),
+              destructive: true,
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      setState(() {
+        editing = true;
+        selected.clear();
+        message = '';
+      });
+    }
+    if (action == 'delete' &&
+        uid != null &&
+        await deletePlaylist(context, widget.studio, list, uid) &&
+        mounted) {
+      if (widget.onBack != null) {
+        widget.onBack!();
+      } else {
+        Navigator.maybePop(context);
+      }
+    }
+  }
+
+  Future<void> batch(
+    bool remove,
+    SocialPlaylist list,
+    List<StudioTrack> songs,
+    String? uid,
+  ) async {
+    final chosen = songs.where((song) => selected.contains(song.id)).toList();
+    final accountRevision = widget.studio.accountRevision;
+    if (busy || chosen.isEmpty) return;
+    setState(() {
+      busy = true;
+      message = '';
+    });
+    try {
+      if (remove) {
+        if (uid == null ||
+            !list.writableBy(uid) ||
+            !await confirmFeature(
+              context,
+              '从「${list.name}」移除 ${chosen.length} 首歌曲',
+            ) ||
+            !mounted) {
+          return;
+        }
+        if (widget.studio.accountRevision != accountRevision) return;
+        await api.removeSongs(list, uid, chosen);
+        if (!mounted) return;
+        message = '已从歌单移除 ${chosen.length} 首';
+        widget.studio.refreshLibrary();
+      } else {
+        final folder = Platform.isAndroid
+            ? null
+            : await getDirectoryPath(confirmButtonText: '保存到此文件夹');
+        if (!mounted || (!Platform.isAndroid && folder == null)) return;
+        final failures = <String>{};
+        String? reason;
+        var saved = 0;
+        for (final song in chosen) {
+          if (!mounted || widget.studio.accountRevision != accountRevision) {
+            return;
+          }
+          try {
+            await downloadSong(
+              widget.studio,
+              song,
+              directory: folder == null ? null : Directory(folder),
+            );
+            saved++;
+          } catch (error) {
+            failures.add(song.id);
+            reason ??= socialError(error);
+          }
+        }
+        if (mounted) {
+          setState(() {
+            selected
+              ..clear()
+              ..addAll(failures);
+            editing = failures.isNotEmpty;
+            message =
+                '${Platform.isAndroid ? '已加入下载' : '已保存'} $saved 首${failures.isEmpty ? '' : '，${failures.length} 首未下载：$reason'}';
+          });
+        }
+      }
+    } catch (error) {
+      if (mounted) setState(() => message = socialError(error));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> removeTrack(
+    SocialPlaylist list,
+    StudioTrack song,
+    String uid,
+    int revision,
+  ) async {
+    final studio = widget.studio;
+    if (!mounted ||
+        busy ||
+        studio.accountRevision != revision ||
+        !list.writableBy(uid)) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      if (!await confirmFeature(context, '从「${list.name}」移除《${song.title}》') ||
+          !mounted) {
+        return;
+      }
+      final viewer = await studio.viewer;
+      if (!mounted ||
+          studio.accountRevision != revision ||
+          viewer?.id != uid ||
+          !list.writableBy(viewer?.id)) {
+        return;
+      }
+      await api.removeSongs(list, uid, [song]);
+      if (studio.accountRevision != revision) return;
+      studio.refreshLibrary();
+      studio.notifyUser('已从「${list.name}」移除《${song.title}》');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<PlaylistContents>(
+    future: data,
+    builder: (context, result) {
+      final list = result.data?.list ?? widget.playlist,
+          songs = result.data?.tracks ?? const <StudioTrack>[];
+      final queue = orderedTracks(songs);
+      final visible = query.isEmpty
+              ? queue
+              : queue
+                    .where(
+                      (song) => '${song.title}\n${song.artist}\n${song.album}'
+                          .toLowerCase()
+                          .contains(query),
+                    )
+                    .toList(),
+          colors = palette(context),
+          studio = widget.studio;
+      final side = pageInset(MediaQuery.sizeOf(context).width);
+      return FeatureFrame(
+        name: '歌单',
+        showHeading: widget.showHeading,
+        onBack: widget.onBack,
+        child: FutureBuilder<SocialUser?>(
+          future: studio.viewer,
+          builder: (context, account) {
+            final uid = account.data?.id;
+            final revision = studio.accountRevision;
+            final owner = (list.ownerName ?? '').isNotEmpty
+                ? list.ownerName
+                : list.owner == uid
+                ? account.data?.name
+                : null;
+            return CustomScrollView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              slivers: [
+                GlassRefresh(onRefresh: busy ? () async {} : refresh),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(side, 12, side, 0),
+                  sliver: SliverList.list(
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final edge = box.maxWidth >= 540 ? 144.0 : 88.0;
+                          return Row(
+                            children: [
+                              SocialImage(
+                                list.cover ?? widget.playlist.cover,
+                                size: edge,
+                                person: false,
+                                radius: 23,
+                              ),
+                              const SizedBox(width: 18),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      list.name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: type(
+                                        box.maxWidth >= 540 ? 28 : 21,
+                                        weight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      [
+                                        ?owner,
+                                        '${list.count > 0 ? list.count : songs.length} 首',
+                                      ].join('  ·  '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: type(14, color: colors.muted),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        RoundTool(
+                                          key: const ValueKey('playlist-play'),
+                                          label: '播放歌单',
+                                          icon: CupertinoIcons.play_fill,
+                                          fill: colors.accent,
+                                          color: colors.surface,
+                                          size: 40,
+                                          iconSize: 18,
+                                          onTap: songs.isEmpty
+                                              ? null
+                                              : () => studio.play(
+                                                  queue.first,
+                                                  queue,
+                                                ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Builder(
+                                          builder: (button) => RoundTool(
+                                            key: const ValueKey(
+                                              'playlist-more',
+                                            ),
+                                            label: '歌单操作',
+                                            icon: CupertinoIcons.ellipsis,
+                                            fill: colors.surface,
+                                            size: 40,
+                                            onTap: busy
+                                                ? null
+                                                : () => more(
+                                                    anchorRect(button),
+                                                    list,
+                                                    uid,
+                                                  ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SearchControl(
+                              id: 'playlist-search',
+                              hint: '在歌单中搜索',
+                              controller: search,
+                              onChanged: (value) => setState(
+                                () => query = value.trim().toLowerCase(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Builder(
+                            builder: (button) => RoundTool(
+                              key: const ValueKey('playlist-sort'),
+                              label: '排序：${order.label}',
+                              icon: CupertinoIcons.sort_down,
+                              onTap: () async {
+                                final choice = await glassPopover<_SongOrder>(
+                                  context,
+                                  anchorRect(button),
+                                  title: '曲目排序',
+                                  builder: (context) => Column(
+                                    children: [
+                                      for (final value in _SongOrder.values)
+                                        MenuLine(
+                                          value.label,
+                                          CupertinoIcons.list_bullet,
+                                          () => Navigator.pop(context, value),
+                                          selected: order == value,
+                                        ),
+                                    ],
+                                  ),
+                                );
+                                if (choice != null && mounted) {
+                                  setState(() => order = choice);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      reveal(
+                        context,
+                        !editing
+                            ? null
+                            : Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 4,
+                                children: [
+                                  RoundTool(
+                                    label: '选择所有可见歌曲',
+                                    icon: CupertinoIcons.checkmark_circle,
+                                    onTap: busy
+                                        ? null
+                                        : () => setState(() {
+                                            final ids = visible.map(
+                                              (song) => song.id,
+                                            );
+                                            if (ids.every(selected.contains)) {
+                                              selected.removeAll(ids);
+                                            } else {
+                                              selected.addAll(ids);
+                                            }
+                                          }),
+                                  ),
+                                  Text(
+                                    '已选 ${selected.length}',
+                                    style: mono(13),
+                                  ),
+                                  RoundTool(
+                                    key: const ValueKey('batch-download'),
+                                    label: '批量下载',
+                                    icon: CupertinoIcons.arrow_down_circle,
+                                    onTap: busy || selected.isEmpty
+                                        ? null
+                                        : () => batch(false, list, songs, uid),
+                                  ),
+                                  if (list.writableBy(uid))
+                                    RoundTool(
+                                      key: const ValueKey('batch-remove'),
+                                      label: '从歌单移除所选歌曲',
+                                      icon: CupertinoIcons.trash,
+                                      color: colors.error,
+                                      onTap: busy || selected.isEmpty
+                                          ? null
+                                          : () => batch(true, list, songs, uid),
+                                    ),
+                                  RoundTool(
+                                    label: '结束编辑',
+                                    icon: CupertinoIcons.xmark,
+                                    onTap: busy
+                                        ? null
+                                        : () => setState(() {
+                                            editing = false;
+                                            selected.clear();
+                                          }),
+                                  ),
+                                ],
+                              ),
+                      ),
+                      reveal(
+                        context,
+                        message.isEmpty
+                            ? null
+                            : Text(
+                                message,
+                                style: type(14, color: colors.muted),
+                              ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    side,
+                    0,
+                    side,
+                    widget.onBack == null
+                        ? 28
+                        : dockClearance(studio.current != null),
+                  ),
+                  sliver: result.hasError
+                      ? SliverToBoxAdapter(
+                          child: SocialNotice(
+                            socialError(result.error),
+                            onAction: refresh,
+                          ),
+                        )
+                      : result.connectionState != ConnectionState.done
+                      ? const SliverToBoxAdapter(
+                          child: Center(child: GlassActivity()),
+                        )
+                      : visible.isEmpty
+                      ? SliverToBoxAdapter(
+                          child: SocialNotice(
+                            query.isEmpty ? '歌单里还没有歌曲' : '没有匹配的歌曲',
+                          ),
+                        )
+                      : SliverList.builder(
+                          itemCount: visible.length,
+                          itemBuilder: (context, index) {
+                            final song = visible[index];
+                            final row = ListenableBuilder(
+                              listenable: studio,
+                              builder: (_, _) => TrackRow(
+                                track: song,
+                                onlineArt: true,
+                                numbered: true,
+                                order: index,
+                                studio: studio,
+                                playlist: queue,
+                                removal:
+                                    !busy &&
+                                        uid != null &&
+                                        account.connectionState ==
+                                            ConnectionState.done &&
+                                        list.writableBy(uid)
+                                    ? (
+                                        label: '从此歌单移除',
+                                        run: () => removeTrack(
+                                          list,
+                                          song,
+                                          uid,
+                                          revision,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            );
+                            return KeyedSubtree(
+                              key: ValueKey(song.id),
+                              child: editing
+                                  ? SpringTap(
+                                      label: '选择 ${song.title}',
+                                      selected: selected.contains(song.id),
+                                      hint: false,
+                                      hoverTint: false,
+                                      onTap: busy
+                                          ? null
+                                          : () => toggle(song.id),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            selected.contains(song.id)
+                                                ? CupertinoIcons
+                                                      .checkmark_circle_fill
+                                                : CupertinoIcons.circle,
+                                            color: colors.accent,
+                                            size: 20,
+                                          ),
+                                          Expanded(
+                                            child: ExcludeFocus(
+                                              child: IgnorePointer(child: row),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : row,
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    },
+  );
+}

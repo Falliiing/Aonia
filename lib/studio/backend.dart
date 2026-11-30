@@ -12,6 +12,7 @@ import 'album_art_cache.dart';
 import 'lyrics.dart';
 import 'playback_memory.dart';
 import 'storage.dart';
+import 'stream_options.dart';
 import 'track.dart';
 
 abstract interface class StudioBackend {
@@ -32,7 +33,17 @@ abstract interface class StudioBackend {
 abstract interface class QualityPlayback {
   String get quality;
   set quality(String level);
-  Future<void> playAtQuality(StudioTrack track, String level);
+  String get effect;
+  set effect(String type);
+  String? get streamLevel;
+  String? get streamEffect;
+  bool get trial;
+  Future<void> playAtQuality(
+    StudioTrack track,
+    String level, {
+    required String effect,
+    bool requireMatch,
+  });
 }
 
 class NativeStudio implements StudioBackend, QualityPlayback {
@@ -88,29 +99,67 @@ class NativeStudio implements StudioBackend, QualityPlayback {
   @override
   String quality = 'standard';
   @override
-  Future<void> play(StudioTrack track) => playAtQuality(track, quality);
+  String effect = 'normal';
   @override
-  Future<void> playAtQuality(StudioTrack track, String level) async {
+  String? streamLevel;
+  @override
+  String? streamEffect;
+  @override
+  bool trial = false;
+  @override
+  Future<void> play(StudioTrack track) =>
+      playAtQuality(track, quality, effect: effect);
+  @override
+  Future<void> playAtQuality(
+    StudioTrack track,
+    String level, {
+    required String effect,
+    bool requireMatch = false,
+  }) async {
+    final requested = effect == 'normal' ? level : 'sky';
     final entries = _body(
-      await _cloud.playbackUrl(track.remoteId, level: level),
+      await _cloud.playbackUrl(
+        track.remoteId,
+        level: requested,
+        immerseType: effect,
+      ),
     )['data'];
     final entry = entries is List ? entries.firstOrNull : null;
-    final raw = entry is Map && (entry['code'] == null || entry['code'] == 200)
-        ? entry['url']
-        : null;
-    var uri = raw is String ? Uri.tryParse(raw) : null;
-    if (uri?.scheme == 'http') uri = uri!.replace(scheme: 'https');
-    if (uri == null ||
-        uri.scheme != 'https' ||
-        uri.userInfo.isNotEmpty ||
-        !['music.126.net', 'music.163.com', 'music.127.net'].any(
-          (domain) => uri!.host == domain || uri.host.endsWith('.$domain'),
-        )) {
-      throw const StudioError('这首歌暂无授权播放地址');
+    if (entry is! Map) throw const StudioError('播放信息不完整，请重试');
+    if (entry['code'] == 404 || entry['code'] == 403) {
+      throw const UnavailableTrack();
+    }
+    if (entry['code'] != null && entry['code'] != 200) {
+      throw const StudioError('播放服务暂不可用，请重试');
+    }
+    if (entry['url'] == null || entry['url'] == '') {
+      throw const UnavailableTrack();
+    }
+    final url = officialImage(entry['url']);
+    if (url == null) throw const StudioError('播放地址无效，请重试');
+    final actual = entry['level'] as String?,
+        actualEffect = actual == 'sky'
+            ? entry['immerseType'] as String?
+            : 'normal',
+        preview = entry['freeTrialInfo'] != null;
+    if (requireMatch &&
+        (actual != requested ||
+            preview ||
+            requested == 'sky' &&
+                actualEffect != null &&
+                actualEffect != effect)) {
+      throw StudioError(
+        preview
+            ? '此曲当前仅获授权试听，未切换。'
+            : '此曲未获所选音源，网易云返回${qualityLabel(actual)}。已保留原播放。',
+      );
     }
     final speaker = output;
     if (speaker is! NetworkAudioOutput) throw const StudioError('当前设备不支持在线播放');
-    await (speaker as NetworkAudioOutput).playUrl(uri);
+    await (speaker as NetworkAudioOutput).playUrl(Uri.parse(url));
+    streamLevel = actual;
+    streamEffect = actualEffect;
+    trial = preview;
   }
 
   Json _body(Json response) {
@@ -175,6 +224,10 @@ class NativeStudio implements StudioBackend, QualityPlayback {
 class StudioError implements Exception {
   const StudioError(this.message);
   final String message;
+}
+
+class UnavailableTrack extends StudioError {
+  const UnavailableTrack() : super('这首歌暂无授权播放地址');
 }
 
 Future<NativeStudio> openStudio({Directory? storage}) async {

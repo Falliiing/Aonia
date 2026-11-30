@@ -3,6 +3,7 @@ import 'package:aonia/features/social.dart';
 import 'package:aonia/studio/lyrics.dart';
 import 'package:aonia/ui/appearance.dart';
 import 'package:aonia/ui/design.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'social_test.dart' show ok, login, viewer, peer, comment;
@@ -145,19 +146,49 @@ void main() {
       expect(backend.played, ['cloud:101']);
       expect(keyed('sheet-volume-track'), findsNothing);
       await tapKey(tester, 'sheet-volume');
-      await tester.tap(keyed('sheet-volume-track'));
+      final volume = keyed('sheet-volume-track');
+      expect(find.text('音量'), findsNothing);
+      expect(
+        tester.getSize(volume).height,
+        greaterThan(tester.getSize(volume).width * 2),
+      );
+      await tester.tap(volume);
       await tester.pumpAndSettle();
       expect(backend.output.calls.last, startsWith('volume:0.5'));
+      await tester.dragFrom(
+        tester.getBottomLeft(volume) + const Offset(12, -4),
+        Offset(0, -tester.getSize(volume).height),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.output.calls.last, 'volume:1.0');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(keyed('sheet-volume-track'), findsNothing);
-      await tapKey(tester, 'segment-歌词');
-      expect(tester.widget<SpringTap>(keyed('lyric-0')).selected, true);
+      await tapKey(tester, 'sheet-cover');
+      expect(
+        tester.widget<Semantics>(keyed('lyric-0')).properties.selected,
+        true,
+      );
       backend.output.positions.add(const Duration(seconds: 27));
       await tester.pumpAndSettle();
-      expect(tester.widget<SpringTap>(keyed('lyric-1')).selected, true);
-      await tapKey(tester, 'lyric-0');
+      expect(
+        tester.widget<Semantics>(keyed('lyric-1')).properties.selected,
+        true,
+      );
+      await tester.longPress(keyed('lyric-0'));
+      await tester.pumpAndSettle();
       expect(backend.output.calls.last, 'seek:0');
+      expect(keyed('lyrics-pane'), findsOneWidget);
+      await tapKey(tester, 'lyric-1');
+      expect(backend.output.calls.last, 'seek:20000');
+      expect(keyed('lyrics-pane'), findsOneWidget);
+      final seeks = backend.output.calls.length;
+      await tester.tapAt(
+        tester.getTopRight(keyed('lyrics-pane')) + const Offset(-5, 8),
+      );
+      await tester.pumpAndSettle();
+      expect(keyed('sheet-cover'), findsOneWidget);
+      expect(backend.output.calls, hasLength(seeks));
     },
   );
 

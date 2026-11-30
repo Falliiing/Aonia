@@ -5,9 +5,15 @@ import '../studio/lyrics.dart';
 import 'design.dart';
 
 class LyricView extends StatefulWidget {
-  const LyricView({super.key, required this.lines, required this.studio});
+  const LyricView({
+    super.key,
+    required this.lines,
+    required this.studio,
+    this.textHitOnly = false,
+  });
   final List<LyricLine> lines;
   final StudioController studio;
+  final bool textHitOnly;
   @override
   State<LyricView> createState() => _LyricViewState();
 }
@@ -49,6 +55,7 @@ class _LyricViewState extends State<LyricView> {
   Widget build(BuildContext context) => SyncedLyrics(
     lines: widget.lines,
     active: active,
+    textHitOnly: widget.textHitOnly,
     onSeek: (index) => widget.studio.seek(widget.lines[index].time!),
   );
 }
@@ -60,11 +67,12 @@ class SyncedLyrics extends StatefulWidget {
     required this.active,
     this.onSeek,
     this.compact = false,
+    this.textHitOnly = false,
   });
   final List<LyricLine> lines;
   final int active;
   final ValueChanged<int>? onSeek;
-  final bool compact;
+  final bool compact, textHitOnly;
   @override
   State<SyncedLyrics> createState() => _SyncedLyricsState();
 }
@@ -120,7 +128,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
           viewport = box.biggest;
           centerLine(animate: false);
         }
-        final score = SingleChildScrollView(
+        final scrollView = SingleChildScrollView(
           key: const ValueKey('lyrics-lines'),
           controller: scroll,
           padding: EdgeInsets.symmetric(
@@ -136,50 +144,89 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                   child: Builder(
                     builder: (context) {
                       final selected = widget.active == index;
+                      final canSeek =
+                          line.time != null && widget.onSeek != null;
+                      void seek() {
+                        if (canSeek) widget.onSeek!(index);
+                      }
+
+                      final words = Text(line.text);
                       final text = Padding(
                         padding: EdgeInsets.symmetric(
-                          horizontal: widget.compact ? 8 : 16,
-                          vertical: widget.compact ? 10 : 12,
+                          horizontal: widget.compact ? 7 : 5,
+                          vertical: widget.compact ? 9 : 10,
                         ),
-                        child: AnimatedDefaultTextStyle(
-                          duration: motionTime(context, 220),
-                          curve: stateEase,
-                          style: type(
-                            widget.compact ? 21 : 20,
-                            color: selected
-                                ? (widget.compact ? colors.ink : colors.accent)
-                                : colors.muted,
-                            weight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            height: 1.4,
-                          ),
-                          child: widget.compact
-                              ? AnimatedScale(
-                                  scale: selected || quiet(context) ? 1 : .89,
+                        child: TweenAnimationBuilder<double>(
+                          duration: motionTime(context, 240),
+                          curve: cleanEase,
+                          tween: Tween(end: selected ? 1 : 0),
+                          builder: (context, emphasis, child) =>
+                              Transform.translate(
+                                offset: Offset(
+                                  (widget.compact ? 4 : 11) * (1 - emphasis),
+                                  0,
+                                ),
+                                child: Transform.scale(
+                                  scale: .82 + .18 * emphasis,
                                   alignment: Alignment.centerLeft,
-                                  duration: motionTime(context, 250),
-                                  curve: cleanEase,
-                                  child: Text(line.text),
-                                )
-                              : Text(line.text),
+                                  child: child,
+                                ),
+                              ),
+                          child: AnimatedDefaultTextStyle(
+                            duration: motionTime(context, 220),
+                            curve: stateEase,
+                            style: type(
+                              widget.compact ? 23 : 25,
+                              color: selected
+                                  ? (widget.compact
+                                        ? colors.ink
+                                        : colors.accent)
+                                  : colors.muted,
+                              weight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              height: 1.4,
+                            ),
+                            child: widget.textHitOnly
+                                ? Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Semantics(
+                                      key: ValueKey('lyric-$index'),
+                                      button: canSeek,
+                                      selected: selected,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: seek,
+                                        onLongPress: canSeek ? seek : null,
+                                        child: words,
+                                      ),
+                                    ),
+                                  )
+                                : words,
+                          ),
                         ),
                       );
-                      return widget.onSeek == null || line.time == null
-                          ? text
-                          : SpringTap(
-                              key: ValueKey('lyric-$index'),
-                              label: line.text,
-                              selected: selected,
-                              hint: false,
-                              onTap: () => widget.onSeek!(index),
-                              child: text,
-                            );
+                      if (widget.textHitOnly || !canSeek) {
+                        return text;
+                      }
+                      return SpringTap(
+                        key: ValueKey('lyric-$index'),
+                        label: line.text,
+                        selected: selected,
+                        hint: false,
+                        hoverTint: false,
+                        onTap: () => widget.onSeek!(index),
+                        child: text,
+                      );
                     },
                   ),
                 ),
             ],
           ),
+        );
+        final score = ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: scrollView,
         );
         if (!widget.compact || colors.high) return score;
         return ShaderMask(

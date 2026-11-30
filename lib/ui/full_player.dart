@@ -11,6 +11,7 @@ import 'artist_page.dart';
 import 'record_widgets.dart';
 import 'sheets.dart';
 import 'window_chrome.dart';
+import 'tilt_surface.dart';
 
 Future<void> openFullPlayer(
   BuildContext context,
@@ -193,7 +194,7 @@ class _FullPlayer extends StatelessWidget {
   );
 }
 
-class TiltCover extends StatefulWidget {
+class TiltCover extends StatelessWidget {
   const TiltCover({
     super.key,
     required this.track,
@@ -204,52 +205,25 @@ class TiltCover extends StatefulWidget {
   final StudioController studio;
   final double size;
   @override
-  State<TiltCover> createState() => _TiltCoverState();
-}
-
-class _TiltCoverState extends State<TiltCover> {
-  Offset target = Offset.zero;
-  @override
-  Widget build(BuildContext context) => MouseRegion(
-    onHover: (event) {
-      if (!quiet(context)) {
-        setState(
-          () => target =
-              event.localPosition / widget.size * 2 - const Offset(1, 1),
-        );
-      }
-    },
-    onExit: (_) => setState(() => target = Offset.zero),
-    child: TweenAnimationBuilder<Offset>(
-      tween: Tween(end: quiet(context) ? Offset.zero : target),
-      duration: motionTime(context, 220),
-      curve: cleanEase,
-      builder: (context, tilt, child) => Transform(
-        alignment: Alignment.center,
-        transform: Matrix4.identity()
-          ..setEntry(3, 2, -.0012)
-          ..rotateX(-tilt.dy * .13)
-          ..rotateY(tilt.dx * .13),
-        child: child,
+  Widget build(BuildContext context) => TiltSurface(
+    angle: .13,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: const [
+          BoxShadow(
+            blurRadius: 22,
+            color: Color(0x35182437),
+            offset: Offset(0, 8),
+          ),
+        ],
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(32),
-          boxShadow: const [
-            BoxShadow(
-              blurRadius: 22,
-              color: Color(0x35182437),
-              offset: Offset(0, 8),
-            ),
-          ],
-        ),
-        child: RecordArt(
-          widget.track,
-          backend: widget.studio.backend,
-          online: true,
-          size: widget.size,
-          radius: 32,
-        ),
+      child: RecordArt(
+        track,
+        backend: studio.backend,
+        online: true,
+        size: size,
+        radius: 32,
       ),
     ),
   );

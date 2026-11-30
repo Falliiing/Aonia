@@ -115,6 +115,7 @@ bool FlutterWindow::OnCreate() {
   }
   if (!player_parent_) {
     RegisterPlugins(flutter_controller_->engine());
+    taskbar_player_ = std::make_unique<TaskbarPlayer>(GetHandle(), flutter_controller_->engine()->messenger());
     account_channel_ = AccountProtection(flutter_controller_->engine()->messenger());
   }
   const HWND view = flutter_controller_->view()->GetNativeWindow();
@@ -195,6 +196,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  taskbar_player_.reset();
   account_channel_.reset();
   window_channel_.reset();
   if (flutter_controller_) {
@@ -208,6 +210,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (taskbar_player_ && taskbar_player_->Handle(message, wparam, lparam)) return 0;
   if (player_parent_) {
     if (message == WM_NCCALCSIZE) return 0;
     if (message == WM_NCHITTEST) return PlayerResizeEdge(hwnd, lparam);

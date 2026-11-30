@@ -9,6 +9,7 @@ import 'frosted.dart';
 import 'record_widgets.dart';
 import 'social_profile.dart';
 import 'social_widgets.dart';
+import 'social_emoji.dart';
 
 class SongCommentsPage extends StatefulWidget {
   const SongCommentsPage({super.key, required this.studio, required this.song});
@@ -182,6 +183,11 @@ class _SongCommentsPageState extends State<SongCommentsPage> {
                             maxLines: 3,
                           ),
                         ),
+                        EmojiButton(
+                          draft: draft,
+                          enabled: !sending,
+                          changed: () => setState(() {}),
+                        ),
                         RoundTool(
                           key: const ValueKey('comment-send'),
                           label: '发送评论',
@@ -299,7 +305,10 @@ class _CommentTileState extends State<CommentTile> {
                     style: mono(11, color: colors.muted),
                   ),
                 const SizedBox(height: 6),
-                CopyText(item.content, style: type(16, height: 1.45)),
+                CopyText(
+                  displayEmoji(item.content),
+                  style: type(16, height: 1.45),
+                ),
                 for (final quote in item.quotes)
                   Padding(
                     padding: const EdgeInsets.only(top: 7),
@@ -310,7 +319,10 @@ class _CommentTileState extends State<CommentTile> {
                         ),
                       ),
                       padding: const EdgeInsets.only(left: 9),
-                      child: Text(quote, style: type(14, color: colors.muted)),
+                      child: Text(
+                        displayEmoji(quote),
+                        style: type(14, color: colors.muted),
+                      ),
                     ),
                   ),
                 Row(

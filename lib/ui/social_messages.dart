@@ -10,11 +10,19 @@ import 'feature_layout.dart';
 import 'frosted.dart';
 import 'social_profile.dart';
 import 'social_post.dart';
+import 'social_compose.dart';
+import 'social_emoji.dart';
+import 'glass_popover.dart';
 import 'social_widgets.dart';
 
 class MessagesPage extends StatefulWidget {
-  const MessagesPage({super.key, required this.studio});
+  const MessagesPage({
+    super.key,
+    required this.studio,
+    this.showHeading = true,
+  });
   final StudioController studio;
+  final bool showHeading;
   @override
   State<MessagesPage> createState() => _MessagesPageState();
 }
@@ -22,14 +30,14 @@ class MessagesPage extends StatefulWidget {
 class _MessagesPageState extends State<MessagesPage> {
   late final api = SocialApi(widget.studio.backend.runFeature);
   late Future<SocialUser?> viewer = api.me();
-  int mode = 0;
+  int mode = 0, feedRevision = 0;
   void reload() => setState(() => viewer = api.me());
   Future<void> login() async {
     await openSocial(
       context,
       QrAccountPage(
         call: widget.studio.backend.runFeature,
-        onAccountChanged: widget.studio.refreshLibrary,
+        onAccountChanged: widget.studio.refreshAccount,
       ),
     );
     if (mounted) reload();
@@ -53,7 +61,8 @@ class _MessagesPageState extends State<MessagesPage> {
                 spacing: 12,
                 runSpacing: 7,
                 children: [
-                  Text('消息', style: type(30, weight: FontWeight.w700)),
+                  if (widget.showHeading)
+                    Text('消息', style: type(30, weight: FontWeight.w700)),
                   ModeSelector(
                     const ['私信', '朋友圈'],
                     mode,
@@ -98,7 +107,29 @@ class _MessagesPageState extends State<MessagesPage> {
                             embedded: true,
                           )
                         : SocialFeed<SocialPost>(
-                            key: ValueKey('friends-${account.id}'),
+                            key: ValueKey(
+                              'friends-${account.id}-$feedRevision',
+                            ),
+                            header: Align(
+                              alignment: Alignment.centerRight,
+                              child: Builder(
+                                builder: (button) => RoundTool(
+                                  key: const ValueKey('compose-feed-note'),
+                                  label: '发布笔记',
+                                  icon: CupertinoIcons.square_pencil,
+                                  onTap: () async {
+                                    if (await composeSocial(
+                                          context,
+                                          widget.studio,
+                                          anchorRect(button),
+                                        ) &&
+                                        mounted) {
+                                      setState(() => feedRevision++);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
                             start: -1,
                             bottom: dockClearance(
                               widget.studio.current != null,
@@ -162,7 +193,7 @@ class _InboxPageState extends State<InboxPage> {
         key: ValueKey('thread-${item.peer.id}'),
         leading: SocialImage(item.peer.avatar),
         title: item.peer.name,
-        detail: item.preview,
+        detail: displayEmoji(item.preview),
         trailing: item.unread > 0
             ? Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -365,7 +396,7 @@ class _ConversationPageState extends State<ConversationPage> {
                       context,
                       QrAccountPage(
                         call: widget.studio.backend.runFeature,
-                        onAccountChanged: widget.studio.refreshLibrary,
+                        onAccountChanged: widget.studio.refreshAccount,
                       ),
                     );
                     if (mounted) read(refresh: true);
@@ -464,7 +495,7 @@ class _ConversationPageState extends State<ConversationPage> {
                                       borderRadius: BorderRadius.circular(23),
                                     ),
                                     child: CopyText(
-                                      message.text,
+                                      displayEmoji(message.text),
                                       style: type(15),
                                     ),
                                   ),
@@ -534,6 +565,11 @@ class _ConversationPageState extends State<ConversationPage> {
                                         placeholder: '写私信',
                                         decoration: null,
                                       ),
+                                    ),
+                                    EmojiButton(
+                                      draft: draft,
+                                      enabled: !sending,
+                                      changed: () => setState(() {}),
                                     ),
                                     RoundTool(
                                       key: const ValueKey('message-send'),

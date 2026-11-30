@@ -60,10 +60,16 @@ void main() {
       final library = await api.accountPlaylists();
       final profile = await api.profile(library.viewer!.id);
       expect(profile.id, library.viewer!.id);
-      return library;
+      final decoration = await api.decoration(profile.id);
+      return (
+        library: library,
+        custom:
+            decoration?.background ?? profile.cover ?? library.viewer?.cover,
+      );
     });
     expect(live, isNotNull);
-    final data = live!;
+    final data = live!.library;
+    final expectsCustom = live.custom != null;
     summary['accountLists'] = data.lists.length;
     await tester.runAsync(report);
     final studio = StudioController(
@@ -118,6 +124,10 @@ void main() {
               raw.image!.width > 1 &&
               raw.image!.height > 1,
         );
+    final ambient = find.byKey(const ValueKey('profile-ambient-background'));
+    bool correctBackground() => expectsCustom
+        ? painted(cover) && ambient.evaluate().isEmpty
+        : cover.evaluate().isEmpty && painted(ambient);
     int listImages() => data.lists
         .where(
           (list) => painted(find.byKey(ValueKey('sidebar-list-${list.id}'))),
@@ -128,13 +138,14 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
       await tester.pump(const Duration(milliseconds: 200));
-      if (painted(cover) &&
+      if (correctBackground() &&
           painted(find.byKey(const ValueKey('sidebar-account'))) &&
           listImages() >= data.lists.length.clamp(0, 12)) {
         break;
       }
     }
-    summary['backgroundPainted'] = painted(cover);
+    summary['profileBackground'] = expectsCustom ? 'custom' : 'avatar-ambient';
+    summary['backgroundPainted'] = correctBackground();
     summary['sidebarAvatarPainted'] = painted(
       find.byKey(const ValueKey('sidebar-account')),
     );

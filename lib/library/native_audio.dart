@@ -45,8 +45,11 @@ abstract interface class NetworkAudioOutput {
 
 class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
   NativeAudioOutput() {
-    if (Platform.isWindows) {
-      _engine.positionUpdater = PlaybackClock(_engine.getCurrentPosition);
+    if (Platform.isWindows || Platform.isAndroid) {
+      _engine.positionUpdater = PlaybackClock(
+        _engine.getCurrentPosition,
+        interval: Duration(milliseconds: Platform.isAndroid ? 350 : 150),
+      );
     }
   }
   final _engine = AudioPlayer();
@@ -66,8 +69,12 @@ class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
   @override
   Future<void> playFile(File file) => _engine.play(DeviceFileSource(file.path));
   @override
-  Future<void> playUrl(Uri address) =>
-      _engine.play(UrlSource(address.toString()));
+  Future<void> playUrl(Uri address) => _engine.play(
+    UrlSource(address.toString()),
+    ctx: Platform.isAndroid
+        ? AudioContext(android: const AudioContextAndroid(stayAwake: true))
+        : null,
+  );
   @override
   Future<void> pause() => _engine.pause();
   @override

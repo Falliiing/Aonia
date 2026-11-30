@@ -2,18 +2,22 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
 import '../studio/controller.dart';
-import '../studio/track.dart';
 import 'design.dart';
+import 'search_control.dart';
+import 'cover_shelf.dart';
 import 'feature_account.dart';
 import 'feature_layout.dart';
 import 'listening_archive.dart';
 import 'profile_card.dart';
-import 'record_widgets.dart';
+import 'playlist_page.dart';
 import 'social_messages.dart';
 import 'social_post.dart';
+import 'social_compose.dart';
 import 'social_widgets.dart';
 import 'playlist_tools.dart';
 import 'glass_popover.dart';
+
+export 'playlist_page.dart' show SocialPlaylistPage;
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -21,10 +25,12 @@ class ProfilePage extends StatefulWidget {
     required this.studio,
     this.peer,
     this.embedded = false,
+    this.showHeading = true,
   });
   final StudioController studio;
   final SocialUser? peer;
   final bool embedded;
+  final bool showHeading;
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
@@ -32,7 +38,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   late final api = SocialApi(widget.studio.backend.runFeature);
   late Future<SocialUser?> future = _load();
-  int revision = 0, section = 0;
+  int revision = 0, section = 0, noteRevision = 0;
   Future<Membership?>? membership;
   Future<String?>? pendant, total, background;
   Future<T?> optional<T>(Future<T?> request) async {
@@ -78,52 +84,21 @@ class _ProfilePageState extends State<ProfilePage> {
       QrAccountPage(
         signedIn: signedIn,
         call: widget.studio.backend.runFeature,
-        onAccountChanged: widget.studio.refreshLibrary,
+        onAccountChanged: widget.studio.refreshAccount,
       ),
     );
     if (mounted) reload();
   }
 
-  Widget tools(SocialUser? user) => Wrap(
-    spacing: 6,
-    runSpacing: 4,
-    children: [
-      if (widget.peer == null) ...[
-        if (user != null)
-          RoundTool(
-            label: '账号管理',
-            icon: CupertinoIcons.person_crop_circle,
-            onTap: () => login(signedIn: true),
-          ),
-        ActionPill(
-          '找人',
-          key: const ValueKey('find-friends'),
-          onTap: () =>
-              openSocial(context, FindPeoplePage(studio: widget.studio)),
-          icon: CupertinoIcons.person_2,
-        ),
-        if (user != null)
-          ActionPill(
-            '私信',
-            key: const ValueKey('open-inbox'),
-            onTap: () => openSocial(
-              context,
-              InboxPage(studio: widget.studio, viewer: user),
-            ),
-            icon: CupertinoIcons.envelope,
-          ),
-      ] else
-        ActionPill(
-          '发私信',
-          primary: true,
-          key: const ValueKey('message-user'),
-          onTap: () => openSocial(
-            context,
-            ConversationPage(studio: widget.studio, peer: widget.peer!),
-          ),
-          icon: CupertinoIcons.text_bubble,
-        ),
-    ],
+  Widget messagePeer() => ActionPill(
+    '发私信',
+    primary: true,
+    key: const ValueKey('message-user'),
+    onTap: () => openSocial(
+      context,
+      ConversationPage(studio: widget.studio, peer: widget.peer!),
+    ),
+    icon: CupertinoIcons.text_bubble,
   );
   Widget profileBody(SocialUser? user) {
     final side = pageInset(MediaQuery.sizeOf(context).width);
@@ -148,21 +123,22 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 13),
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        widget.peer == null ? '我的主页' : '音乐主页',
-                        style: type(30, weight: FontWeight.w700),
-                      ),
-                      tools(user),
-                    ],
+                if (widget.showHeading)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 13),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          widget.peer == null ? '我的主页' : '音乐主页',
+                          style: type(30, weight: FontWeight.w700),
+                        ),
+                        if (widget.peer != null) messagePeer(),
+                      ],
+                    ),
                   ),
-                ),
                 ProfileCard(
                   user: user,
                   background: background,
@@ -209,29 +185,62 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                 ),
                 const SizedBox(height: 19),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: ModeSelector(
-                        const ['歌单', '笔记'],
-                        section,
-                        (value) => setState(() => section = value),
-                      ),
+                    ModeSelector(
+                      const ['歌单', '笔记'],
+                      section,
+                      (value) => setState(() => section = value),
                     ),
-                    if (widget.peer == null && user != null && section == 0)
-                      Builder(
-                        builder: (button) => RoundTool(
-                          label: '新建歌单',
-                          icon: CupertinoIcons.folder_badge_plus,
-                          onTap: () => createPlaylist(
-                            context,
-                            widget.studio,
-                            anchorRect(button),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.peer == null && user != null && section == 0)
+                          Builder(
+                            builder: (button) => RoundTool(
+                              label: '管理自建歌单',
+                              icon: CupertinoIcons.checkmark_alt_circle,
+                              onTap: () => managePlaylists(
+                                context,
+                                widget.studio,
+                                anchorRect(button),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        if (widget.peer == null && user != null && section == 0)
+                          Builder(
+                            builder: (button) => RoundTool(
+                              label: '新建歌单',
+                              icon: CupertinoIcons.folder_badge_plus,
+                              onTap: () => createPlaylist(
+                                context,
+                                widget.studio,
+                                anchorRect(button),
+                              ),
+                            ),
+                          ),
+                        if (widget.peer == null && user != null && section == 1)
+                          Builder(
+                            builder: (button) => RoundTool(
+                              key: const ValueKey('compose-note'),
+                              label: '发布笔记',
+                              icon: CupertinoIcons.square_pencil,
+                              onTap: () async {
+                                if (await composeSocial(
+                                      context,
+                                      widget.studio,
+                                      anchorRect(button),
+                                    ) &&
+                                    mounted) {
+                                  setState(() => noteRevision++);
+                                }
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ],
@@ -257,30 +266,30 @@ class _ProfilePageState extends State<ProfilePage> {
         else if (section == 0)
           ValueListenableBuilder(
             valueListenable: widget.studio.libraryRevision,
-            builder: (context, libraryRevision, _) =>
-                SocialFeed<SocialPlaylist>(
-                  sliver: true,
-                  key: ValueKey('lists-${user.id}-$revision-$libraryRevision'),
-                  bottom: bottom,
-                  load: (offset, _) => api.playlists(user.id, offset),
-                  identity: (item) => item.id,
-                  empty: '暂无公开歌单',
-                  row: (item, items) => StudioRow(
-                    key: ValueKey('profile-list-${item.id}'),
-                    leading: SocialImage(item.cover, person: false),
-                    title: item.name,
-                    detail: '${item.count} 首',
-                    onTap: () => openSocial(
-                      context,
-                      SocialPlaylistPage(studio: widget.studio, playlist: item),
-                    ),
-                  ),
+            builder: (context, libraryRevision, _) => _ProfilePlaylists(
+              key: ValueKey('lists-${user.id}-$revision-$libraryRevision'),
+              bottom: bottom,
+              read: () => api.allPlaylists(user.id),
+              row: (item) => CoverLink(
+                key: ValueKey('profile-list-${item.id}'),
+                cover: SocialImage(item.cover, person: false),
+                title: item.name,
+                layout: (art) => StudioRow(
+                  leading: art,
+                  title: item.name,
+                  detail: '${item.count} 首',
                 ),
+                onOpen: () => openSocial(
+                  context,
+                  SocialPlaylistPage(studio: widget.studio, playlist: item),
+                ),
+              ),
+            ),
           )
         else
           SocialFeed<SocialPost>(
             sliver: true,
-            key: ValueKey('notes-${user.id}-$revision'),
+            key: ValueKey('notes-${user.id}-$revision-$noteRevision'),
             start: -1,
             bottom: bottom,
             load: (before, _) => api.posts(before, author: user.id),
@@ -336,9 +345,113 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 }
 
+class _ProfilePlaylists extends StatefulWidget {
+  const _ProfilePlaylists({
+    super.key,
+    required this.read,
+    required this.row,
+    required this.bottom,
+  });
+  final Future<List<SocialPlaylist>> Function() read;
+  final Widget Function(SocialPlaylist) row;
+  final double bottom;
+  @override
+  State<_ProfilePlaylists> createState() => _ProfilePlaylistsState();
+}
+
+class _ProfilePlaylistsState extends State<_ProfilePlaylists> {
+  late Future<List<SocialPlaylist>> data = widget.read();
+  String query = '';
+  PlaylistOrder order = PlaylistOrder.original;
+  @override
+  Widget build(BuildContext context) => SliverPadding(
+    padding: EdgeInsets.fromLTRB(
+      pageInset(MediaQuery.sizeOf(context).width),
+      10,
+      pageInset(MediaQuery.sizeOf(context).width),
+      widget.bottom,
+    ),
+    sliver: FutureBuilder<List<SocialPlaylist>>(
+      future: data,
+      builder: (context, result) {
+        if (result.hasError) {
+          return SliverToBoxAdapter(
+            child: SocialNotice(
+              socialError(result.error),
+              onAction: () => setState(() => data = widget.read()),
+            ),
+          );
+        }
+        final source = result.data;
+        if (source == null || source.isEmpty) {
+          return SliverToBoxAdapter(
+            child: source == null
+                ? const Center(child: GlassActivity())
+                : const SocialNotice('暂无公开歌单'),
+          );
+        }
+        final visible = order.apply(source, query);
+        return SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SearchControl(
+                      id: 'profile-playlist-search',
+                      hint: '搜索歌单',
+                      onChanged: (text) => setState(() => query = text),
+                    ),
+                  ),
+                  Builder(
+                    builder: (button) => RoundTool(
+                      key: const ValueKey('profile-playlist-sort'),
+                      label: '排序：${order.label}',
+                      icon: CupertinoIcons.sort_down,
+                      onTap: () async {
+                        final choice = await glassPopover<PlaylistOrder>(
+                          context,
+                          anchorRect(button),
+                          title: '歌单排序',
+                          builder: (context) => Column(
+                            children: [
+                              for (final value in PlaylistOrder.values)
+                                MenuLine(
+                                  value.label,
+                                  CupertinoIcons.sort_down,
+                                  () => Navigator.pop(context, value),
+                                  selected: order == value,
+                                ),
+                            ],
+                          ),
+                        );
+                        if (choice != null && mounted) {
+                          setState(() => order = choice);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (visible.isEmpty)
+              const SliverToBoxAdapter(child: SocialNotice('没有匹配的歌单'))
+            else
+              SliverList.builder(
+                itemCount: visible.length,
+                itemBuilder: (context, index) => widget.row(visible[index]),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 class FindPeoplePage extends StatefulWidget {
-  const FindPeoplePage({super.key, required this.studio});
+  const FindPeoplePage({super.key, required this.studio, this.openSignal = 0});
   final StudioController studio;
+  final int openSignal;
   @override
   State<FindPeoplePage> createState() => _FindPeoplePageState();
 }
@@ -363,126 +476,51 @@ class _FindPeoplePageState extends State<FindPeoplePage> {
   }
 
   @override
-  Widget build(BuildContext context) => FeatureFrame(
-    name: '找人',
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
-          child: GlassInput(
-            key: const ValueKey('people-input'),
-            controller: input,
-            onSubmitted: (_) => submit(),
-            textInputAction: TextInputAction.search,
-            placeholder: '昵称或用户 ID',
-            decoration: fieldDecoration(context),
-            padding: const EdgeInsets.all(12),
-            prefix: const Padding(
-              padding: EdgeInsets.only(left: 14),
-              child: Icon(CupertinoIcons.person_2, size: 18),
-            ),
-            suffix: RoundTool(
-              label: '搜索用户',
-              icon: CupertinoIcons.arrow_right,
-              onTap: submit,
-            ),
-          ),
-        ),
-        Expanded(
-          child: softSwap(
-            context,
-            expand: true,
-            child: query.isEmpty
-                ? const SizedBox.shrink()
-                : SocialFeed<SocialUser>(
-                    key: ValueKey(revision),
-                    load: (offset, _) async {
-                      final id = socialId(query);
-                      if (id != null && offset == 0) {
-                        return SocialPage([await api.profile(id)]);
-                      }
-                      return api.findUsers(query, offset);
-                    },
-                    identity: (user) => user.id,
-                    empty: '没有找到用户',
-                    row: (user, items) => StudioRow(
-                      key: ValueKey('person-${user.id}'),
-                      leading: SocialImage(user.avatar),
-                      title: user.name,
-                      detail: user.signature,
-                      onTap: () => openSocial(
-                        context,
-                        ProfilePage(studio: widget.studio, peer: user),
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class SocialPlaylistPage extends StatelessWidget {
-  const SocialPlaylistPage({
-    super.key,
-    required this.studio,
-    required this.playlist,
-    this.onBack,
-  });
-  final StudioController studio;
-  final SocialPlaylist playlist;
-  final VoidCallback? onBack;
-  @override
-  Widget build(BuildContext context) => FeatureFrame(
-    name: playlist.name,
-    onBack: onBack,
-    trailing: FutureBuilder(
-      future: studio.library,
-      builder: (context, snapshot) {
-        final uid = snapshot.data?.viewer?.id;
-        return reveal(
-          context,
-          uid != null && playlist.deletableBy(uid)
-              ? RoundTool(
-                  label: '删除歌单',
-                  icon: CupertinoIcons.trash,
-                  onTap: () async {
-                    if (await deletePlaylist(context, studio, playlist, uid) &&
-                        context.mounted) {
-                      if (onBack != null) {
-                        onBack!();
-                      } else {
-                        Navigator.maybePop(context);
-                      }
-                    }
-                  },
-                )
-              : null,
-          axis: Axis.horizontal,
-        );
-      },
-    ),
-    child: ValueListenableBuilder(
-      valueListenable: studio.libraryRevision,
-      builder: (context, revision, _) => SocialFeed<StudioTrack>(
-        bottom: onBack == null ? 28 : dockClearance(studio.current != null),
-        key: ValueKey(revision),
-        load: (offset, _) =>
-            SocialApi(studio.backend.runFeature).songs(playlist.id, offset),
-        identity: (song) => song.id,
-        empty: '歌单里还没有歌曲',
-        row: (song, items) => ListenableBuilder(
-          listenable: studio,
-          builder: (context, child) => TrackRow(
-            track: song,
-            onlineArt: true,
-            order: items.indexOf(song),
-            studio: studio,
-            playlist: items,
-          ),
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+        child: SearchControl(
+          id: 'people-input',
+          hint: '昵称或用户 ID',
+          openSignal: widget.openSignal,
+          controller: input,
+          onChanged: (text) {
+            if (text.isEmpty && query.isNotEmpty) setState(() => query = '');
+          },
+          onSubmitted: (_) => submit(),
         ),
       ),
-    ),
+      Expanded(
+        child: softSwap(
+          context,
+          expand: true,
+          child: query.isEmpty
+              ? const SizedBox.shrink()
+              : SocialFeed<SocialUser>(
+                  key: ValueKey(revision),
+                  load: (offset, _) async {
+                    final id = socialId(query);
+                    if (id != null && offset == 0) {
+                      return SocialPage([await api.profile(id)]);
+                    }
+                    return api.findUsers(query, offset);
+                  },
+                  identity: (user) => user.id,
+                  empty: '没有找到用户',
+                  row: (user, items) => StudioRow(
+                    key: ValueKey('person-${user.id}'),
+                    leading: SocialImage(user.avatar),
+                    title: user.name,
+                    detail: user.signature,
+                    onTap: () => openSocial(
+                      context,
+                      ProfilePage(studio: widget.studio, peer: user),
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    ],
   );
 }

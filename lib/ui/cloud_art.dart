@@ -10,15 +10,20 @@ class CloudArt extends StatelessWidget {
     required this.placeholder,
     required this.pixels,
     this.fit = BoxFit.cover,
+    this.alternatives = const [],
   });
   final String? url;
   final Widget placeholder;
   final int pixels;
   final BoxFit fit;
+  final List<String?> alternatives;
 
   @override
   Widget build(BuildContext context) {
-    final urls = cloudImageCandidates(url).toList();
+    final urls = [
+      url,
+      ...alternatives,
+    ].expand(cloudImageCandidates).toSet().toList();
     Widget attempt(int index) => index >= urls.length
         ? placeholder
         : Image.network(

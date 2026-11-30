@@ -1,13 +1,17 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 
+import '../studio/controller.dart';
 import 'appearance.dart';
 import 'design.dart';
+import 'feature_account.dart';
+import 'feature_center.dart' show FeatureCenter;
 import 'feature_layout.dart';
 import 'liquid_surface.dart';
 import 'release_settings.dart';
 
 class AppearancePage extends StatelessWidget {
-  const AppearancePage({super.key});
+  const AppearancePage({super.key, this.studio});
+  final StudioController? studio;
   @override
   Widget build(BuildContext context) {
     final model = AppearanceScope.of(context)!;
@@ -133,6 +137,42 @@ class AppearancePage extends StatelessWidget {
           if (ReleaseScope.of(context) case final releases?) ...[
             const SizedBox(height: 30),
             ReleaseSettings(model: releases),
+          ],
+          if (studio case final controller?) ...[
+            const SizedBox(height: 24),
+            StudioRow(
+              title: '账号管理',
+              leading: const Icon(CupertinoIcons.person_crop_circle),
+              onTap: () async {
+                try {
+                  final user = await controller.viewer;
+                  if (context.mounted) {
+                    await Navigator.push(
+                      context,
+                      featureRoute(
+                        context,
+                        QrAccountPage(
+                          call: controller.backend.runFeature,
+                          signedIn: user != null,
+                          onAccountChanged: controller.refreshAccount,
+                        ),
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  controller.notifyUser('无法获取账号状态');
+                }
+              },
+            ),
+            StudioRow(
+              key: const ValueKey('features'),
+              title: '音乐服务（开发者模式）',
+              leading: const Icon(CupertinoIcons.square_grid_2x2),
+              onTap: () => Navigator.push(
+                context,
+                featureRoute(context, FeatureCenter(studio: controller)),
+              ),
+            ),
           ],
         ],
       ),

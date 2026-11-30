@@ -11,6 +11,9 @@ import 'record_widgets.dart';
 import 'sheets.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
+import 'social_compose.dart';
+import 'social_emoji.dart';
+import 'glass_popover.dart';
 
 String socialDate(int timestamp) {
   if (timestamp <= 0 || timestamp > 8640000000000000) return '';
@@ -25,9 +28,11 @@ class PostRow extends StatelessWidget {
     required this.studio,
     this.onAuthor,
     this.detail = false,
+    this.newReplies = 0,
   });
   final StudioController studio;
   final bool detail;
+  final int newReplies;
   final SocialPost post;
   final VoidCallback? onAuthor;
   @override
@@ -76,7 +81,10 @@ class PostRow extends StatelessWidget {
               if (post.text.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(post.text, style: type(16, height: 1.45)),
+                  child: Text(
+                    displayEmoji(post.text),
+                    style: type(16, height: 1.45),
+                  ),
                 ),
               if (post.song case final StudioTrack song)
                 Padding(
@@ -109,10 +117,10 @@ class PostRow extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(11),
                       child: Text(
-                        [
-                          if (post.song == null) post.shared,
-                          post.repost,
-                        ].where((part) => part.isNotEmpty).join('\n'),
+                        [if (post.song == null) post.shared, post.repost]
+                            .where((part) => part.isNotEmpty)
+                            .map(displayEmoji)
+                            .join('\n'),
                         style: type(14, color: colors.muted),
                       ),
                     ),
@@ -177,7 +185,7 @@ class PostRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      '${post.comments}',
+                      '${post.comments + newReplies}',
                       style: mono(13, color: colors.muted),
                     ),
                     if (!detail) ...[
@@ -228,21 +236,57 @@ class PostRow extends StatelessWidget {
   }
 }
 
-class _EventPage extends StatelessWidget {
+class _EventPage extends StatefulWidget {
   const _EventPage({required this.post, required this.studio, this.onAuthor});
   final SocialPost post;
   final StudioController studio;
   final VoidCallback? onAuthor;
   @override
+  State<_EventPage> createState() => _EventPageState();
+}
+
+class _EventPageState extends State<_EventPage> {
+  int sent = 0;
+  SocialPost get post => widget.post;
+  StudioController get studio => widget.studio;
+  Future<void> reply(Rect anchor, [SocialComment? parent]) async {
+    if (await composeSocial(
+          context,
+          studio,
+          anchor,
+          post: post,
+          parent: parent,
+        ) &&
+        mounted) {
+      setState(() => sent++);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => FeatureFrame(
     name: '动态详情',
+    trailing: Builder(
+      builder: (button) => RoundTool(
+        key: const ValueKey('event-reply'),
+        label: '回复动态',
+        icon: CupertinoIcons.bubble_left,
+        onTap: () => reply(anchorRect(button)),
+      ),
+    ),
     child: SocialFeed<SocialComment>(
+      key: ValueKey(sent),
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PostRow(post, studio: studio, detail: true, onAuthor: onAuthor),
+          PostRow(
+            post,
+            studio: studio,
+            detail: true,
+            onAuthor: widget.onAuthor,
+            newReplies: sent,
+          ),
           const SizedBox(height: 10),
-          SectionTitle('回复 · ${post.comments}'),
+          SectionTitle('回复 · ${post.comments + sent}'),
         ],
       ),
       load: (offset, before) => post.threadId == null
@@ -251,7 +295,13 @@ class _EventPage extends StatelessWidget {
                 .eventComments(post.threadId!, offset, before),
       identity: (item) => item.id,
       empty: '还没有回复',
-      row: (item, _) => CommentTile(item: item, studio: studio),
+      row: (item, _) => Builder(
+        builder: (row) => CommentTile(
+          item: item,
+          studio: studio,
+          onReply: () => reply(anchorRect(row), item),
+        ),
+      ),
     ),
   );
 }

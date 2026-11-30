@@ -148,7 +148,7 @@ class NavTabFace extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (item.$3 == '个人红心')
+                            if (item.$3 == '个人心动')
                               Text('FM', style: mono(10, color: colors.muted)),
                           ],
                         ),

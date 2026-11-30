@@ -11,6 +11,7 @@ import '../studio/controller.dart';
 import '../studio/track.dart';
 import '../studio/lyrics.dart';
 import 'lyric_view.dart';
+import 'search_control.dart';
 import 'design.dart';
 import 'cloud_pages.dart';
 import 'feature_layout.dart';
@@ -26,6 +27,7 @@ import 'queue_modes.dart';
 import 'record_widgets.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
+import 'social_profile.dart' show FindPeoplePage;
 
 Future<void> openPlayer(
   BuildContext context,
@@ -179,13 +181,15 @@ class _SheetHeader extends StatelessWidget {
     this.studio,
     this.handle,
     this.canFloat,
-    this.scene,
-  );
+    this.scene, {
+    this.queue,
+  });
   final String title;
   final StudioController studio;
   final Widget? handle;
   final bool canFloat;
   final WaterSceneLink? scene;
+  final Widget? queue;
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -198,6 +202,7 @@ class _SheetHeader extends StatelessWidget {
             Expanded(
               child: Text(title, style: type(21, weight: FontWeight.w700)),
             ),
+            ?queue,
             if (canFloat)
               RoundTool(
                 key: const ValueKey('detach-player'),
@@ -236,13 +241,36 @@ class _SheetHeader extends StatelessWidget {
 }
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.studio});
+  const SearchPage({
+    super.key,
+    required this.studio,
+    this.showHeading = true,
+    this.openSignal = 0,
+  });
   final StudioController studio;
+  final bool showHeading;
+  final int openSignal;
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchPageState extends State<SearchPage> {
+  bool people = false;
+  int tabOpenSignal = 0;
+  @override
+  void initState() {
+    super.initState();
+    tabOpenSignal = widget.openSignal;
+  }
+
+  @override
+  void didUpdateWidget(SearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.openSignal != widget.openSignal) {
+      tabOpenSignal = widget.openSignal;
+    }
+  }
+
   final _text = TextEditingController();
   bool _busy = false, _searched = false;
   int _request = 0;
@@ -317,34 +345,16 @@ class _SearchPageState extends State<SearchPage> {
                     spacing: 12,
                     runSpacing: 6,
                     children: [
-                      Text('搜索', style: type(30, weight: FontWeight.w700)),
+                      if (widget.showHeading)
+                        Text('搜索', style: type(30, weight: FontWeight.w700)),
+                      ModeSelector(const ['歌曲', '用户'], people ? 1 : 0, (value) {
+                        FocusScope.of(context).unfocus();
+                        setState(() {
+                          people = value == 1;
+                          tabOpenSignal = 0;
+                        });
+                      }),
                     ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: side),
-                child: GlassInput(
-                  key: const ValueKey('search-input'),
-                  controller: _text,
-                  onChanged: (_) => setState(_reset),
-                  onSubmitted: (_) => _submit(),
-                  textInputAction: TextInputAction.search,
-                  placeholder: '搜索网易云歌曲',
-                  padding: const EdgeInsets.all(13),
-                  decoration: fieldDecoration(context),
-                  prefix: const Padding(
-                    padding: EdgeInsets.only(left: 14),
-                    child: Icon(CupertinoIcons.search, size: 18),
-                  ),
-                  suffix: reveal(
-                    context,
-                    RoundTool(
-                      label: '提交搜索',
-                      icon: CupertinoIcons.arrow_right,
-                      onTap: _text.text.trim().isEmpty ? null : _submit,
-                    ),
-                    axis: Axis.horizontal,
                   ),
                 ),
               ),
@@ -352,82 +362,118 @@ class _SearchPageState extends State<SearchPage> {
                 child: softSwap(
                   context,
                   expand: true,
-                  child: KeyedSubtree(
-                    key: ValueKey(state),
-                    child: switch (state) {
-                      'loading' => const Center(child: GlassActivity()),
-                      'error' => Center(
-                        child: EmptyShelf(
-                          icon: CupertinoIcons.wifi_slash,
-                          text: _error!,
-                          action: '重试',
-                          onTap: _submit,
-                        ),
-                      ),
-                      'idle' => ListView(
-                        padding: EdgeInsets.fromLTRB(
-                          side,
-                          21,
-                          side,
-                          dockClearance(widget.studio.current != null),
-                        ),
-                        children: [
-                          StudioRow(
-                            key: const ValueKey('open-charts'),
-                            title: '排行榜',
-                            leading: Icon(
-                              CupertinoIcons.chart_bar,
-                              color: palette(context).accent,
-                            ),
-                            onTap: () => openSocial(
-                              context,
-                              FeatureFrame(
-                                name: '排行榜',
-                                child: CloudChartsPage(studio: widget.studio),
-                              ),
-                            ),
-                          ),
-                          StudioRow(
-                            key: const ValueKey('open-favorites'),
-                            title: '喜欢的音乐',
-                            leading: Icon(
-                              CupertinoIcons.heart,
-                              color: palette(context).accent,
-                            ),
-                            onTap: () => openSocial(
-                              context,
-                              FeatureFrame(
-                                name: '喜欢的音乐',
-                                child: CloudLikesPage(studio: widget.studio),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      'empty' => const Center(
-                        child: EmptyShelf(
-                          icon: CupertinoIcons.search,
-                          text: '没有找到歌曲',
-                        ),
-                      ),
-                      _ => ListView.builder(
-                        padding: EdgeInsets.fromLTRB(
-                          side,
-                          9,
-                          side,
-                          dockClearance(widget.studio.current != null),
-                        ),
-                        itemCount: records.length,
-                        itemBuilder: (context, index) => TrackRow(
-                          track: records[index],
-                          onlineArt: true,
-                          order: index,
+                  child: people
+                      ? FindPeoplePage(
                           studio: widget.studio,
-                          playlist: records,
+                          openSignal: tabOpenSignal,
+                        )
+                      : Column(
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: side),
+                              child: SearchControl(
+                                id: 'search-input',
+                                hint: '搜索网易云歌曲',
+                                openSignal: tabOpenSignal,
+                                controller: _text,
+                                onChanged: (_) => setState(_reset),
+                                onSubmitted: (_) => _submit(),
+                              ),
+                            ),
+                            Expanded(
+                              child: softSwap(
+                                context,
+                                expand: true,
+                                child: KeyedSubtree(
+                                  key: ValueKey(state),
+                                  child: switch (state) {
+                                    'loading' => const Center(
+                                      child: GlassActivity(),
+                                    ),
+                                    'error' => Center(
+                                      child: EmptyShelf(
+                                        icon: CupertinoIcons.wifi_slash,
+                                        text: _error!,
+                                        action: '重试',
+                                        onTap: _submit,
+                                      ),
+                                    ),
+                                    'idle' => ListView(
+                                      padding: EdgeInsets.fromLTRB(
+                                        side,
+                                        21,
+                                        side,
+                                        dockClearance(
+                                          widget.studio.current != null,
+                                        ),
+                                      ),
+                                      children: [
+                                        StudioRow(
+                                          key: const ValueKey('open-charts'),
+                                          title: '排行榜',
+                                          leading: Icon(
+                                            CupertinoIcons.chart_bar,
+                                            color: palette(context).accent,
+                                          ),
+                                          onTap: () => openSocial(
+                                            context,
+                                            FeatureFrame(
+                                              name: '排行榜',
+                                              child: CloudChartsPage(
+                                                studio: widget.studio,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        StudioRow(
+                                          key: const ValueKey('open-favorites'),
+                                          title: '喜欢的音乐',
+                                          leading: Icon(
+                                            CupertinoIcons.heart,
+                                            color: palette(context).accent,
+                                          ),
+                                          onTap: () => openSocial(
+                                            context,
+                                            FeatureFrame(
+                                              name: '喜欢的音乐',
+                                              child: CloudLikesPage(
+                                                studio: widget.studio,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    'empty' => const Center(
+                                      child: EmptyShelf(
+                                        icon: CupertinoIcons.search,
+                                        text: '没有找到歌曲',
+                                      ),
+                                    ),
+                                    _ => ListView.builder(
+                                      padding: EdgeInsets.fromLTRB(
+                                        side,
+                                        9,
+                                        side,
+                                        dockClearance(
+                                          widget.studio.current != null,
+                                        ),
+                                      ),
+                                      itemCount: records.length,
+                                      itemBuilder: (context, index) => TrackRow(
+                                        track: records[index],
+                                        onlineArt: true,
+                                        order: index,
+                                        studio: widget.studio,
+                                        playlist: records,
+                                      ),
+                                    ),
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    },
-                  ),
                 ),
               ),
             ],
@@ -458,6 +504,7 @@ class PlayerSheet extends StatefulWidget {
 
 class _PlayerSheetState extends State<PlayerSheet> {
   int _mode = 0;
+  int _beforeQueue = 0;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.studio,
@@ -467,7 +514,11 @@ class _PlayerSheetState extends State<PlayerSheet> {
       final liked = studio.liked(track);
       return LayoutBuilder(
         builder: (context, box) {
+          final touch =
+              defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS;
           final wide =
+              !touch &&
               box.maxWidth >= 680 &&
               box.maxHeight >= 442 &&
               MediaQuery.textScalerOf(context).scale(1) <= 1.55;
@@ -490,7 +541,11 @@ class _PlayerSheetState extends State<PlayerSheet> {
             child: KeyedSubtree(
               key: ValueKey('$mode-${mode == 2 ? 'queue' : track.id}'),
               child: switch (mode) {
-                1 => TrackLyrics(studio: studio, track: track),
+                1 => TrackLyrics(
+                  studio: studio,
+                  track: track,
+                  onBackToCover: touch ? () => setState(() => _mode = 0) : null,
+                ),
                 2 => Column(
                   children: [
                     Align(
@@ -511,10 +566,22 @@ class _PlayerSheetState extends State<PlayerSheet> {
                     ),
                   ],
                 ),
-                _ => LayoutBuilder(
-                  builder: (context, space) => Center(
-                    child: cover(
-                      math.min(space.maxHeight, math.min(320, space.maxWidth)),
+                _ => GestureDetector(
+                  key: const ValueKey('sheet-cover'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: touch ? () => setState(() => _mode = 1) : null,
+                  child: Semantics(
+                    button: touch,
+                    label: touch ? '显示歌词' : null,
+                    child: LayoutBuilder(
+                      builder: (context, space) => Center(
+                        child: cover(
+                          math.min(
+                            space.maxHeight,
+                            math.min(320, space.maxWidth),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -617,6 +684,23 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 widget.handle,
                 widget.canFloat,
                 widget.scene,
+                queue: !touch
+                    ? null
+                    : RoundTool(
+                        key: const ValueKey('sheet-queue'),
+                        label: mode == 2 ? '关闭队列' : '播放队列',
+                        selected: mode == 2,
+                        icon: CupertinoIcons.music_note_list,
+                        color: mode == 2 ? palette(context).accent : null,
+                        onTap: () => setState(() {
+                          if (mode == 2) {
+                            _mode = _beforeQueue;
+                          } else {
+                            _beforeQueue = mode;
+                            _mode = 2;
+                          }
+                        }),
+                      ),
               ),
               if (wide)
                 Expanded(
@@ -682,7 +766,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                   ),
                 )
               else ...[
-                selector,
+                if (!touch) selector,
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 14, 20, 7),
@@ -802,7 +886,8 @@ class VolumeButton extends StatelessWidget {
         button,
         anchorRect(button),
         title: '音量',
-        width: 228,
+        showTitle: false,
+        width: 64,
         builder: (_) => PlayerProgress(
           studio: studio,
           volume: true,
@@ -832,7 +917,7 @@ class _ProgressState extends State<PlayerProgress>
     with TickerProviderStateMixin {
   late final thumb = AnimationController.unbounded(vsync: this),
       strain = AnimationController.unbounded(vsync: this);
-  bool hover = false, focus = false, scrubbing = false;
+  bool focus = false, scrubbing = false;
   void spring(AnimationController controller, double target, double bounce) {
     if (quiet(context)) {
       controller.value = target;
@@ -852,7 +937,7 @@ class _ProgressState extends State<PlayerProgress>
     );
   }
 
-  void visibility() => spring(thumb, hover || focus || scrubbing ? 1 : 0, .31);
+  void visibility() => spring(thumb, scrubbing ? 1 : 0, .31);
   void contact(bool down) {
     setState(() => scrubbing = down);
     visibility();
@@ -905,26 +990,59 @@ class _ProgressState extends State<PlayerProgress>
         child: Column(
           children: [
             SizedBox(
-              height: widget.compact ? 30 : 44,
+              height: widget.volume
+                  ? 154
+                  : widget.compact
+                  ? 30
+                  : 44,
               width: double.infinity,
               child: LayoutBuilder(
                 builder: (context, bounds) {
-                  final inset = widget.compact ? 12.0 : 22.0;
-                  double at(double pixel) =>
-                      ((pixel - inset) /
-                              math.max(1, bounds.maxWidth - 2 * inset))
+                  final inset = widget.volume
+                      ? 10.0
+                      : widget.compact
+                      ? 12.0
+                      : 22.0;
+                  final length = widget.volume
+                      ? bounds.maxHeight
+                      : bounds.maxWidth;
+                  double at(Offset point) =>
+                      (((widget.volume ? length - point.dy : point.dx) -
+                                  inset) /
+                              math.max(1, length - 2 * inset))
                           .clamp(0.0, 1.0) *
                       max;
                   final enabled = widget.volume || value.total > Duration.zero;
+                  void start(DragStartDetails details) {
+                    ++_commit;
+                    contact(true);
+                    setState(() => _drag = at(details.localPosition));
+                  }
+
+                  void update(DragUpdateDetails details) {
+                    final next = at(details.localPosition);
+                    spring(
+                      strain,
+                      ((widget.volume ? -details.delta.dy : details.delta.dx) /
+                              15)
+                          .clamp(-1, 1),
+                      .12,
+                    );
+                    setState(() => _drag = next);
+                    if (widget.volume) widget.studio.setVolume(next / 100);
+                  }
+
+                  void end(DragEndDetails details) {
+                    contact(false);
+                    _seek(_drag ?? position);
+                  }
+
+                  void cancel() {
+                    contact(false);
+                    setState(() => _drag = null);
+                  }
+
                   return MouseRegion(
-                    onEnter: (_) {
-                      hover = true;
-                      if (enabled) visibility();
-                    },
-                    onExit: (_) {
-                      hover = false;
-                      visibility();
-                    },
                     cursor: enabled
                         ? SystemMouseCursors.click
                         : SystemMouseCursors.basic,
@@ -938,44 +1056,25 @@ class _ProgressState extends State<PlayerProgress>
                       onTapUp: enabled
                           ? (details) {
                               contact(false);
-                              _seek(at(details.localPosition.dx));
+                              _seek(at(details.localPosition));
                             }
                           : null,
-                      onTapDown: enabled ? (_) => contact(true) : null,
-                      onTapCancel: () => contact(false),
-                      onHorizontalDragStart: enabled
-                          ? (details) {
-                              ++_commit;
-                              contact(true);
-                              setState(
-                                () => _drag = at(details.localPosition.dx),
-                              );
-                            }
+                      onHorizontalDragStart: enabled && !widget.volume
+                          ? start
                           : null,
-                      onHorizontalDragUpdate: enabled
-                          ? (details) {
-                              final next = at(details.localPosition.dx);
-                              spring(
-                                strain,
-                                (details.delta.dx / 15).clamp(-1, 1),
-                                .12,
-                              );
-                              setState(() => _drag = next);
-                              if (widget.volume) {
-                                widget.studio.setVolume(next / 100);
-                              }
-                            }
+                      onHorizontalDragUpdate: enabled && !widget.volume
+                          ? update
                           : null,
-                      onHorizontalDragCancel: () {
-                        contact(false);
-                        setState(() => _drag = null);
-                      },
-                      onHorizontalDragEnd: enabled
-                          ? (_) {
-                              contact(false);
-                              _seek(_drag ?? position);
-                            }
+                      onHorizontalDragCancel: enabled && !widget.volume
+                          ? cancel
                           : null,
+                      onHorizontalDragEnd: enabled && !widget.volume
+                          ? end
+                          : null,
+                      onVerticalDragStart: widget.volume ? start : null,
+                      onVerticalDragUpdate: widget.volume ? update : null,
+                      onVerticalDragCancel: widget.volume ? cancel : null,
+                      onVerticalDragEnd: widget.volume ? end : null,
                       child: Semantics(
                         label: widget.volume ? '音量' : '播放进度',
                         slider: true,
@@ -1001,8 +1100,7 @@ class _ProgressState extends State<PlayerProgress>
                           curve: cleanEase,
                           builder: (context, displayed, _) => Focus(
                             onFocusChange: (value) {
-                              focus = value;
-                              visibility();
+                              setState(() => focus = value);
                             },
                             onKeyEvent: (_, event) {
                               if (!enabled || event is KeyUpEvent) {
@@ -1010,10 +1108,14 @@ class _ProgressState extends State<PlayerProgress>
                               }
                               final delta =
                                   event.logicalKey ==
-                                      LogicalKeyboardKey.arrowRight
+                                      (widget.volume
+                                          ? LogicalKeyboardKey.arrowUp
+                                          : LogicalKeyboardKey.arrowRight)
                                   ? step
                                   : event.logicalKey ==
-                                        LogicalKeyboardKey.arrowLeft
+                                        (widget.volume
+                                            ? LogicalKeyboardKey.arrowDown
+                                            : LogicalKeyboardKey.arrowLeft)
                                   ? -step
                                   : 0.0;
                               if (delta == 0) return KeyEventResult.ignored;
@@ -1026,23 +1128,28 @@ class _ProgressState extends State<PlayerProgress>
                                 fit: StackFit.expand,
                                 children: [
                                   Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: inset,
-                                    ),
-                                    child: AnimatedBuilder(
-                                      animation: Listenable.merge([
-                                        thumb,
-                                        strain,
-                                      ]),
-                                      builder: (context, _) => CustomPaint(
-                                        painter: GlassTrackPaint(
-                                          (displayed / max).clamp(0, 1),
-                                          palette(context),
-                                          thumb.value,
-                                          strain.value,
-                                          focus,
+                                    padding: widget.volume
+                                        ? EdgeInsets.symmetric(vertical: inset)
+                                        : EdgeInsets.symmetric(
+                                            horizontal: inset,
+                                          ),
+                                    child: RotatedBox(
+                                      quarterTurns: widget.volume ? 3 : 0,
+                                      child: AnimatedBuilder(
+                                        animation: Listenable.merge([
+                                          thumb,
+                                          strain,
+                                        ]),
+                                        builder: (context, _) => CustomPaint(
+                                          painter: GlassTrackPaint(
+                                            (displayed / max).clamp(0, 1),
+                                            palette(context),
+                                            thumb.value,
+                                            strain.value,
+                                            focus,
+                                          ),
+                                          size: const Size(double.infinity, 44),
                                         ),
-                                        size: const Size(double.infinity, 44),
                                       ),
                                     ),
                                   ),
@@ -1123,7 +1230,7 @@ class GlassTrackPaint extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final middle = size.height / 2, end = size.width * fraction;
     final paint = Paint()
-      ..strokeWidth = 2.6 + 3.4 * presence.clamp(0, 1.25)
+      ..strokeWidth = 1.6 + 4.4 * presence.clamp(0, 1.25)
       ..strokeCap = StrokeCap.round
       ..color = colors.ink.withValues(alpha: .16);
     canvas.drawLine(Offset(0, middle), Offset(size.width, middle), paint);
@@ -1133,6 +1240,9 @@ class GlassTrackPaint extends CustomPainter {
       paint..color = colors.accent,
     );
     final center = Offset(end, middle);
+    if (focused && presence <= .005) {
+      canvas.drawCircle(center, 4, Paint()..color = colors.accent);
+    }
     if (presence <= .005) return;
     canvas.save();
     canvas.translate(center.dx, center.dy);
@@ -1195,9 +1305,15 @@ class GlassTrackPaint extends CustomPainter {
 }
 
 class TrackLyrics extends StatefulWidget {
-  const TrackLyrics({super.key, required this.studio, required this.track});
+  const TrackLyrics({
+    super.key,
+    required this.studio,
+    required this.track,
+    this.onBackToCover,
+  });
   final StudioController studio;
   final StudioTrack track;
+  final VoidCallback? onBackToCover;
   @override
   State<TrackLyrics> createState() => _LyricsState();
 }
@@ -1205,59 +1321,71 @@ class TrackLyrics extends StatefulWidget {
 class _LyricsState extends State<TrackLyrics> {
   late Future<String> _text = widget.studio.lyricsFor(widget.track);
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: _text,
-    builder: (context, result) {
-      if (result.connectionState != ConnectionState.done) {
-        return softSwap(
-          context,
-          child: const Center(
-            key: ValueKey('lyrics-loading'),
-            child: GlassActivity(),
-          ),
-        );
-      }
-      if (result.hasError) {
-        return softSwap(
-          context,
-          child: Center(
-            key: const ValueKey('lyrics-error'),
-            child: EmptyShelf(
-              icon: CupertinoIcons.text_quote,
-              text: '歌词读取失败',
-              action: '重试',
-              onTap: () {
-                final retry = widget.studio.lyricsFor(
-                  widget.track,
-                  retry: true,
-                );
-                setState(() {
-                  _text = retry;
-                });
-              },
+  Widget build(BuildContext context) => GestureDetector(
+    key: const ValueKey('lyrics-pane'),
+    behavior: HitTestBehavior.opaque,
+    onTap: widget.onBackToCover,
+    child: Semantics(
+      label: widget.onBackToCover == null ? null : '显示封面',
+      child: FutureBuilder(
+        future: _text,
+        builder: (context, result) {
+          if (result.connectionState != ConnectionState.done) {
+            return softSwap(
+              context,
+              child: const Center(
+                key: ValueKey('lyrics-loading'),
+                child: GlassActivity(),
+              ),
+            );
+          }
+          if (result.hasError) {
+            return softSwap(
+              context,
+              child: Center(
+                key: const ValueKey('lyrics-error'),
+                child: EmptyShelf(
+                  icon: CupertinoIcons.text_quote,
+                  text: '歌词读取失败',
+                  action: '重试',
+                  onTap: () {
+                    final retry = widget.studio.lyricsFor(
+                      widget.track,
+                      retry: true,
+                    );
+                    setState(() {
+                      _text = retry;
+                    });
+                  },
+                ),
+              ),
+            );
+          }
+          final lines = parseLyrics(result.data ?? '');
+          if (lines.isEmpty) {
+            return softSwap(
+              context,
+              child: Center(
+                key: const ValueKey('lyrics-empty'),
+                child: Text(
+                  '暂无歌词',
+                  style: type(17, color: palette(context).muted),
+                ),
+              ),
+            );
+          }
+          return softSwap(
+            context,
+            expand: true,
+            child: LyricView(
+              key: ValueKey(widget.track.id),
+              lines: lines,
+              studio: widget.studio,
+              textHitOnly: widget.onBackToCover != null,
             ),
-          ),
-        );
-      }
-      final lines = parseLyrics(result.data ?? '');
-      if (lines.isEmpty) {
-        return softSwap(
-          context,
-          child: Center(
-            key: const ValueKey('lyrics-empty'),
-            child: Text('暂无歌词', style: type(17, color: palette(context).muted)),
-          ),
-        );
-      }
-      return softSwap(
-        context,
-        expand: true,
-        child: LyricView(
-          key: ValueKey(widget.track.id),
-          lines: lines,
-          studio: widget.studio,
-        ),
-      );
-    },
+          );
+        },
+      ),
+    ),
   );
 }

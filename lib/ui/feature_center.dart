@@ -4,6 +4,7 @@ import '../api/netease.dart';
 import '../features/catalog.dart';
 import '../studio/controller.dart';
 import 'design.dart';
+import 'search_control.dart';
 import 'feature_account.dart';
 import 'feature_form.dart';
 import 'feature_layout.dart';
@@ -32,7 +33,7 @@ class _FeatureCenterState extends State<FeatureCenter> {
     final page = endpoint == null
         ? QrAccountPage(
             call: widget.studio.backend.runFeature,
-            onAccountChanged: widget.studio.refreshLibrary,
+            onAccountChanged: widget.studio.refreshAccount,
           )
         : FeatureForm(
             studio: widget.studio,
@@ -60,20 +61,9 @@ class _FeatureCenterState extends State<FeatureCenter> {
           SliverPadding(
             padding: EdgeInsets.fromLTRB(side, 16, side, 10),
             sliver: SliverToBoxAdapter(
-              child: GlassInput(
-                key: const ValueKey('feature-search'),
+              child: SearchControl(
+                id: 'feature-search', hint: '搜索功能或接口路径',
                 onChanged: (value) => setState(() => query = value),
-                prefix: Padding(
-                  padding: const EdgeInsets.only(left: 14),
-                  child: Icon(
-                    CupertinoIcons.search,
-                    color: palette(context).muted,
-                    size: 19,
-                  ),
-                ),
-                placeholder: '搜索功能或接口路径',
-                decoration: fieldDecoration(context),
-                padding: const EdgeInsets.all(14),
               ),
             ),
           ),

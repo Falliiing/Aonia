@@ -13,7 +13,14 @@ const cleanEase = Cubic(.23, 1, .32, 1);
 const stateEase = Curves.easeInOutSine;
 const stateDuration = 220;
 const clear = Color(0x00000000), white = Color(0xffffffff);
-const systemFallback = ['PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC'];
+const systemFallback = [
+  'PingFang SC',
+  'Microsoft YaHei',
+  'Noto Sans CJK SC',
+  'Apple Color Emoji',
+  'Segoe UI Emoji',
+  'Noto Color Emoji',
+];
 String get systemFace => switch (defaultTargetPlatform) {
   TargetPlatform.iOS || TargetPlatform.macOS => 'CupertinoSystemText',
   TargetPlatform.windows => 'Microsoft YaHei',
@@ -38,6 +45,41 @@ class StudioPalette {
   Color get accent => dark ? tint.dark : tint.light;
   Color get accentWash => Color.lerp(surface, accent, dark ? .19 : .12)!;
   Color get error => dark ? const Color(0xffff8e89) : const Color(0xffb72825);
+  LinearGradient get background => LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: [
+      Color.lerp(paper, accent, dark ? .13 : .095)!,
+      Color.lerp(paper, surface, .52)!,
+      Color.lerp(
+        paper,
+        dark ? const Color(0xff669693) : const Color(0xff95b9cc),
+        dark ? .13 : .20,
+      )!,
+    ],
+    stops: const [0, .52, 1],
+  );
+}
+
+class StudioScrollBehavior extends CupertinoScrollBehavior {
+  const StudioScrollBehavior();
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => switch (getPlatform(context)) {
+    TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS
+        when axisDirectionToAxis(details.direction) == Axis.vertical =>
+      CupertinoScrollbar(
+        controller: details.controller,
+        thickness: 3,
+        thicknessWhileDragging: 8,
+        radius: const Radius.circular(4),
+        child: child,
+      ),
+    _ => child,
+  };
 }
 
 StudioPalette palette(BuildContext context) => StudioPalette(
@@ -163,6 +205,8 @@ class SpringTap extends StatefulWidget {
     this.radius = 22,
     this.selected,
     this.hint = true,
+    this.hoverTint = true,
+    this.focusNode,
   });
   final String label;
   final Widget child;
@@ -170,6 +214,8 @@ class SpringTap extends StatefulWidget {
   final double radius;
   final bool? selected;
   final bool hint;
+  final FocusNode? focusNode;
+  final bool hoverTint;
   @override
   State<SpringTap> createState() => _SpringTapState();
 }
@@ -228,6 +274,7 @@ class _SpringTapState extends State<SpringTap>
       onTap: widget.onTap,
       excludeSemantics: true,
       child: FocusableActionDetector(
+        focusNode: widget.focusNode,
         enabled: enabled,
         mouseCursor: enabled
             ? SystemMouseCursors.click
@@ -259,7 +306,9 @@ class _SpringTapState extends State<SpringTap>
                 ),
                 width: 2,
               ),
-              color: colors.ink.withValues(alpha: _hover && enabled ? .055 : 0),
+              color: colors.ink.withValues(
+                alpha: _hover && enabled && widget.hoverTint ? .055 : 0,
+              ),
             ),
             child: Listener(
               onPointerDown: (event) {
@@ -333,6 +382,7 @@ class RoundTool extends StatelessWidget {
     this.iconSize = 21,
     this.selected,
     this.hint = true,
+    this.focusNode,
   });
   final String label;
   final IconData icon;
@@ -341,9 +391,11 @@ class RoundTool extends StatelessWidget {
   final double size, iconSize;
   final bool? selected;
   final bool hint;
+  final FocusNode? focusNode;
   @override
   Widget build(BuildContext context) => SpringTap(
     label: label,
+    focusNode: focusNode,
     hint: hint,
     onTap: onTap,
     radius: 100,

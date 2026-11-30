@@ -40,7 +40,9 @@ void main() {
       expect(keyed('qr-start'), findsOneWidget);
       expect(calls, [Endpoint.loginStatus]);
       await back(tester);
-      await tapKey(tester, 'find-friends');
+      await tapKey(tester, 'search');
+      await tapKey(tester, 'segment-用户');
+      await tapKey(tester, 'people-input-open');
       await tester.enterText(keyed('people-input'), '21');
       await tester.pump();
       expect(calls.where((ep) => ep == Endpoint.userDetail), isEmpty);
@@ -76,11 +78,20 @@ void main() {
                       ]
                     : [],
               });
-            case Endpoint.playlistTrackAll:
+            case Endpoint.playlistDetail:
               return ok({
-                'songs': [
-                  {'id': 17, 'name': '晚风'},
-                ],
+                'playlist': {
+                  'id': 86,
+                  'name': '夜航',
+                  'trackCount': 1,
+                  'creator': viewer,
+                  'trackIds': [
+                    {'id': 17},
+                  ],
+                  'tracks': [
+                    {'id': 17, 'name': '晚风'},
+                  ],
+                },
               });
             case Endpoint.commentNew:
               if (args['sortType'] == 2) return oldHot.future;
@@ -166,8 +177,9 @@ void main() {
           }
         };
       await launch(tester, studio);
-      await tapKey(tester, 'nav-3');
-      await tapKey(tester, 'find-friends');
+      await tapKey(tester, 'search');
+      await tapKey(tester, 'segment-用户');
+      await tapKey(tester, 'people-input-open');
       await tester.enterText(keyed('people-input'), '潮');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
@@ -241,8 +253,7 @@ void main() {
           }
         };
       await launch(tester, studio);
-      await tapKey(tester, 'nav-3');
-      await tapKey(tester, 'open-inbox');
+      await tapKey(tester, 'nav-2');
       expect(find.text('预览'), findsOneWidget);
       await tapKey(tester, 'thread-21');
       await tester.tap(find.text('更早的消息'));

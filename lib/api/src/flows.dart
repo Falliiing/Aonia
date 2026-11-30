@@ -344,7 +344,11 @@ Future<Json> _playlistPage(ModuleContext context, Json query) async {
     'n': 100000,
     's': whenFalsy(query['s'], () => 8),
   }, requestOptions(query));
-  final tracks = field(field(result['body'], 'playlist'), 'trackIds');
+  final playlist = field(result['body'], 'playlist');
+  final trackIds = field(playlist, 'trackIds');
+  final tracks = trackIds is List && trackIds.isNotEmpty
+      ? trackIds
+      : field(playlist, 'tracks') ?? trackIds;
   if (tracks is! List) {
     return result['body']['code'] != 200 ? result : failure(502, '歌单缺少曲目列表');
   }
@@ -355,11 +359,32 @@ Future<Json> _playlistPage(ModuleContext context, Json query) async {
   final start = bound(offset), end = bound(offset + limit);
   final ids = tracks
       .sublist(start, math.max(start, end))
-      .map((entry) => {'id': entry['id']})
+      .map((entry) => {'id': entry is Map ? entry['id'] : entry})
       .toList();
-  return context.request('/api/v3/song/detail', {
+  if (ids.isEmpty) {
+    return answer({'code': 200, 'songs': [], 'more': false, 'nextOffset': end});
+  }
+  final details = await context.request('/api/v3/song/detail', {
     'c': wireJson(ids),
   }, requestOptions(query));
+  final body = details['body'];
+  if (body is Map && body['code'] == 200) {
+    final rows = body['songs'];
+    final lookup = {
+      if (rows is List)
+        for (final song in rows.whereType<Map>()) '${song['id']}': song,
+    };
+    return {
+      ...details,
+      'body': {
+        ...body,
+        'songs': [for (final entry in ids) ?lookup['${entry['id']}']],
+        'more': end < tracks.length,
+        'nextOffset': end,
+      },
+    };
+  }
+  return details;
 }
 
 Future<Json> _playlistTracks(ModuleContext context, Json query) async {

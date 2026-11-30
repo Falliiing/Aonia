@@ -3,6 +3,7 @@ import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/artist_page.dart';
 import 'package:aonia/ui/sheets.dart';
+import 'package:aonia/ui/social_widgets.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -82,7 +83,7 @@ void main() {
         expect(keyed(id), findsNothing);
       }
       expect(keyed('sheet-play'), findsOneWidget);
-      await tapKey(tester, 'segment-队列');
+      await tapKey(tester, 'sheet-queue');
       await tapKey(tester, 'queue-mode');
       await tester.tap(find.text('歌单循环'));
       await tester.pumpAndSettle();
@@ -132,6 +133,12 @@ void main() {
         CupertinoApp(home: Center(child: ArtistByline(track, studio))),
       );
       await tapKey(tester, 'byline-cloud:2');
+      final portraits = find.byType(SocialImage);
+      expect(portraits, findsNWidgets(2));
+      expect(
+        tester.getBottomLeft(portraits.first).dy,
+        lessThan(tester.getTopLeft(find.text('远山')).dy),
+      );
       await tester.tap(find.text('远山'));
       await tester.pumpAndSettle();
       expect(find.text('音乐人主页'), findsOneWidget);

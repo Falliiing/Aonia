@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -7,13 +8,14 @@ import 'package:flutter/services.dart';
 import 'studio/backend.dart';
 import 'features/social.dart';
 import 'studio/controller.dart';
+import 'studio/system_playback.dart';
 import 'ui/cloud_pages.dart';
 import 'ui/appearance.dart';
 import 'ui/appearance_page.dart';
 import 'ui/release_settings.dart';
 import 'updates/releases.dart';
 import 'ui/design.dart';
-import 'ui/feature_center.dart';
+import 'ui/feature_layout.dart';
 import 'ui/frosted.dart';
 import 'ui/glass_nav.dart';
 import 'ui/workspace_geometry.dart';
@@ -88,6 +90,7 @@ class _AoniaAppState extends State<AoniaApp> {
         builder: (_, _) => CupertinoApp(
           navigatorKey: navigator,
           title: 'Aonia',
+          scrollBehavior: const StudioScrollBehavior(),
           debugShowCheckedModeBanner: false,
           localizationsDelegates: GlobalCupertinoLocalizations.delegates,
           supportedLocales: const [Locale('zh'), Locale('en')],
@@ -123,11 +126,16 @@ class _ListeningRoomState extends State<_ListeningRoom>
     with WidgetsBindingObserver {
   final _scene = WaterSceneLink();
   StudioController? _studio;
+  SystemPlayback? _system;
+  WindowsTransport? _windows;
+  bool _shared = false;
   SocialPlaylist? _collection;
   bool _librarySelection = false;
   bool _failed = false;
   RoomDestination _page = RoomDestination.recommend;
-  int _notice = 0;
+  int _searchRequest = 0;
+  bool _focusSearch = false;
+  int _notice = 0, _accountRevision = 0;
   Timer? _timer;
   String? _message;
   @override
@@ -145,12 +153,24 @@ class _ListeningRoomState extends State<_ListeningRoom>
   Future<void> _start() async {
     if (_failed) setState(() => _failed = false);
     try {
+      if (widget.connect == openStudio && Platform.isAndroid) {
+        final studio = await androidPlayback();
+        if (!mounted) return;
+        _shared = true;
+        _studio = studio;
+        studio.addListener(_changed);
+        _changed();
+        return;
+      }
       final backend = await widget.connect();
       if (!mounted) {
         await backend.close();
         return;
       }
       final studio = _studio = StudioController(backend);
+      if (widget.connect == openStudio && Platform.isWindows) {
+        _system = SystemPlayback(studio, _windows = WindowsTransport(studio));
+      }
       studio.addListener(_changed);
       await studio.initialize();
     } catch (_) {
@@ -161,6 +181,11 @@ class _ListeningRoomState extends State<_ListeningRoom>
   void _changed() {
     if (!mounted) return;
     final studio = _studio!;
+    if (_accountRevision != studio.accountRevision) {
+      _accountRevision = studio.accountRevision;
+      _collection = null;
+      _librarySelection = false;
+    }
     if (_notice != studio.noticeNumber) {
       _notice = studio.noticeNumber;
       _message = studio.notice;
@@ -175,11 +200,14 @@ class _ListeningRoomState extends State<_ListeningRoom>
   void _push(Widget page) =>
       Navigator.of(context).push(featureRoute(context, page));
 
-  void _select(RoomDestination page) => setState(() {
-    _page = page;
-    _collection = null;
-    _librarySelection = false;
-  });
+  void _select(RoomDestination page, {bool focusSearch = false}) =>
+      setState(() {
+        _page = page;
+        _focusSearch = focusSearch;
+        if (focusSearch) _searchRequest++;
+        _collection = null;
+        _librarySelection = false;
+      });
 
   void _openList(SocialPlaylist list, {bool fromLibrary = false}) =>
       setState(() {
@@ -195,7 +223,9 @@ class _ListeningRoomState extends State<_ListeningRoom>
     }
     _timer?.cancel();
     _studio?.removeListener(_changed);
-    _studio?.dispose();
+    _system?.dispose();
+    _windows?.dispose();
+    if (!_shared) _studio?.dispose();
     _scene.dispose();
     super.dispose();
   }
@@ -262,8 +292,11 @@ class _ListeningRoomState extends State<_ListeningRoom>
                             key: const ValueKey('workspace-content'),
                             child: WaterScene(
                               link: _scene,
-                              child: ColoredBox(
-                                color: colors.paper,
+                              child: AnimatedContainer(
+                                duration: motionTime(context, 260),
+                                decoration: BoxDecoration(
+                                  gradient: colors.background,
+                                ),
                                 child: Padding(
                                   padding: EdgeInsets.only(left: contentLeft),
                                   child: Column(
@@ -277,7 +310,70 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                         ),
                                         child: Row(
                                           children: [
-                                            const Spacer(),
+                                            Expanded(
+                                              child: desktopItems && ready
+                                                  ? Opacity(
+                                                      opacity: morph,
+                                                      child: Row(
+                                                        children: [
+                                                          if (_collection !=
+                                                              null)
+                                                            RoundTool(
+                                                              label: '返回',
+                                                              icon: CupertinoIcons
+                                                                  .chevron_back,
+                                                              onTap: () =>
+                                                                  _select(
+                                                                    _page,
+                                                                  ),
+                                                            ),
+                                                          Expanded(
+                                                            child: softSwap(
+                                                              context,
+                                                              alignment: Alignment
+                                                                  .centerLeft,
+                                                              child: Semantics(
+                                                                key: ValueKey(
+                                                                  _collection !=
+                                                                          null
+                                                                      ? 'playlist-title'
+                                                                      : _page
+                                                                            .name,
+                                                                ),
+                                                                header: true,
+                                                                child: Text(
+                                                                  _collection !=
+                                                                          null
+                                                                      ? '歌单'
+                                                                      : switch (_page) {
+                                                                          RoomDestination
+                                                                              .inbox =>
+                                                                            '消息',
+                                                                          RoomDestination
+                                                                              .profile =>
+                                                                            '我的主页',
+                                                                          _ =>
+                                                                            _page.label,
+                                                                        },
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style: type(
+                                                                    28,
+                                                                    weight:
+                                                                        FontWeight
+                                                                            .w700,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    )
+                                                  : const SizedBox.shrink(),
+                                            ),
                                             if (morph > 0)
                                               Opacity(
                                                 opacity: morph,
@@ -295,42 +391,16 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                                       : null,
                                                 ),
                                               ),
-                                            DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: colors.surface,
-                                                borderRadius:
-                                                    BorderRadius.circular(50),
+                                            RoundTool(
+                                              key: const ValueKey(
+                                                'app-settings',
                                               ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  RoundTool(
-                                                    key: const ValueKey(
-                                                      'app-settings',
-                                                    ),
-                                                    label: '设置',
-                                                    icon: CupertinoIcons
-                                                        .slider_horizontal_3,
-                                                    onTap: () => _push(
-                                                      const AppearancePage(),
-                                                    ),
-                                                  ),
-                                                  RoundTool(
-                                                    key: const ValueKey(
-                                                      'features',
-                                                    ),
-                                                    label: '音乐服务',
-                                                    icon: CupertinoIcons
-                                                        .square_grid_2x2,
-                                                    onTap: ready
-                                                        ? () => _push(
-                                                            FeatureCenter(
-                                                              studio: studio,
-                                                            ),
-                                                          )
-                                                        : null,
-                                                  ),
-                                                ],
+                                              label: '设置',
+                                              icon: CupertinoIcons
+                                                  .slider_horizontal_3,
+                                              fill: colors.surface,
+                                              onTap: () => _push(
+                                                AppearancePage(studio: studio),
                                               ),
                                             ),
                                             const SizedBox(width: 8),
@@ -343,6 +413,7 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                               onTap: ready
                                                   ? () => _select(
                                                       RoomDestination.search,
+                                                      focusSearch: true,
                                                     )
                                                   : null,
                                             ),
@@ -386,27 +457,75 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                                   ),
                                                   studio: studio,
                                                   playlist: _collection!,
+                                                  showHeading: !desktopItems,
                                                   onBack: () => _select(_page),
                                                 )
                                               : switch (_page) {
                                                   RoomDestination.recommend =>
                                                     RecommendationPage(
+                                                      key: ValueKey(
+                                                        studio.accountRevision,
+                                                      ),
                                                       studio: studio,
+                                                      onOpenFm: desktop
+                                                          ? () => _select(
+                                                              RoomDestination
+                                                                  .fm,
+                                                            )
+                                                          : () => _push(
+                                                              FeatureFrame(
+                                                                name: '个人心动',
+                                                                child: ListeningShelvesPage(
+                                                                  destination:
+                                                                      RoomDestination
+                                                                          .fm,
+                                                                  studio:
+                                                                      studio,
+                                                                  onPlaylist:
+                                                                      _openList,
+                                                                  showHeading:
+                                                                      false,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                      showHeading:
+                                                          !desktopItems,
                                                     ),
                                                   RoomDestination.search =>
-                                                    SearchPage(studio: studio),
+                                                    SearchPage(
+                                                      studio: studio,
+                                                      showHeading:
+                                                          !desktopItems,
+                                                      openSignal: _focusSearch
+                                                          ? _searchRequest
+                                                          : 0,
+                                                    ),
                                                   RoomDestination.inbox =>
                                                     MessagesPage(
+                                                      showHeading:
+                                                          !desktopItems,
+                                                      key: ValueKey(
+                                                        studio.accountRevision,
+                                                      ),
                                                       studio: studio,
                                                     ),
                                                   RoomDestination.profile =>
                                                     ProfilePage(
+                                                      key: ValueKey(
+                                                        studio.accountRevision,
+                                                      ),
                                                       studio: studio,
                                                       embedded: true,
+                                                      showHeading:
+                                                          !desktopItems,
                                                     ),
                                                   _ => ListeningShelvesPage(
-                                                    key: ValueKey(_page),
+                                                    key: ValueKey((
+                                                      _page,
+                                                      studio.accountRevision,
+                                                    )),
                                                     destination: _page,
+                                                    showHeading: !desktopItems,
                                                     studio: studio,
                                                     onPlaylist: _openList,
                                                   ),

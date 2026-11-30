@@ -97,7 +97,7 @@ void main() {
         );
       }
       await tapKey(tester, 'nav-1');
-      expect(keyed('search-input'), findsOneWidget);
+      expect(keyed('search-input-open'), findsOneWidget);
       expect(keyed('close-sheet'), findsNothing);
       expect(calls, isEmpty);
       await tapKey(tester, 'nav-3');

@@ -14,12 +14,27 @@ Map _payload(dynamic value) {
   }
 }
 
+const _stockCoverId = '109951162868128395';
+
 String? profileBackground(Map data) => cloudImage(
-  [data['backgroundUrl'], data['backgroundImgUrl'], data['backgroundImageUrl']],
   [
-    data['backgroundImgIdStr'],
-    data['backgroundImgId_str'],
-    data['backgroundImgId'],
+    for (final image in [
+      data['backgroundUrl'],
+      data['backgroundImgUrl'],
+      data['backgroundImageUrl'],
+    ])
+      if (officialImage(image) case final String url)
+        if (Uri.parse(url).pathSegments.lastOrNull?.split('.').first !=
+            _stockCoverId)
+          url,
+  ],
+  [
+    for (final id in [
+      data['backgroundImgIdStr'],
+      data['backgroundImgId_str'],
+      data['backgroundImgId'],
+    ])
+      if ('$id' != _stockCoverId) id,
   ],
 );
 

@@ -4,15 +4,24 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'cover_shelf.dart';
 import 'feature_account.dart';
 import 'record_widgets.dart';
 import 'social_profile.dart';
 import 'social_widgets.dart';
 import 'feature_layout.dart';
+import 'tilt_surface.dart';
 
 class RecommendationPage extends StatefulWidget {
-  const RecommendationPage({super.key, required this.studio});
+  const RecommendationPage({
+    super.key,
+    required this.studio,
+    this.onOpenFm,
+    this.showHeading = true,
+  });
   final StudioController studio;
+  final bool showHeading;
+  final VoidCallback? onOpenFm;
   @override
   State<RecommendationPage> createState() => _RecommendationPageState();
 }
@@ -22,6 +31,43 @@ class _RecommendationPageState extends State<RecommendationPage> {
   late Future<bool> account;
   late Future<({List<SocialPlaylist> items, bool daily})> playlists;
   late Future<({List<StudioTrack> items, bool daily})> songs;
+  bool startingFm = false;
+  Future<void> startFm() async {
+    if (startingFm) return;
+    setState(() => startingFm = true);
+    final studio = widget.studio;
+    try {
+      if (await studio.viewer == null) {
+        if (!mounted) return;
+        await openSocial(
+          context,
+          QrAccountPage(
+            call: studio.backend.runFeature,
+            onAccountChanged: studio.refreshAccount,
+          ),
+        );
+        if (!mounted || await studio.viewer == null) return;
+        if (mounted) setState(request);
+      }
+      if (!mounted) return;
+      if (studio.privateFm && studio.current != null) {
+        await studio.toggle(studio.current!, studio.queue, fm: true);
+      } else {
+        final batch = await api.privateFm();
+        if (!mounted) return;
+        if (batch.isEmpty) {
+          studio.notifyUser('暂时没有 FM 推荐');
+          return;
+        }
+        await studio.play(batch.first, batch, fm: true);
+      }
+    } catch (error) {
+      studio.notifyUser(socialError(error));
+    } finally {
+      if (mounted) setState(() => startingFm = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -66,144 +112,212 @@ class _RecommendationPageState extends State<RecommendationPage> {
   @override
   Widget build(BuildContext context) {
     final side = pageInset(MediaQuery.sizeOf(context).width);
+    final colors = palette(context), studio = widget.studio;
+    final fmTrack = studio.privateFm ? studio.current : null;
+    Widget inset(Widget child) => SliverPadding(
+      padding: EdgeInsets.symmetric(horizontal: side),
+      sliver: child,
+    );
     return CustomScrollView(
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
       slivers: [
         GlassRefresh(onRefresh: refresh),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            side,
-            12,
-            side,
-            dockClearance(widget.studio.current != null),
-          ),
-          sliver: SliverList.list(
+        inset(
+          SliverList.list(
             children: [
-              Text('推荐', style: type(32, weight: FontWeight.w700)),
-              const SizedBox(height: 16),
-              FutureBuilder(
-                future: playlists,
-                builder: (context, snapshot) {
-                  final values = snapshot.data;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SectionTitle(
-                        values?.daily == true ? '为你精选' : '推荐歌单',
-                        trailing: RoundTool(
-                          key: const ValueKey('open-discovery'),
-                          label: '更多歌单',
-                          icon: CupertinoIcons.chevron_forward,
-                          onTap: () => openSocial(
-                            context,
-                            FeatureFrame(
-                              name: '推荐歌单',
-                              child: CloudDiscoveryPage(studio: widget.studio),
+              if (widget.showHeading) ...[
+                Text('推荐', style: type(32, weight: FontWeight.w700)),
+                const SizedBox(height: 12),
+              ],
+              TiltSurface(
+                angle: .035,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.accentWash,
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SpringTap(
+                            key: const ValueKey('recommend-fm'),
+                            label: '个人心动，私人 FM',
+                            hint: false,
+                            hoverTint: false,
+                            onTap:
+                                widget.onOpenFm ??
+                                (startingFm ? null : startFm),
+                            child: Row(
+                              children: [
+                                if (fmTrack != null)
+                                  RecordArt(
+                                    fmTrack,
+                                    backend: studio.backend,
+                                    size: 62,
+                                    online: true,
+                                  )
+                                else
+                                  Container(
+                                    width: 62,
+                                    height: 62,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: colors.surface.withValues(
+                                        alpha: .7,
+                                      ),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Icon(
+                                      CupertinoIcons.heart_fill,
+                                      size: 32,
+                                      color: colors.accent,
+                                    ),
+                                  ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '个人心动',
+                                        style: type(
+                                          23,
+                                          weight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        fmTrack == null
+                                            ? '私人 FM'
+                                            : fmTrack.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: type(14, color: colors.muted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                      if (values == null)
-                        pending(snapshot)
-                      else if (values.items.isEmpty)
-                        const SocialNotice('暂无推荐歌单')
-                      else
-                        LayoutBuilder(
-                          builder: (context, box) {
-                            final size = (box.maxWidth * .38).clamp(
-                              118.0,
-                              182.0,
-                            );
-                            return SizedBox(
-                              height:
-                                  size +
-                                  MediaQuery.textScalerOf(context).scale(39) +
-                                  14,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: values.items.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(width: 15),
-                                itemBuilder: (context, index) {
-                                  final list = values.items[index];
-                                  return SizedBox(
-                                    width: size,
-                                    child: SpringTap(
-                                      label: list.name,
-                                      hint: false,
-                                      key: ValueKey(
-                                        'recommended-list-${list.id}',
-                                      ),
-                                      onTap: () => openSocial(
-                                        context,
-                                        SocialPlaylistPage(
-                                          studio: widget.studio,
-                                          playlist: list,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          SocialImage(
-                                            list.cover,
-                                            size: size,
-                                            person: false,
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            list.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: type(
-                                              15,
-                                              weight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            );
-                          },
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 18),
-              FutureBuilder(
-                future: songs,
-                builder: (context, snapshot) {
-                  final values = snapshot.data;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SectionTitle(values?.daily == true ? '每日推荐' : '推荐新歌'),
-                      const SizedBox(height: 7),
-                      if (values == null)
-                        pending(snapshot)
-                      else if (values.items.isEmpty)
-                        const SocialNotice('暂无推荐歌曲')
-                      else
-                        for (final (index, song) in values.items.indexed)
-                          TrackRow(
-                            track: song,
-                            order: index,
-                            studio: widget.studio,
-                            playlist: values.items,
-                            onlineArt: true,
+                        const SizedBox(width: 8),
+                        if (startingFm)
+                          const GlassActivity()
+                        else
+                          RoundTool(
+                            label: studio.privateFm && studio.playing
+                                ? '暂停私人 FM'
+                                : '播放私人 FM',
+                            onTap: startFm,
+                            icon: studio.privateFm && studio.playing
+                                ? CupertinoIcons.pause_circle_fill
+                                : CupertinoIcons.play_circle_fill,
+                            iconSize: 36,
+                            color: colors.accent,
                           ),
-                    ],
-                  );
-                },
+                      ],
+                    ),
+                  ),
+                ),
               ),
+              const SizedBox(height: 23),
             ],
           ),
+        ),
+        inset(
+          FutureBuilder(
+            future: songs,
+            builder: (context, result) {
+              final data = result.data;
+              final count = data?.items.length ?? 0;
+              return SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: SectionTitle(data?.daily == true ? '每日推荐' : '推荐新歌'),
+                  ),
+                  if (data == null || count == 0)
+                    SliverToBoxAdapter(
+                      child: data == null
+                          ? pending(result)
+                          : const SocialNotice('暂无推荐歌曲'),
+                    )
+                  else
+                    SliverList.builder(
+                      itemCount: count,
+                      itemBuilder: (_, index) => TrackRow(
+                        key: ValueKey(data.items[index].id),
+                        track: data.items[index],
+                        order: index,
+                        studio: studio,
+                        playlist: data.items,
+                        onlineArt: true,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+        inset(
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 20, bottom: 4),
+              child: SectionTitle(
+                '推荐歌单',
+                trailing: RoundTool(
+                  key: const ValueKey('open-discovery'),
+                  label: '更多歌单',
+                  icon: CupertinoIcons.chevron_forward,
+                  onTap: () => openSocial(
+                    context,
+                    FeatureFrame(
+                      name: '推荐歌单',
+                      child: CloudDiscoveryPage(studio: studio),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        inset(
+          FutureBuilder(
+            future: playlists,
+            builder: (context, result) {
+              final items = result.data?.items;
+              if (items == null || items.isEmpty) {
+                return SliverToBoxAdapter(
+                  child: items == null
+                      ? pending(result)
+                      : const SocialNotice('暂无推荐歌单'),
+                );
+              }
+              return CoverGrid(
+                count: items.length,
+                item: (_, index) {
+                  final list = items[index];
+                  return ShelfTile(
+                    key: ValueKey('recommended-list-${list.id}'),
+                    name: list.name,
+                    image: list.cover,
+                    onOpen: () => openSocial(
+                      context,
+                      SocialPlaylistPage(studio: studio, playlist: list),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: dockClearance(studio.current != null)),
         ),
       ],
     );
@@ -238,24 +352,17 @@ class _PlaylistShelf extends StatelessWidget {
   final ValueChanged<SocialPlaylist>? onOpen;
   @override
   Widget build(BuildContext context) {
-    final api = SocialApi(studio.backend.runFeature), colors = palette(context);
-    return SocialFeed<SocialPlaylist>(
+    final api = SocialApi(studio.backend.runFeature);
+    return CoverShelf<SocialPlaylist>(
       bottom: onOpen == null ? 24 : dockClearance(studio.current != null),
-      load: (_, cursor) => charts ? api.charts() : api.recommendations(),
-      identity: (list) => list.id,
+      read: () => charts ? api.charts() : api.recommendations(),
       empty: charts ? '暂无排行榜' : '暂无推荐歌单',
-      row: (list, lists) => StudioRow(
+      tile: (list, index) => ShelfTile(
         key: ValueKey('online-playlist-${list.id}'),
-        title: list.name,
-        detail: '${list.count} 首',
-        leading: SocialImage(list.cover, size: 56, person: false),
-        trailing: charts
-            ? Text(
-                '${lists.indexOf(list) + 1}',
-                style: mono(20, color: colors.muted),
-              )
-            : null,
-        onTap: onOpen != null
+        name: list.name,
+        image: list.cover,
+        caption: list.count > 0 ? '${list.count} 首' : '',
+        onOpen: onOpen != null
             ? () => onOpen!(list)
             : () => openSocial(
                 context,
@@ -290,11 +397,10 @@ class _CloudLikesPageState extends State<CloudLikesPage> {
       if (!mounted || serial != generation) return;
       final incoming = viewer == null
           ? <StudioTrack>[]
-          : await api.likedTracks(viewer.id);
+          : await widget.studio.favoriteTracks(viewer.id);
       if (!mounted || serial != generation) return;
       guest = viewer == null;
       songs = incoming;
-      widget.studio.setCloudFavorites(incoming);
     } catch (failure) {
       if (mounted && serial == generation) error = failure;
     } finally {
@@ -356,7 +462,7 @@ class _CloudLikesPageState extends State<CloudLikesPage> {
                                     context,
                                     QrAccountPage(
                                       onAccountChanged:
-                                          widget.studio.refreshLibrary,
+                                          widget.studio.refreshAccount,
                                       call: widget.studio.backend.runFeature,
                                     ),
                                   );

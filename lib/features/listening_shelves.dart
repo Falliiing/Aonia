@@ -27,13 +27,7 @@ extension ListeningShelves on SocialApi {
   }
 
   Future<SocialPage<StudioTrack>> recentTracks() async {
-    final body = await _body(NeteaseEndpoint.recordRecentSong, {'limit': 100});
-    return SocialPage([
-      for (final item in _list(_map(body['data'])['list']))
-        if (StudioTrack.fromCloud(_map(item)['data'])
-            case final StudioTrack song)
-          song,
-    ]);
+    return SocialPage([for (final row in await footprints()) row.track]);
   }
 
   Future<SocialPage<StudioTrack>> cloudTracks(int offset) async {

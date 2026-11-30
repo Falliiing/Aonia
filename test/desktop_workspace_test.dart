@@ -21,8 +21,8 @@ void main() {
       'http://p1.music.126.net/same/12.jpg?param=180y180',
     ).map(Uri.parse).toList();
     expect(urls.map((url) => url.host), [
-      'p1.music.126.net',
       'p3.music.126.net',
+      'p1.music.126.net',
       'p4.music.126.net',
     ]);
     expect(
@@ -129,7 +129,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(find.text('私人 FM'), findsOneWidget);
+      expect(find.text('登录后查看私人 FM'), findsOneWidget);
+      expect(find.text('个人心动'), findsWidgets);
       expect(keyed('nav-5'), findsOneWidget);
       await tapKey(tester, 'search');
       expect(keyed('search-input'), findsOneWidget);
@@ -209,7 +210,7 @@ void main() {
   );
 
   testWidgets(
-    'timeline lens springs in, strains under drag and disappears on exit',
+    'timeline stays thin on hover and press; only a drag reveals the lens',
     (tester) async {
       final backend = TestStudio();
       await launch(tester, backend, size: const Size(1180, 780));
@@ -230,24 +231,24 @@ void main() {
       await tester.pump();
       expect(painter().presence, 0);
       await tester.pump(const Duration(milliseconds: 40));
-      expect(painter().presence, inExclusiveRange(0, 1));
-      await tester.pumpAndSettle();
-      expect(painter().presence, 1);
+      expect(painter().presence, 0);
       await mouse.down(point);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(painter().presence, 0);
       await mouse.moveBy(const Offset(22, 0));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(painter().presence, inExclusiveRange(0, 1));
       await mouse.moveBy(const Offset(42, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 65));
       expect(painter().strain, greaterThan(0));
       await mouse.up();
-      await tester.pumpAndSettle();
-      expect(backend.output.calls.last, startsWith('seek:'));
-      await mouse.moveTo(Offset.zero);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pump(const Duration(milliseconds: 60));
       expect(painter().presence, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
+      expect(backend.output.calls.last, startsWith('seek:'));
       expect(painter().presence, 0);
       expect(painter().strain, 0);
       await mouse.removePointer();

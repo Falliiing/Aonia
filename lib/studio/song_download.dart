@@ -9,7 +9,11 @@ import '../features/service.dart';
 import 'controller.dart';
 import 'track.dart';
 
-Future<String?> downloadSong(StudioController studio, StudioTrack track) async {
+Future<String?> downloadSong(
+  StudioController studio,
+  StudioTrack track, {
+  Directory? directory,
+}) async {
   final reply = FeatureReply(
     await studio.backend.runFeature(NeteaseEndpoint.songDownloadUrlV1, {
       'id': track.remoteId,
@@ -33,18 +37,22 @@ Future<String?> downloadSong(StudioController studio, StudioTrack track) async {
     RegExp(r'[<>:"/\\|?*\x00-\x1f]'),
     '_',
   );
-  final name = '${String.fromCharCodes(base.runes.take(100))}.$format';
+  final name =
+      '${String.fromCharCodes(base.runes.take(100))}${directory == null ? '' : ' (${track.remoteId})'}.$format';
   if (Platform.isAndroid) {
     await const MethodChannel('aonia/download')
         .invokeMethod<void>('save', {'url': url, 'name': name});
     return '已加入系统下载';
   }
-  final destination = await getSaveLocation(suggestedName: name);
-  if (destination == null) return null;
-  final target = File(destination.path),
-      stage = File(
-        '${destination.path}.${DateTime.now().microsecondsSinceEpoch}.part',
-      );
+  final path = directory == null
+      ? (await getSaveLocation(suggestedName: name))?.path
+      : File.fromUri(directory.uri.resolveUri(Uri(pathSegments: [name]))).path;
+  if (path == null) return null;
+  final target = File(path);
+  if (directory != null && await target.exists()) {
+    throw const FeatureFailure('目标文件已存在');
+  }
+  final stage = File('$path.${DateTime.now().microsecondsSinceEpoch}.part');
   final client = http.Client();
   try {
     final request = http.Request('GET', Uri.parse(url))

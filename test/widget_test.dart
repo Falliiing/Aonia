@@ -198,10 +198,10 @@ void main() {
       await tester.drag(keyed('playback-track'), const Offset(80, 0));
       await tester.pumpAndSettle();
       expect(studio.output.calls.last, startsWith('seek:'));
-      await tester.tap(find.text('歌词'));
+      await tester.tap(keyed('sheet-cover'));
       await tester.pumpAndSettle();
       expect(find.text('海岸'), findsOneWidget);
-      await tester.tap(find.text('队列'));
+      await tester.tap(keyed('sheet-queue'));
       await tester.pumpAndSettle();
       await tester.tap(keyed('track-cloud:103').hitTestable().last);
       await tester.pumpAndSettle();
@@ -325,7 +325,7 @@ void main() {
       await launch(tester, studio);
       await tapKey(tester, 'track-cloud:101');
       await tapKey(tester, 'open-player');
-      await tester.tap(find.text('歌词'));
+      await tester.tap(keyed('sheet-cover'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(keyed('lyrics-loading'), findsOneWidget);

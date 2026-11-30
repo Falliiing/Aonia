@@ -4,6 +4,8 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'search_control.dart';
+import 'cover_shelf.dart';
 import 'feature_layout.dart';
 import 'glass_popover.dart';
 import 'nav_follower.dart';
@@ -115,7 +117,78 @@ Future<void> addToPlaylist(
   }
 }
 
-class PlaylistSidebar extends StatelessWidget {
+Future<void> managePlaylists(
+  BuildContext context,
+  StudioController studio,
+  Rect anchor,
+) async {
+  late final AccountPlaylists library;
+  try {
+    library = await studio.library;
+  } catch (error) {
+    studio.notifyUser(socialError(error));
+    return;
+  }
+  final uid = library.viewer?.id;
+  if (!context.mounted || uid == null) return;
+  final own = library.lists.where((list) => list.deletableBy(uid)).toList(),
+      selected = <String>{};
+  final choices = await glassPopover<List<SocialPlaylist>>(
+    context,
+    anchor,
+    title: '管理自建歌单',
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) => Column(
+        children: [
+          if (own.isEmpty) const SocialNotice('没有可删除的自建歌单'),
+          for (final list in own)
+            MenuLine(
+              list.name,
+              CupertinoIcons.music_note_list,
+              () => update(() {
+                if (!selected.remove(list.id)) selected.add(list.id);
+              }),
+              selected: selected.contains(list.id),
+            ),
+          if (own.isNotEmpty)
+            MenuLine(
+              '删除所选歌单（${selected.length}）',
+              CupertinoIcons.trash,
+              selected.isEmpty
+                  ? null
+                  : () => Navigator.pop(
+                      context,
+                      own.where((list) => selected.contains(list.id)).toList(),
+                    ),
+              destructive: true,
+            ),
+        ],
+      ),
+    ),
+  );
+  if (choices == null ||
+      !context.mounted ||
+      !await confirmFeature(
+        context,
+        '永久删除 ${choices.length} 张歌单：${choices.map((list) => '「${list.name}」').join('、')}',
+      )) {
+    return;
+  }
+  try {
+    final api = SocialApi(studio.backend.runFeature);
+    if ((await api.me())?.id != uid) {
+      studio.notifyUser('账号已切换，请重新选择');
+      return;
+    }
+    await api.deleteLists(choices, uid);
+    studio.refreshLibrary();
+    studio.notifyUser('已删除 ${choices.length} 张歌单');
+  } catch (error) {
+    studio.notifyUser(socialError(error));
+  }
+}
+
+class PlaylistSidebar extends StatefulWidget {
   const PlaylistSidebar({
     super.key,
     required this.studio,
@@ -128,15 +201,23 @@ class PlaylistSidebar extends StatelessWidget {
   final String? active;
   final WaterSceneLink? scene;
   @override
+  State<PlaylistSidebar> createState() => _PlaylistSidebarState();
+}
+
+class _PlaylistSidebarState extends State<PlaylistSidebar> {
+  StudioController get studio => widget.studio;
+  String filter = '';
+  PlaylistOrder order = PlaylistOrder.original;
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: studio.libraryRevision,
     builder: (context, revision, _) => FutureBuilder(
       future: studio.library,
       builder: (context, result) {
         final library = result.data,
-            lists = library?.lists ?? const <SocialPlaylist>[],
             uid = library?.viewer?.id,
             colors = palette(context);
+        final lists = order.apply(library?.lists ?? const [], filter);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -145,16 +226,65 @@ class PlaylistSidebar extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      '我的歌单',
-                      style: type(
-                        12,
-                        weight: FontWeight.w600,
-                        color: colors.muted,
+                    child: uid != null
+                        ? SearchControl(
+                            key: ValueKey(uid),
+                            id: 'sidebar-search',
+                            compact: true,
+                            collapsedLabel: '我的歌单',
+                            hint: '筛选歌单',
+                            onChanged: (value) => setState(
+                              () => filter = value.toLowerCase().trim(),
+                            ),
+                          )
+                        : Text(
+                            '我的歌单',
+                            style: type(
+                              12,
+                              weight: FontWeight.w600,
+                              color: colors.muted,
+                            ),
+                          ),
+                  ),
+                  if (uid != null) ...[
+                    Builder(
+                      builder: (button) => RoundTool(
+                        label: '歌单列表选项',
+                        icon: CupertinoIcons.ellipsis,
+                        size: 28,
+                        iconSize: 16,
+                        onTap: () async {
+                          final anchor = anchorRect(button);
+                          final next = await glassPopover<int>(
+                            context,
+                            anchor,
+                            title: '歌单列表',
+                            builder: (context) => Column(
+                              children: [
+                                for (final value in PlaylistOrder.values)
+                                  MenuLine(
+                                    value.label,
+                                    CupertinoIcons.sort_down,
+                                    () => Navigator.pop(context, value.index),
+                                    selected: order == value,
+                                  ),
+                                MenuLine(
+                                  '管理自建歌单',
+                                  CupertinoIcons.checkmark_alt_circle,
+                                  () => Navigator.pop(context, -1),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (!context.mounted || next == null) return;
+                          if (next == -1) {
+                            await managePlaylists(context, studio, anchor);
+                          } else {
+                            setState(() => order = PlaylistOrder.values[next]);
+                          }
+                        },
                       ),
                     ),
-                  ),
-                  if (uid != null)
                     Builder(
                       builder: (button) => RoundTool(
                         label: '新建歌单',
@@ -165,6 +295,7 @@ class PlaylistSidebar extends StatelessWidget {
                             createPlaylist(context, studio, anchorRect(button)),
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -187,19 +318,24 @@ class PlaylistSidebar extends StatelessWidget {
                         ),
                       )
                     : lists.isEmpty
-                    ? const SocialNotice('暂无歌单')
+                    ? Center(
+                        child: Text(
+                          filter.isEmpty ? '暂无歌单' : '没有匹配的歌单',
+                          style: type(13, color: colors.muted),
+                        ),
+                      )
                     : _PlaylistRows(
                         key: ValueKey(uid),
-                        scene: scene,
+                        scene: widget.scene,
                         count: lists.length,
                         selection: lists.indexWhere(
-                          (list) => list.id == active,
+                          (list) => list.id == widget.active,
                         ),
                         itemBuilder: (context, index) {
                           final list = lists[index];
                           void open() {
-                            if (onOpen != null) {
-                              onOpen!(list);
+                            if (widget.onOpen != null) {
+                              widget.onOpen!(list);
                               return;
                             }
                             openSocial(
@@ -246,25 +382,24 @@ class PlaylistSidebar extends StatelessWidget {
                                 menu(details.globalPosition),
                             onLongPressStart: (details) =>
                                 menu(details.globalPosition),
-                            child: SpringTap(
+                            child: CoverLink(
                               key: ValueKey('sidebar-list-${list.id}'),
-                              label: list.name,
-                              selected: active == list.id,
-                              onTap: open,
-                              hint: false,
-                              radius: 16,
-                              child: Padding(
+                              title: list.name,
+                              selected: widget.active == list.id,
+                              onOpen: open,
+                              cover: SocialImage(
+                                list.cover,
+                                size: 32,
+                                radius: 9,
+                                person: false,
+                              ),
+                              layout: (art) => Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 9,
                                 ),
                                 child: Row(
                                   children: [
-                                    SocialImage(
-                                      list.cover,
-                                      size: 32,
-                                      radius: 9,
-                                      person: false,
-                                    ),
+                                    art,
                                     const SizedBox(width: 9),
                                     Expanded(
                                       child: Text(

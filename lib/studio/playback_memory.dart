@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'storage.dart';
+import 'stream_options.dart';
 import 'track.dart';
 
 enum QueueMode {
@@ -27,6 +28,8 @@ class PlaybackMemory {
       Duration position,
       QueueMode mode,
       bool fm,
+      String quality,
+      String effect,
     })?
   >
   read() async {
@@ -36,7 +39,9 @@ class PlaybackMemory {
         return null;
       }
       final record = jsonDecode(await store.file.readAsString());
-      if (record is! Map || record['version'] != 1 || record['tracks'] is! List) {
+      if (record is! Map ||
+          record['version'] != 1 ||
+          record['tracks'] is! List) {
         return null;
       }
       final tracks = (record['tracks'] as List)
@@ -63,6 +68,12 @@ class PlaybackMemory {
                 .firstOrNull ??
             QueueMode.sequential,
         fm: current != null && record['fm'] == true,
+        quality: qualityNames.containsKey(record['quality'])
+            ? record['quality'] as String
+            : 'standard',
+        effect: effectNames.containsKey(record['effect'])
+            ? record['effect'] as String
+            : 'normal',
       );
     } on FormatException {
       return null;
@@ -76,8 +87,10 @@ class PlaybackMemory {
     StudioTrack? current,
     Duration position,
     QueueMode mode,
-    bool fm,
-  ) {
+    bool fm, {
+    String quality = 'standard',
+    String effect = 'normal',
+  }) {
     final index = queue.indexWhere((track) => track.id == current?.id);
     final start = (index - limit ~/ 2).clamp(
       0,
@@ -91,6 +104,8 @@ class PlaybackMemory {
           'position': position.inMilliseconds,
           'mode': mode.name,
           'fm': fm,
+          'quality': quality,
+          'effect': effect,
           'tracks': queue
               .skip(start)
               .take(limit)

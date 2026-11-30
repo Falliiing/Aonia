@@ -26,14 +26,14 @@ class ArtistByline extends StatelessWidget {
             context,
             anchor,
             title: '歌曲作者',
-            builder: (context) => Column(
+            width: 320,
+            builder: (context) => Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 8,
               children: [
                 for (final artist in linked)
-                  MenuLine(
-                    artist.name,
-                    CupertinoIcons.music_mic,
-                    () => Navigator.pop(context, artist),
-                  ),
+                  _ArtistTile(studio: studio, artist: artist),
               ],
             ),
           );
@@ -72,6 +72,74 @@ class ArtistByline extends StatelessWidget {
       ),
     );
   }
+}
+
+String? _portrait(Map artist) => cloudImage([
+  artist['img1v1Url'],
+  artist['avatar'],
+  artist['picUrl'],
+  artist['cover'],
+]);
+
+class _ArtistTile extends StatefulWidget {
+  const _ArtistTile({required this.studio, required this.artist});
+  final StudioController studio;
+  final ArtistCredit artist;
+  @override
+  State<_ArtistTile> createState() => _ArtistTileState();
+}
+
+class _ArtistTileState extends State<_ArtistTile> {
+  late final portrait = load();
+  Future<String?> load() async {
+    final artist = widget.artist;
+    if (artist.avatar != null) return artist.avatar;
+    if (artist.artistId == null) {
+      return (await SocialApi(widget.studio.backend.runFeature)
+              .profile(artist.userId!))
+          .avatar;
+    }
+    final reply = FeatureReply(
+      await widget.studio.backend.runFeature(NeteaseEndpoint.artistDetail, {
+        'id': artist.artistId,
+      }),
+    );
+    reply.requireSuccess();
+    final data = reply.body is Map ? reply.body['data'] : null;
+    final record = data is Map ? data['artist'] : null;
+    return record is Map ? _portrait(record) : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 86,
+    child: SpringTap(
+      label: '查看${widget.artist.name}',
+      radius: 18,
+      onTap: () => Navigator.pop(context, widget.artist),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FutureBuilder(
+              future: portrait,
+              initialData: widget.artist.avatar,
+              builder: (_, result) => SocialImage(result.data, size: 58),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              widget.artist.name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: type(13, weight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class ArtistPage extends StatefulWidget {
@@ -118,40 +186,38 @@ class _ArtistPageState extends State<ArtistPage> {
                 ? artist['name'] as String
                 : widget.credit.name;
             return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
+                Stack(
+                  alignment: Alignment.topCenter,
                   children: [
                     SocialImage(
-                      cloudImage([
-                        artist['avatar'],
-                        artist['cover'],
-                        artist['picUrl'],
-                      ]),
-                      size: 74,
-                      radius: 24,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        name,
-                        style: type(28, weight: FontWeight.w700),
-                      ),
+                      _portrait(artist) ?? widget.credit.avatar,
+                      size: 88,
                     ),
                     if (uid != null)
-                      RoundTool(
-                        key: const ValueKey('artist-account'),
-                        label: '查看个人主页',
-                        icon: CupertinoIcons.person_crop_circle,
-                        onTap: () => openSocial(
-                          context,
-                          ProfilePage(
-                            studio: widget.studio,
-                            peer: SocialUser(uid, name),
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: RoundTool(
+                          key: const ValueKey('artist-account'),
+                          label: '查看个人主页',
+                          icon: CupertinoIcons.person_crop_circle,
+                          onTap: () => openSocial(
+                            context,
+                            ProfilePage(
+                              studio: widget.studio,
+                              peer: SocialUser(uid, name),
+                            ),
                           ),
                         ),
                       ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  style: type(26, weight: FontWeight.w700),
                 ),
                 if (artist['briefDesc'] is String &&
                     (artist['briefDesc'] as String).trim().isNotEmpty)
@@ -171,9 +237,9 @@ class _ArtistPageState extends State<ArtistPage> {
                 if (result.hasError)
                   SocialNotice(
                     socialError(result.error),
-                    onAction: () => setState(
-                      () => detail = body(NeteaseEndpoint.artistDetail),
-                    ),
+                    onAction: () => setState(() {
+                      detail = body(NeteaseEndpoint.artistDetail);
+                    }),
                   ),
               ],
             );
@@ -191,8 +257,9 @@ class _ArtistPageState extends State<ArtistPage> {
             if (result.hasError) {
               return SocialNotice(
                 socialError(result.error),
-                onAction: () =>
-                    setState(() => songs = body(NeteaseEndpoint.artistTopSong)),
+                onAction: () => setState(() {
+                  songs = body(NeteaseEndpoint.artistTopSong);
+                }),
               );
             }
             final raw = result.data?['songs'];

@@ -63,10 +63,12 @@ class SocialPlaylist {
     this.cover,
     this.count, {
     this.owner,
+    this.ownerName,
     this.special = 0,
   });
   final String id, name;
   final String? owner;
+  final String? ownerName;
   final int special;
   bool writableBy(String? uid) => uid != null && owner == uid;
   bool deletableBy(String? uid) => writableBy(uid) && special == 0;
@@ -91,6 +93,11 @@ class SocialPlaylist {
       _integer(item['trackCount']),
       owner: socialId(
         item['userId'] ?? item['creatorId'] ?? _map(item['creator'])['userId'],
+      ),
+      ownerName: _text(
+        _map(item['creator'])['nickname'] ??
+            _map(item['user'])['nickname'] ??
+            item['creatorName'],
       ),
       special: _integer(item['specialType']),
     );
@@ -365,9 +372,9 @@ class SocialApi {
     );
   }
 
-  Future<List<StudioTrack>> likedTracks(String uid) async {
-    final body = await _body(NeteaseEndpoint.likelist, {'uid': uid});
-    final ids = _list(body['ids']).map(socialId).whereType<String>().toList();
+  Future<List<StudioTrack>> likedTracks(String uid) async =>
+      tracksForLikes(await likedIds(uid));
+  Future<List<StudioTrack>> tracksForLikes(List<String> ids) async {
     final songs = <StudioTrack>[];
     for (var offset = 0; offset < ids.length; offset += 100) {
       final batch = ids.skip(offset).take(100).toList();
@@ -386,6 +393,13 @@ class SocialApi {
           (order[a.id] ?? ids.length).compareTo(order[b.id] ?? ids.length),
     );
     return songs;
+  }
+
+  Future<List<String>> likedIds(String uid) async {
+    final body = await _body(NeteaseEndpoint.likelist, {'uid': uid});
+    final ids = body['ids'];
+    if (ids is! List) throw const FeatureFailure('网易云未返回喜欢列表');
+    return ids.map(socialId).whereType<String>().toSet().toList();
   }
 
   Future<void> setLiked(String uid, String song, bool liked) async {
@@ -411,6 +425,54 @@ class SocialApi {
       raw.map(StudioTrack.fromCloud).whereType<StudioTrack>().toList(),
       next: raw.length == pageSize ? offset + raw.length : null,
     );
+  }
+
+  Future<void> removeSongs(
+    SocialPlaylist playlist,
+    String uid,
+    Iterable<StudioTrack> songs,
+  ) async {
+    if (!playlist.writableBy(uid)) {
+      throw const FeatureFailure('不能修改此歌单');
+    }
+    final ids = songs.map((song) => song.remoteId).toList();
+    if (ids.isEmpty) return;
+    await _body(NeteaseEndpoint.playlistTracks, {
+      'pid': playlist.id,
+      'op': 'del',
+      'tracks': ids.join(','),
+    });
+  }
+
+  Future<void> writeEventReply(
+    SocialPost post,
+    String text, {
+    String? parent,
+  }) async {
+    if (text.trim().isEmpty) throw const FeatureFailure('请先填写回复');
+    await _body(NeteaseEndpoint.comment, {
+      't': parent == null ? 1 : 2,
+      'type': '6',
+      'id': post.id,
+      'threadId': post.threadId,
+      'commentId': ?parent,
+      'content': text.trim(),
+    });
+  }
+
+  Future<void> publishNote(String text, {StudioTrack? song}) async {
+    if (text.trim().isEmpty && song == null) {
+      throw const FeatureFailure('请先填写内容');
+    }
+    if (song != null &&
+        (!song.id.startsWith('cloud:') || socialId(song.remoteId) == null)) {
+      throw const FeatureFailure('请选择网易云单曲');
+    }
+    await _body(NeteaseEndpoint.shareResource, {
+      'type': song == null ? 'noresource' : 'song',
+      if (song != null) 'id': song.remoteId,
+      'msg': text.trim(),
+    });
   }
 
   Future<SocialPage<SocialComment>> comments(

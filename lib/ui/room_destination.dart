@@ -11,7 +11,7 @@ enum RoomDestination {
     '私信',
   )),
   profile((CupertinoIcons.person, CupertinoIcons.person_fill, '主页')),
-  fm((CupertinoIcons.heart, CupertinoIcons.heart_fill, '个人红心')),
+  fm((CupertinoIcons.heart, CupertinoIcons.heart_fill, '个人心动')),
   charts((CupertinoIcons.chart_bar, CupertinoIcons.chart_bar_fill, '排行榜')),
   podcasts((
     CupertinoIcons.antenna_radiowaves_left_right,

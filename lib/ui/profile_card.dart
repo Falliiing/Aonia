@@ -30,8 +30,34 @@ class ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final account = user, colors = palette(context);
     final radius = BorderRadius.circular(40);
-    final fallback = ColoredBox(
-      color: Color.lerp(const Color(0xff434650), colors.accent, .20)!,
+    final ground = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(const Color(0xff515366), colors.accent, .45)!,
+            const Color(0xff364855),
+            const Color(0xff26303c),
+          ],
+        ),
+      ),
+    );
+    final fallback = Stack(
+      key: const ValueKey('profile-ambient-background'),
+      fit: StackFit.expand,
+      children: [
+        ground,
+        if (account?.avatar case final String avatar)
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 32,
+              sigmaY: 32,
+              tileMode: TileMode.clamp,
+            ),
+            child: CloudArt(avatar, pixels: 96, placeholder: ground),
+          ),
+      ],
     );
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -56,6 +82,7 @@ class ProfileCard extends StatelessWidget {
                             url,
                             key: ValueKey('profile-cover-$url'),
                             placeholder: fallback,
+                            alternatives: [account?.cover],
                             pixels:
                                 (bounds.maxWidth *
                                         MediaQuery.devicePixelRatioOf(context))

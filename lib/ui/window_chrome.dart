@@ -86,8 +86,9 @@ class _WindowChromeState extends State<WindowChrome>
   @override
   Widget build(BuildContext context) {
     final colors = palette(context);
-    return ColoredBox(
-      color: colors.paper,
+    return AnimatedContainer(
+      duration: motionTime(context, 260),
+      decoration: BoxDecoration(gradient: colors.background),
       child: Column(
         children: [
           AnimatedContainer(

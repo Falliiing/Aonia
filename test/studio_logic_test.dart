@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:aonia/api/netease.dart';
@@ -10,6 +11,7 @@ import 'package:aonia/studio/track.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/studio_fixture.dart';
+import 'social_test.dart' show ok, login, viewer, peer;
 
 class _NetworkSpeaker extends TestAudio implements NetworkAudioOutput {
   final urls = <Uri>[];
@@ -26,6 +28,44 @@ void main() {
       studio = StudioController(backend);
     });
     tearDown(() => studio.dispose());
+
+    test(
+      'likes load at startup; switching accounts ignores the previous request',
+      () async {
+        final pending = Completer<Json>();
+        Json? user = viewer;
+        var delay = false;
+        backend.featureCall = (endpoint, args) async => switch (endpoint) {
+          NeteaseEndpoint.loginStatus => login(user),
+          NeteaseEndpoint.likelist when args['uid'] == '10' && delay =>
+            pending.future,
+          NeteaseEndpoint.likelist => ok({
+            'ids': [args['uid'] == '10' ? 101 : '102'],
+          }),
+          _ => throw StateError(endpoint.name),
+        };
+        await studio.initialize();
+        await Future<void>.delayed(Duration.zero);
+        expect(studio.liked(fixtureTracks.first), isTrue);
+        delay = true;
+        studio.refreshAccount();
+        await Future<void>.delayed(Duration.zero);
+        user = peer;
+        studio.refreshAccount();
+        await Future<void>.delayed(Duration.zero);
+        pending.complete(
+          ok({
+            'ids': [101],
+          }),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(studio.cloudFavoriteIds, {'cloud:102'});
+        user = null;
+        studio.refreshAccount();
+        await Future<void>.delayed(Duration.zero);
+        expect(studio.cloudFavoriteIds, isEmpty);
+      },
+    );
 
     test('rapid favorite taps serialize and a write failure does not falsify the saved state', () async {
       final track = fixtureTracks.first;
@@ -247,6 +287,52 @@ void main() {
       } finally {
         await fileOnly.close();
       }
+    });
+
+    test('entitlement fallback never replaces an active stream during an explicit switch', () async {
+      final track = fixtureTracks.first;
+      final controller = StudioController(studio);
+      void stream(String level, {bool trial = false, String? effect}) {
+        reply['body'] = {
+          'code': 200,
+          'data': [
+            {
+              'url': 'https://m1.music.126.net/track',
+              'level': level,
+              'immerseType': ?effect,
+              if (trial) 'freeTrialInfo': {'end': 30},
+            },
+          ],
+        };
+      }
+
+      stream('standard');
+      await controller.play(track, [track]);
+      await controller.seek(const Duration(seconds: 12));
+      await controller.toggle(track, [track]);
+      final before = [...output.calls];
+      stream('exhigh');
+      await controller.changeQuality('lossless');
+      expect(controller.notice, contains('未获所选音源'));
+      stream('sky', trial: true, effect: 'c51');
+      await controller.changeEffect('c51');
+      expect(controller.notice, contains('试听'));
+      stream('sky', effect: 'aac');
+      await controller.changeEffect('c51');
+      expect(output.urls, hasLength(1));
+      expect(output.calls, before);
+      expect(controller.streamLevel, 'standard');
+      expect(controller.quality, 'standard');
+      expect(controller.effect, 'normal');
+      stream('sky', effect: 'c51');
+      await controller.changeEffect('c51');
+      expect(output.urls, hasLength(2));
+      expect(controller.streamLevel, 'sky');
+      expect(controller.streamEffect, 'c51');
+      expect(controller.timeline.value.position.inSeconds, 12);
+      expect(controller.playing, isFalse);
+      controller.dispose();
+      await Future<void>.delayed(Duration.zero);
     });
   });
 }

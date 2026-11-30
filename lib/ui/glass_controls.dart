@@ -79,6 +79,7 @@ class GlassInput extends StatefulWidget {
   const GlassInput({
     super.key,
     this.controller,
+    this.focusNode,
     this.initialValue,
     this.placeholder,
     this.prefix,
@@ -98,6 +99,7 @@ class GlassInput extends StatefulWidget {
     this.textAlign = TextAlign.start,
   });
   final TextEditingController? controller;
+  final FocusNode? focusNode;
   final String? initialValue, placeholder;
   final Widget? prefix, suffix;
   final ValueChanged<String>? onChanged, onSubmitted;
@@ -112,7 +114,8 @@ class GlassInput extends StatefulWidget {
 }
 
 class _GlassInputState extends State<GlassInput> {
-  final focus = FocusNode();
+  late final ownFocus = FocusNode();
+  FocusNode get focus => widget.focusNode ?? ownFocus;
   late final own = TextEditingController(text: widget.initialValue);
   TextEditingController get controller => widget.controller ?? own;
   @override
@@ -124,14 +127,14 @@ class _GlassInputState extends State<GlassInput> {
   @override
   void didUpdateWidget(GlassInput oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled) {
+    if (oldWidget.enabled != widget.enabled || oldWidget.focusNode != widget.focusNode) {
       focus.canRequestFocus = widget.enabled;
     }
   }
 
   @override
   void dispose() {
-    focus.dispose();
+    ownFocus.dispose();
     own.dispose();
     super.dispose();
   }
@@ -164,7 +167,9 @@ class _GlassInputState extends State<GlassInput> {
                   child: Padding(
                     padding: widget.padding,
                     child: Stack(
-                      alignment: AlignmentDirectional.centerStart,
+                      alignment: widget.maxLines > 1
+                          ? AlignmentDirectional.topStart
+                          : AlignmentDirectional.centerStart,
                       children: [
                         if (widget.placeholder != null)
                           ValueListenableBuilder(
@@ -176,7 +181,8 @@ class _GlassInputState extends State<GlassInput> {
                                   duration: motionTime(context, 140),
                                   child: Text(
                                     widget.placeholder!,
-                                    maxLines: 1,
+                                    maxLines: widget.maxLines,
+                                    textAlign: widget.textAlign,
                                     overflow: TextOverflow.ellipsis,
                                     style: type(16, color: colors.muted),
                                   ),
@@ -238,19 +244,33 @@ class _GlassInputState extends State<GlassInput> {
 }
 
 class GlassPage extends StatelessWidget {
-  const GlassPage({super.key, required this.child, required this.color});
+  const GlassPage({
+    super.key,
+    required this.child,
+    required this.color,
+    this.embedded = false,
+  });
   final Widget child;
   final Color color;
+  final bool embedded;
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: color,
-    child: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: MediaQuery.removeViewInsets(
-        context: context,
-        removeBottom: true,
-        child: child,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => embedded
+      ? child
+      : AnimatedContainer(
+          duration: motionTime(context, 260),
+          decoration: BoxDecoration(
+            color: color,
+            gradient: palette(context).background,
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: MediaQuery.removeViewInsets(
+              context: context,
+              removeBottom: true,
+              child: child,
+            ),
+          ),
+        );
 }

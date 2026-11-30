@@ -1,0 +1,242 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:aonia/api/netease.dart';
+import 'package:aonia/features/social.dart';
+import 'package:aonia/studio/controller.dart';
+import 'package:aonia/studio/lyrics.dart';
+import 'package:aonia/studio/recent_history.dart';
+import 'package:aonia/studio/system_playback.dart';
+import 'package:aonia/ui/lyric_view.dart';
+import 'package:aonia/ui/profile_card.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'social_test.dart' show login, ok, viewer;
+import 'support/studio_fixture.dart';
+import 'widget_test.dart' show keyed, launch, tapKey;
+
+class _Frames implements SystemTransport {
+  final frames = <MediaFrame>[];
+  @override
+  void publish(MediaFrame frame) => frames.add(frame);
+}
+
+void main() {
+  test('known stock cover never wins over a genuine URL, ID or outer profile field', () {
+    const stock =
+        'https://p1.music.126.net/a/109951162868128395.jpg?param=128y128';
+    const real = 'https://p4.music.126.net/b/109951162868128396.jpg';
+    final input = {
+      'userId': 10,
+      'backgroundUrl': stock,
+      'backgroundImgIdStr': '109951162868128395',
+    };
+    expect(profileBackground(input), isNull);
+    expect(profileBackground({...input, 'backgroundImageUrl': real}), real);
+    expect(
+      profileBackground({...input, 'backgroundImgId': 789}),
+      endsWith('/789.jpg'),
+    );
+    expect(
+      SocialUser.parse(input, detail: {'backgroundUrl': real})!.cover,
+      real,
+    );
+  });
+
+  testWidgets(
+    'a profile without a published cover has a deliberate ambient background',
+    (tester) async {
+      await tester.pumpWidget(
+        const CupertinoApp(
+          home: Center(
+            child: ProfileCard(user: SocialUser('10', '海盐'), onArchive: null),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(keyed('profile-ambient-background'), findsOneWidget);
+    },
+  );
+
+  test('hidden history persists for one account and a newer upstream play is visible', () async {
+    final root = await Directory.systemTemp.createTemp('aonia-history-');
+    addTearDown(() => root.delete(recursive: true));
+    final rows = [for (final track in fixtureTracks) HeardTrack(track, 100)];
+    final history = RecentHistory(root);
+    await Future.wait([
+      history.remove('10', rows.first),
+      history.remove('10', rows.last),
+    ]);
+    final restored = RecentHistory(root);
+    expect(await restored.visible('10', rows), [rows[1]]);
+    expect(await restored.visible('21', rows), rows);
+    final replay = HeardTrack(rows.first.track, 101);
+    expect(await restored.visible('10', [replay, ...rows]), [replay, rows[1]]);
+  });
+
+  test(
+    'system media shares transport and ignores late art from the previous song',
+    () async {
+      final firstArt = Completer<Uri?>(), nextArt = Completer<Uri?>();
+      final backend = TestStudio()
+        ..readArt = (song, _) =>
+            song == fixtureTracks.first ? firstArt.future : nextArt.future;
+      final studio = StudioController(backend), recorder = _Frames();
+      final bridge = SystemPlayback(studio, recorder);
+      final handler = AndroidTransport()..studio = studio;
+      addTearDown(() {
+        bridge.dispose();
+        studio.dispose();
+      });
+      await studio.initialize();
+      await studio.play(fixtureTracks.first, fixtureTracks);
+      handler.publish(recorder.frames.last);
+      expect(handler.mediaItem.value?.duration, fixtureTracks.first.duration);
+      expect(
+        handler.playbackState.value.controls.map((control) => control.action),
+        [MediaAction.skipToPrevious, MediaAction.pause, MediaAction.skipToNext],
+      );
+      await handler.skipToNext();
+      nextArt.complete(Uri.file('/second.jpg'));
+      await Future<void>.delayed(Duration.zero);
+      firstArt.complete(Uri.file('/first.jpg'));
+      await Future<void>.delayed(Duration.zero);
+      expect(recorder.frames.last.art?.path, '/second.jpg');
+      expect(recorder.frames.last.id, fixtureTracks[1].id);
+      await handler.pause();
+      await handler.pause();
+      expect(
+        backend.output.calls.where((event) => event == 'pause'),
+        hasLength(1),
+      );
+      await handler.seek(const Duration(seconds: 12));
+      handler.publish(recorder.frames.last);
+      expect(
+        handler.playbackState.value.updatePosition,
+        const Duration(seconds: 12),
+      );
+      expect(handler.playbackState.value.playing, false);
+      await handler.play();
+      expect(studio.playing, true);
+    },
+  );
+
+  testWidgets(
+    'current lyric moves left and grows without changing row layout or adding a scrollbar',
+    (tester) async {
+      const lines = [
+        LyricLine(Duration.zero, '第一行'),
+        LyricLine(Duration(seconds: 3), '第二行'),
+      ];
+      Widget view(int active) => CupertinoApp(
+        home: Center(
+          child: SizedBox(
+            width: 420,
+            height: 300,
+            child: SyncedLyrics(lines: lines, active: active, onSeek: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpWidget(view(0));
+      await tester.pumpAndSettle();
+      final first = find.text('第一行');
+      final activeLeft = tester.getTopLeft(first).dx,
+          activeSize = tester.getRect(first).height;
+      final rowHeight = tester.getSize(keyed('lyric-0')).height;
+      await tester.pumpWidget(view(1));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(first).dx, greaterThan(activeLeft + 5));
+      expect(tester.getRect(first).height, lessThan(activeSize));
+      expect(tester.getSize(keyed('lyric-0')).height, rowHeight);
+      expect(
+        find.descendant(
+          of: find.byType(SyncedLyrics),
+          matching: find.byType(CupertinoScrollbar),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'history menu removes locally; playlist menu confirms and only changes owned list',
+    (tester) async {
+      final writes = <Json>[];
+      final backend = TestStudio()
+        ..featureCall = (endpoint, args) async {
+          if (endpoint == NeteaseEndpoint.playlistTracks) writes.add(args);
+          return switch (endpoint) {
+            NeteaseEndpoint.loginStatus => login(viewer),
+            NeteaseEndpoint.recordRecentSong => ok({
+              'data': {
+                'list': [
+                  {'data': fixtureRecords.first, 'playTime': 123},
+                ],
+              },
+            }),
+            NeteaseEndpoint.userPlaylist => ok({
+              'playlist': [
+                {'id': 8, 'name': '自建', 'userId': 10},
+                {'id': 9, 'name': '收藏', 'userId': 21},
+              ],
+            }),
+            NeteaseEndpoint.playlistDetail => ok({
+              'playlist': {
+                'id': args['id'],
+                'name': '歌单',
+                'userId': args['id'] == '8' ? 10 : 21,
+                'tracks': fixtureRecords,
+              },
+            }),
+            _ => fixtureDiscovery(endpoint, args),
+          };
+        };
+      await launch(
+        tester,
+        backend,
+        size: const Size(1180, 800),
+        isolateHome: false,
+      );
+      Future<void> menu() async {
+        await tester.tap(
+          keyed('track-cloud:101'),
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> choose(String text) async {
+        await tester.tap(find.text(text).hitTestable().last);
+        await tester.pumpAndSettle();
+      }
+
+      await tapKey(tester, 'nav-4');
+      await menu();
+      expect(find.text('从此歌单移除'), findsNothing);
+      await choose('删除播放记录');
+      await choose('删除记录');
+      expect(keyed('track-cloud:101'), findsNothing);
+      expect(writes, isEmpty);
+      await tapKey(tester, 'sidebar-list-9');
+      await menu();
+      expect(find.text('从此歌单移除'), findsNothing);
+      expect(find.text('删除播放记录'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'sidebar-list-8');
+      await menu();
+      await choose('从此歌单移除');
+      await choose('取消');
+      expect(writes, isEmpty);
+      await menu();
+      await choose('从此歌单移除');
+      await tapKey(tester, 'feature-confirm');
+      expect(writes, [
+        {'pid': '8', 'op': 'del', 'tracks': '101'},
+      ]);
+    },
+  );
+}

@@ -4,12 +4,15 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'cloud_pages.dart';
+import 'cover_shelf.dart';
 import 'artist_page.dart';
 import 'design.dart';
 import 'feature_account.dart';
 import 'record_widgets.dart';
+import 'recent_history_actions.dart';
 import 'room_destination.dart';
 import 'social_widgets.dart';
+import 'tilt_surface.dart';
 
 class ListeningShelvesPage extends StatefulWidget {
   const ListeningShelvesPage({
@@ -17,10 +20,12 @@ class ListeningShelvesPage extends StatefulWidget {
     required this.destination,
     required this.studio,
     required this.onPlaylist,
+    this.showHeading = true,
   });
   final RoomDestination destination;
   final StudioController studio;
   final ValueChanged<SocialPlaylist> onPlaylist;
+  final bool showHeading;
   @override
   State<ListeningShelvesPage> createState() => _ListeningShelvesPageState();
 }
@@ -28,6 +33,7 @@ class ListeningShelvesPage extends StatefulWidget {
 class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
   late final api = SocialApi(widget.studio.backend.runFeature);
   PodcastStation? station;
+  int recentRevision = 0;
   @override
   Widget build(BuildContext context) {
     final dest = widget.destination,
@@ -65,28 +71,17 @@ class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
                 '这个播客暂无节目',
                 currentStation.id,
               )
-            : SocialFeed<PodcastStation>(
+            : CoverShelf<PodcastStation>(
                 key: const ValueKey('podcast-stations'),
                 bottom: bottom,
-                load: (_, _) => api.podcastStations(),
-                identity: (station) => station.id,
+                read: api.podcastStations,
                 empty: '暂无推荐播客',
-                row: (station, _) => StudioRow(
+                tile: (station, _) => ShelfTile(
                   key: ValueKey('podcast-${station.id}'),
-                  title: station.name,
-                  detail: station.host,
-                  leading: SocialImage(
-                    station.cover,
-                    size: 54,
-                    person: false,
-                    radius: 14,
-                  ),
-                  trailing: Icon(
-                    CupertinoIcons.chevron_forward,
-                    size: 15,
-                    color: palette(context).muted,
-                  ),
-                  onTap: () => setState(() => this.station = station),
+                  name: station.name,
+                  image: station.cover,
+                  caption: station.host,
+                  onOpen: () => setState(() => this.station = station),
                 ),
               ),
       _ => ValueListenableBuilder(
@@ -103,7 +98,7 @@ class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
                 ? Center(
                     child: SocialNotice(
                       socialError(result.error),
-                      onAction: studio.refreshLibrary,
+                      onAction: studio.refreshAccount,
                     ),
                   )
                 : result.data == null
@@ -116,16 +111,41 @@ class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
                         context,
                         QrAccountPage(
                           call: studio.backend.runFeature,
-                          onAccountChanged: studio.refreshLibrary,
+                          onAccountChanged: studio.refreshAccount,
                         ),
                       ),
                     ),
                   )
                 : switch (dest) {
-                    RoomDestination.fm => _PrivateFm(studio: studio, api: api),
-                    RoomDestination.recent => tracks(
-                      (_) => api.recentTracks(),
-                      '还没有播放记录',
+                    RoomDestination.fm => ListenableBuilder(
+                      listenable: studio,
+                      builder: (_, _) => _PrivateFm(studio: studio, api: api),
+                    ),
+                    RoomDestination.recent => SocialFeed<HeardTrack>(
+                      key: ValueKey((result.data!.id, recentRevision)),
+                      bottom: bottom,
+                      load: (_, _) async => SocialPage(
+                        await studio.recentHistory.visible(
+                          result.data!.id,
+                          await api.footprints(),
+                        ),
+                      ),
+                      identity: (row) => row.track.id,
+                      empty: '还没有播放记录',
+                      row: (row, rows) => TrackRow(
+                        track: row.track,
+                        order: rows.indexOf(row),
+                        studio: studio,
+                        playlist: [for (final item in rows) item.track],
+                        onlineArt: true,
+                        removal: recentRemoval(
+                          context,
+                          studio,
+                          result.data!.id,
+                          row,
+                          () => setState(() => recentRevision++),
+                        ),
+                      ),
                     ),
                     RoomDestination.cloud => tracks(
                       api.cloudTracks,
@@ -139,36 +159,36 @@ class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
     };
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(side, 12, side, 7),
-          child: Row(
-            children: [
-              if (currentStation != null) ...[
-                RoundTool(
-                  label: '返回播客',
-                  icon: CupertinoIcons.chevron_back,
-                  size: 36,
-                  onTap: () => setState(() => station = null),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: softSwap(
-                  context,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    currentStation?.name ??
-                        (dest == RoomDestination.fm ? '私人 FM' : dest.label),
-                    key: ValueKey(currentStation?.id ?? dest),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: type(30, weight: FontWeight.w700),
+        if (widget.showHeading || currentStation != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, 12, side, 7),
+            child: Row(
+              children: [
+                if (currentStation != null) ...[
+                  RoundTool(
+                    label: '返回播客',
+                    icon: CupertinoIcons.chevron_back,
+                    size: 36,
+                    onTap: () => setState(() => station = null),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: softSwap(
+                    context,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      currentStation?.name ?? dest.label,
+                      key: ValueKey(currentStation?.id ?? dest),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type(30, weight: FontWeight.w700),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         Expanded(child: softSwap(context, expand: true, child: body())),
       ],
     );
@@ -185,7 +205,9 @@ class _PrivateFm extends StatefulWidget {
 
 class _PrivateFmState extends State<_PrivateFm> {
   late Future<List<StudioTrack>> batch = widget.api.privateFm();
+  bool preview = false;
   void refresh() => setState(() {
+    preview = true;
     batch = widget.api.privateFm();
   });
   @override
@@ -217,79 +239,147 @@ class _PrivateFmState extends State<_PrivateFm> {
                   dockClearance(studio.current != null),
                 ),
                 children: [
-                  Row(
-                    children: [
-                      softSwap(
-                        context,
-                        child: RecordArt(
-                          tracks.first,
-                          key: ValueKey(tracks.first.id),
-                          backend: studio.backend,
-                          online: true,
-                          size: 108,
-                          radius: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 17),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tracks.first.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: type(21, weight: FontWeight.w700),
-                            ),
-                            ArtistByline(tracks.first, studio, size: 14),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                RoundTool(
-                                  label: '播放这组推荐',
-                                  key: const ValueKey('fm-play'),
-                                  icon: CupertinoIcons.play_fill,
-                                  fill: palette(context).ink,
-                                  color: palette(context).surface,
-                                  size: 36,
-                                  iconSize: 17,
-                                  onTap: () => studio.play(
-                                    tracks.first,
-                                    tracks,
-                                    fm: true,
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 302),
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final colors = palette(context);
+                          final live =
+                              !preview &&
+                              studio.privateFm &&
+                              studio.current != null;
+                          final song = live ? studio.current! : tracks.first;
+                          return TiltSurface(
+                            key: const ValueKey('fm-card'),
+                            child: Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: colors.surface.withValues(alpha: .84),
+                                borderRadius: BorderRadius.circular(30),
+                                border: Border.all(
+                                  color: colors.line.withValues(alpha: .55),
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: colors.ink.withValues(alpha: .06),
+                                    blurRadius: 20,
+                                    offset: const Offset(0, 6),
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                RoundTool(
-                                  label: '换一批',
-                                  key: const ValueKey('fm-refresh'),
-                                  icon: CupertinoIcons.refresh,
-                                  size: 36,
-                                  iconSize: 17,
-                                  onTap:
-                                      snapshot.connectionState ==
-                                          ConnectionState.done
-                                      ? refresh
-                                      : null,
-                                ),
-                              ],
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  softSwap(
+                                    context,
+                                    child: RecordArt(
+                                      song,
+                                      key: ValueKey(song.id),
+                                      backend: studio.backend,
+                                      online: true,
+                                      size: (box.maxWidth - 34).clamp(0, 268),
+                                      radius: 22,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 15),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          song.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: type(
+                                            21,
+                                            weight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        ArtistByline(song, studio, size: 14),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              CupertinoIcons.heart_fill,
+                                              color: colors.accent,
+                                              size: 14,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              '私人 FM',
+                                              style: type(
+                                                13,
+                                                color: colors.muted,
+                                              ),
+                                            ),
+                                            const Spacer(),
+                                            RoundTool(
+                                              label: live && studio.playing
+                                                  ? '暂停'
+                                                  : '播放',
+                                              key: const ValueKey('fm-play'),
+                                              icon: live && studio.playing
+                                                  ? CupertinoIcons.pause_fill
+                                                  : CupertinoIcons.play_fill,
+                                              fill: palette(context).ink,
+                                              color: palette(context).surface,
+                                              size: 36,
+                                              iconSize: 17,
+                                              onTap: () async {
+                                                if (live) {
+                                                  await studio.toggle(
+                                                    song,
+                                                    studio.queue,
+                                                    fm: true,
+                                                  );
+                                                } else {
+                                                  await studio.play(
+                                                    song,
+                                                    tracks,
+                                                    fm: true,
+                                                  );
+                                                }
+                                                if (mounted &&
+                                                    studio.privateFm &&
+                                                    studio.current?.id ==
+                                                        song.id) {
+                                                  setState(
+                                                    () => preview = false,
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                            const SizedBox(width: 6),
+                                            RoundTool(
+                                              label: '换一批',
+                                              key: const ValueKey('fm-refresh'),
+                                              icon: CupertinoIcons.refresh,
+                                              size: 36,
+                                              iconSize: 17,
+                                              onTap:
+                                                  snapshot.connectionState ==
+                                                      ConnectionState.done
+                                                  ? refresh
+                                                  : null,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 23),
-                  const SectionTitle('本次推荐'),
-                  for (final (index, song) in tracks.indexed)
-                    TrackRow(
-                      track: song,
-                      order: index,
-                      studio: studio,
-                      playlist: tracks,
-                      onlineArt: true,
-                      fm: true,
                     ),
+                  ),
                 ],
               ),
       );

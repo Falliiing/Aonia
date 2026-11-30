@@ -16,6 +16,7 @@ Future<T?> glassPopover<T>(
   required String title,
   required WidgetBuilder builder,
   double width = 286,
+  bool showTitle = true,
 }) {
   final navigator = Navigator.of(context),
       overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
@@ -38,9 +39,11 @@ Future<T?> glassPopover<T>(
             safe.left + 10,
             constraints.maxWidth - panelWidth - safe.right - 10,
           );
-          final bottomLimit =
-              constraints.maxHeight - safe.bottom - keyboard - 10;
           final topLimit = safe.top + 10;
+          final bottomLimit = math.max(
+            topLimit,
+            constraints.maxHeight - safe.bottom - keyboard - 10,
+          );
           final above = rect.top - topLimit > bottomLimit - rect.bottom;
           final edge = (above ? rect.top - 6 : rect.bottom + 6).clamp(
             topLimit,
@@ -82,19 +85,25 @@ Future<T?> glassPopover<T>(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(10, 5, 6, 8),
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: type(
-                                    14,
-                                    weight: FontWeight.w700,
-                                    color: palette(context).muted,
+                              if (showTitle)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    5,
+                                    6,
+                                    8,
+                                  ),
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: type(
+                                      14,
+                                      weight: FontWeight.w700,
+                                      color: palette(context).muted,
+                                    ),
                                   ),
                                 ),
-                              ),
                               builder(context),
                             ],
                           ),

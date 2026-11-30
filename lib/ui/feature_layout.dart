@@ -19,48 +19,52 @@ class FeatureFrame extends StatelessWidget {
     required this.child,
     this.trailing,
     this.onBack,
+    this.showHeading = true,
   });
   final String name;
   final Widget child;
   final Widget? trailing;
   final VoidCallback? onBack;
+  final bool showHeading;
   @override
   Widget build(BuildContext context) {
     final colors = palette(context);
     return GlassPage(
       color: colors.paper,
+      embedded: onBack != null,
       child: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
             child: Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Row(
-                    children: [
-                      RoundTool(
-                        label: '返回',
-                        icon: CupertinoIcons.chevron_back,
-                        fill: colors.surface,
-                        onTap: onBack ?? () => Navigator.maybePop(context),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: type(24, weight: FontWeight.w700),
+                if (showHeading)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      children: [
+                        RoundTool(
+                          label: '返回',
+                          icon: CupertinoIcons.chevron_back,
+                          fill: colors.surface,
+                          onTap: onBack ?? () => Navigator.maybePop(context),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: type(24, weight: FontWeight.w700),
+                            ),
                           ),
                         ),
-                      ),
-                      ?trailing,
-                    ],
+                        ?trailing,
+                      ],
+                    ),
                   ),
-                ),
                 Expanded(child: child),
               ],
             ),
@@ -71,7 +75,12 @@ class FeatureFrame extends StatelessWidget {
   }
 }
 
-Future<bool> confirmFeature(BuildContext context, String name) async =>
+Future<bool> confirmFeature(
+  BuildContext context,
+  String name, {
+  String detail = '将使用当前会话向网易云提交。',
+  String submit = '确认提交',
+}) async =>
     await Navigator.of(context).push(
       RawDialogRoute<bool>(
         barrierLabel: '取消',
@@ -106,7 +115,7 @@ Future<bool> confirmFeature(BuildContext context, String name) async =>
                         ),
                         const SizedBox(height: 9),
                         Text(
-                          '将使用当前会话向网易云提交。',
+                          detail,
                           textAlign: TextAlign.center,
                           style: type(15, color: palette(context).muted),
                         ),
@@ -121,7 +130,7 @@ Future<bool> confirmFeature(BuildContext context, String name) async =>
                               onTap: () => Navigator.pop(context, false),
                             ),
                             ActionPill(
-                              '确认提交',
+                              submit,
                               key: const ValueKey('feature-confirm'),
                               primary: true,
                               onTap: () => Navigator.pop(context, true),

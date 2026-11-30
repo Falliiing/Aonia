@@ -45,11 +45,18 @@ const cloudImageHeaders = {'Referer': 'https://music.163.com/'};
 Iterable<String> cloudImageCandidates(String? source) sync* {
   final url = officialImage(source);
   if (url == null) return;
-  yield url;
   final uri = Uri.parse(url);
-  if (!RegExp(r'^p\d+\.music\.126\.net$').hasMatch(uri.host)) return;
-  for (final host in ['p3.music.126.net', 'p4.music.126.net']) {
-    if (host != uri.host) yield uri.replace(host: host).toString();
+  if (!RegExp(r'^p\d+\.music\.126\.net$').hasMatch(uri.host)) {
+    yield url;
+    return;
+  }
+  for (final host in {
+    if (uri.host == 'p1.music.126.net') 'p3.music.126.net',
+    uri.host,
+    'p3.music.126.net',
+    'p4.music.126.net',
+  }) {
+    yield uri.replace(host: host).toString();
   }
 }
 
@@ -86,9 +93,9 @@ String? cloudImage(List<dynamic> urls, [List<dynamic> ids = const []]) {
 }
 
 class ArtistCredit {
-  const ArtistCredit(this.name, {this.artistId, this.userId});
+  const ArtistCredit(this.name, {this.artistId, this.userId, this.avatar});
   final String name;
-  final String? artistId, userId;
+  final String? artistId, userId, avatar;
   bool get linked => artistId != null || userId != null;
   static String? identifier(dynamic value) =>
       RegExp(r'^[1-9]\d{0,21}$').hasMatch('$value') ? '$value' : null;
@@ -101,6 +108,11 @@ class ArtistCredit {
             name,
             artistId: identifier(row['id']),
             userId: identifier(row['userId'] ?? row['accountId']),
+            avatar: cloudImage([
+              row['img1v1Url'],
+              row['avatar'],
+              row['picUrl'],
+            ]),
           );
   }
 
@@ -108,6 +120,7 @@ class ArtistCredit {
     'name': name,
     'id': ?artistId,
     'userId': ?userId,
+    'img1v1Url': ?avatar,
   };
 }
 
