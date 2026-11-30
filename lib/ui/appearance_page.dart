@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'appearance.dart';
 import 'design.dart';
 import 'feature_layout.dart';
+import 'liquid_surface.dart';
 
 class AppearancePage extends StatelessWidget {
   const AppearancePage({super.key});
@@ -15,6 +16,45 @@ class AppearancePage extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          Container(
+            height: 110,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(27),
+              gradient: LinearGradient(
+                colors: [
+                  model.tint.light,
+                  model.tint.dark,
+                  palette(context).fill,
+                ],
+              ),
+            ),
+            child: LiquidSurface(
+              radius: 26,
+              density: .55,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.waveform,
+                      color: palette(context).accent,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '${model.tint.label} · ${model.finish.label}',
+                      style: type(16, weight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 26),
           Text('显示模式', style: type(22, weight: FontWeight.w700)),
           const SizedBox(height: 14),
           Align(
@@ -39,7 +79,10 @@ class AppearancePage extends StatelessWidget {
                   selected: model.tint == tint,
                   onTap: () => model.change(model.brightness, tint),
                   child: Padding(
-                    padding: const EdgeInsets.all(5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -70,6 +113,21 @@ class AppearancePage extends StatelessWidget {
                   ),
                 ),
             ],
+          ),
+          const SizedBox(height: 26),
+          Text('玻璃浓度', style: type(22, weight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ModeSelector(
+              GlassFinish.values.map((finish) => finish.label).toList(),
+              model.finish.index,
+              (index) => model.change(
+                model.brightness,
+                model.tint,
+                material: GlassFinish.values[index],
+              ),
+            ),
           ),
         ],
       ),

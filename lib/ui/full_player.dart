@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'artist_page.dart';
 import 'record_widgets.dart';
 import 'sheets.dart';
 import 'window_chrome.dart';
@@ -133,12 +134,7 @@ class _FullPlayer extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: type(20, weight: FontWeight.w700),
                                 ),
-                                Text(
-                                  track.credit,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: type(13, color: colors.muted),
-                                ),
+                                ArtistByline(track, studio),
                                 ConstrainedBox(
                                   constraints: const BoxConstraints(
                                     maxWidth: 480,

@@ -2,6 +2,7 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
 
@@ -13,7 +14,7 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject& project, FlutterWindow* owner = nullptr);
   virtual ~FlutterWindow();
 
  protected:
@@ -26,9 +27,14 @@ class FlutterWindow : public Win32Window {
  private:
   // The project to run.
   flutter::DartProject project_;
+  FlutterWindow* owner_;
+  std::unique_ptr<FlutterWindow> floating_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> player_channel_;
+  flutter::EncodableValue player_state_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> account_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
   WINDOWPLACEMENT placement_{sizeof(WINDOWPLACEMENT)};
   bool fullscreen_ = false;

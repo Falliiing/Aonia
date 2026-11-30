@@ -7,6 +7,7 @@ import 'package:aonia/ui/sheets.dart';
 import 'package:aonia/ui/window_chrome.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -146,6 +147,8 @@ void main() {
   testWidgets(
     'desktop mini transport, popovers and full player stay attached to the same session',
     (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final windowCalls = <bool>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         windowChannel,
@@ -196,8 +199,12 @@ void main() {
       expect(keyed('open-player'), findsOneWidget);
       expect(windowCalls, [true, false]);
       await tapKey(tester, 'open-player');
-      expect(tester.getRect(find.byType(PlayerSheet)).left, greaterThan(170));
-      expect(tester.getRect(find.byType(PlayerSheet)).right, greaterThan(1100));
+      expect(
+        (tester.getCenter(find.byType(PlayerSheet)) - const Offset(590, 390))
+            .distance,
+        lessThan(.01),
+      );
+      expect(keyed('detach-player'), findsOneWidget);
     },
   );
 

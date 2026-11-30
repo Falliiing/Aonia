@@ -85,24 +85,62 @@ String? cloudImage(List<dynamic> urls, [List<dynamic> ids = const []]) {
   return 'https://p3.music.126.net/$hash/$number.jpg';
 }
 
+class ArtistCredit {
+  const ArtistCredit(this.name, {this.artistId, this.userId});
+  final String name;
+  final String? artistId, userId;
+  bool get linked => artistId != null || userId != null;
+  static String? identifier(dynamic value) =>
+      RegExp(r'^[1-9]\d{0,21}$').hasMatch('$value') ? '$value' : null;
+  static ArtistCredit? parse(dynamic row) {
+    if (row is! Map || row['name'] is! String) return null;
+    final name = (row['name'] as String).trim();
+    return name.isEmpty
+        ? null
+        : ArtistCredit(
+            name,
+            artistId: identifier(row['id']),
+            userId: identifier(row['userId'] ?? row['accountId']),
+          );
+  }
+
+  Map<String, dynamic> toRecord() => {
+    'name': name,
+    'id': ?artistId,
+    'userId': ?userId,
+  };
+}
+
 class StudioTrack {
   const StudioTrack({
     required this.id,
     required this.title,
     required this.artist,
-
+    this.credits = const [],
     this.album = '',
     this.duration = Duration.zero,
 
     this.art,
   });
   final String id, title, artist, album;
+  final List<ArtistCredit> credits;
   final Duration duration;
 
   final String? art;
 
   String get credit => artist.isEmpty ? '未知艺术家' : artist;
   String get remoteId => id.substring('cloud:'.length);
+  Map<String, dynamic> toRecord() => {
+    'id': remoteId,
+    'name': title,
+    'dt': duration.inMilliseconds,
+    'ar': credits.isEmpty
+        ? [
+            if (artist.isNotEmpty) {'name': artist},
+          ]
+        : credits.map((item) => item.toRecord()).toList(),
+    'al': {'name': album, 'picUrl': ?officialImage(art)},
+  };
   static StudioTrack? fromCloud(dynamic record) {
     if (record is! Map ||
         !RegExp(r'^\d+$').hasMatch('${record['id']}') ||
@@ -111,18 +149,19 @@ class StudioTrack {
       return null;
     }
     final artists = record['ar'] ?? record['artists'];
+    final credits = artists is List
+        ? artists
+              .map(ArtistCredit.parse)
+              .whereType<ArtistCredit>()
+              .toList(growable: false)
+        : const <ArtistCredit>[];
     final album = record['al'] ?? record['album'];
     final millis = int.tryParse('${record['dt'] ?? record['duration']}') ?? 0;
     return StudioTrack(
       id: 'cloud:${record['id']}',
       title: record['name'],
-      artist: artists is List
-          ? artists
-                .whereType<Map>()
-                .map((artist) => artist['name'])
-                .whereType<String>()
-                .join(' / ')
-          : '',
+      artist: credits.map((item) => item.name).join(' / '),
+      credits: credits,
       album: album is Map && album['name'] is String ? album['name'] : '',
       duration: Duration(milliseconds: millis < 0 ? 0 : millis),
 

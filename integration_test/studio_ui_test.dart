@@ -25,7 +25,10 @@ void main() {
     await tester.tap(keyed('lyric-1'));
     await tester.pumpAndSettle();
     expect(studio.output.calls, contains('seek:20000'));
-    expect(keyed('volume-track'), findsOneWidget);
+    expect(keyed('sheet-volume-track'), findsNothing);
+    await tester.tap(keyed('sheet-volume'));
+    await tester.pumpAndSettle();
+    expect(keyed('sheet-volume-track'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

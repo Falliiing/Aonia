@@ -6,6 +6,8 @@ import '../studio/backend.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'artist_page.dart';
+import 'queue_modes.dart';
 import 'cloud_art.dart';
 import 'song_tools.dart';
 import 'liquid_surface.dart';
@@ -105,12 +107,13 @@ class TrackRow extends StatelessWidget {
     required this.playlist,
     this.compact = false,
     this.onlineArt = false,
+    this.fm = false,
   });
   final StudioTrack track;
   final int order;
   final StudioController studio;
   final List<StudioTrack> playlist;
-  final bool compact, onlineArt;
+  final bool compact, onlineArt, fm;
   @override
   Widget build(BuildContext context) {
     final colors = palette(context),
@@ -128,10 +131,13 @@ class TrackRow extends StatelessWidget {
               key: ValueKey('track-${track.id}'),
               label:
                   '${active && studio.playing ? '暂停' : '播放'} ${track.title}，${track.credit}',
-              onTap: () => studio.toggle(track, playlist),
+              onTap: () => studio.toggle(track, playlist, fm: fm),
               hint: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
                     Stack(
@@ -191,12 +197,7 @@ class TrackRow extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 3),
-                          Text(
-                            track.credit,
-                            style: type(13, color: colors.muted),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          ArtistByline(track, studio),
                         ],
                       ),
                     ),
@@ -361,12 +362,7 @@ class MiniPlayer extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: type(15, weight: FontWeight.w700),
                             ),
-                            Text(
-                              current.credit,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: type(12, color: colors.muted),
-                            ),
+                            ArtistByline(current, studio, size: 12),
                           ],
                         ),
                       ),
@@ -410,6 +406,10 @@ class MiniPlayer extends StatelessWidget {
                     title: '播放队列 · ${studio.queue.length}',
                     builder: (context) => Column(
                       children: [
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: QueueModeButton(studio),
+                        ),
                         for (final track in studio.queue)
                           MenuLine(track.title, CupertinoIcons.music_note, () {
                             Navigator.pop(context);
@@ -478,7 +478,9 @@ class TransportControls extends StatelessWidget {
             size: size,
             iconSize: icon,
             icon: CupertinoIcons.forward_end_fill,
-            onTap: studio.queue.length < 2 ? null : () => studio.skip(1),
+            onTap: studio.queue.length < 2 && !studio.privateFm
+                ? null
+                : () => studio.skip(1),
           ),
         ],
       ),

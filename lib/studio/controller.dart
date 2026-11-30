@@ -1,21 +1,33 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../library/local_player.dart';
 import '../features/social.dart';
 import 'backend.dart';
+import 'playback_memory.dart';
 import 'track.dart';
+
+export 'playback_memory.dart' show QueueMode;
 
 typedef Timeline = ({Duration position, Duration total});
 
 class StudioController extends ChangeNotifier {
-  StudioController(this.backend) {
+  StudioController(this.backend, {PlaybackMemory? memory})
+    : memory = memory ?? (backend is NativeStudio ? backend.memory : null) {
+    final native = backend;
+    if (native is NativeStudio) native.onSignedOut = _signedOut;
     _events.addAll([
       backend.output.phase.listen(_onPhase, onError: _streamError),
       backend.output.position.listen((value) {
-        if (!_closed) {
+        if (!_closed && !_restored) {
           timeline.value = (position: value, total: timeline.value.total);
+          final bucket = value.inSeconds ~/ 5;
+          if (current != null && !_switching && bucket != _checkpoint) {
+            _checkpoint = bucket;
+            unawaited(flush());
+          }
         }
       }, onError: _streamError),
       backend.output.duration.listen((value) {
@@ -26,6 +38,70 @@ class StudioController extends ChangeNotifier {
     ]);
   }
   final StudioBackend backend;
+  String? _lyricId;
+  Future<String>? _lyrics;
+  Future<String> lyricsFor(StudioTrack track, {bool retry = false}) {
+    if (_lyricId != track.id || retry || _lyrics == null) {
+      _lyricId = track.id;
+      _lyrics = backend.lyrics(track);
+    }
+    return _lyrics!;
+  }
+
+  final PlaybackMemory? memory;
+  QueueMode mode = QueueMode.sequential;
+  bool privateFm = false, _restored = false;
+  int _source = 0, _checkpoint = -1;
+  final _draw = math.Random();
+  final _bag = <String>[], _history = <String>[], _reserve = <StudioTrack>[];
+  Future<void> _fmFills = Future.value();
+
+  Future<void> flush() async {
+    if (!ready || memory == null || _closed || _switching) return;
+    try {
+      await memory!.write(
+        queue,
+        current,
+        timeline.value.position,
+        mode,
+        privateFm,
+      );
+    } on Exception {
+      if (!_closed && notice != '播放记录未能保存') _say('播放记录未能保存');
+    }
+  }
+
+  void setMode(QueueMode next) {
+    if (mode == next) return;
+    mode = next;
+    _bag.clear();
+    _history.clear();
+    unawaited(flush());
+    _changed();
+  }
+
+  void _signedOut() {
+    ++_source;
+    privateFm = false;
+    _reserve.clear();
+    _bag.clear();
+    _history.clear();
+    unawaited(
+      _command(() async {
+        if (playing) await backend.output.pause();
+        queue = [];
+        current = null;
+        phase = PlaybackPhase.stopped;
+        cloudFavoriteIds.clear();
+        _restored = false;
+        timeline.value = (position: Duration.zero, total: Duration.zero);
+        await flush();
+        if (!_closed) refreshLibrary();
+        _changed();
+      }),
+    );
+  }
+
   final libraryRevision = ValueNotifier(0);
   Future<SocialUser?>? _viewer;
   Future<SocialUser?> get viewer =>
@@ -54,7 +130,7 @@ class StudioController extends ChangeNotifier {
     final output = player as QualityPlayback;
     if (output.quality == level) return;
     final track = current, position = timeline.value.position, resume = playing;
-    if (track != null) {
+    if (track != null && !_restored) {
       await output.playAtQuality(track, level);
       if (_closed) return;
       await backend.output.seek(position);
@@ -129,16 +205,29 @@ class StudioController extends ChangeNotifier {
     phase = value;
     _changed();
     if (value == PlaybackPhase.completed && !_switching) {
-      final index = queue.indexWhere((track) => track.id == current?.id);
-      if (index >= 0 && index + 1 < queue.length) {
-        unawaited(play(queue[index + 1], queue));
-      }
+      unawaited(_advance(1, natural: true));
+    }
+    if (value == PlaybackPhase.paused || value == PlaybackPhase.completed) {
+      unawaited(flush());
     }
   }
 
   Future<void> initialize() async {
     if (_closed) return;
     loadError = null;
+    final state = await memory?.read();
+    if (_closed) return;
+    if (!ready && state != null) {
+      mode = state.mode;
+      privateFm = state.fm;
+      queue = List.unmodifiable(state.queue);
+      current = state.current;
+      if (current != null) {
+        _restored = true;
+        phase = PlaybackPhase.paused;
+        timeline.value = (position: state.position, total: current!.duration);
+      }
+    }
     ready = true;
     _changed();
   }
@@ -181,65 +270,189 @@ class StudioController extends ChangeNotifier {
     });
   }
 
-  Future<void> _select(StudioTrack track, List<StudioTrack> context) async {
+  Future<void> _select(
+    StudioTrack track,
+    List<StudioTrack> context, {
+    bool? fm,
+    Duration? resumeAt,
+  }) async {
     _switching = true;
     final previous = timeline.value;
     timeline.value = (position: Duration.zero, total: track.duration);
     try {
       await backend.play(track);
       if (_closed) return;
+      _restored = false;
+      if (fm != null) {
+        privateFm = fm;
+        _reserve.clear();
+        _bag.clear();
+        _history.clear();
+      }
       current = track;
+      final latest = fm == null && privateFm ? queue : context;
       queue = List.unmodifiable(
-        context.any((item) => item.id == track.id) ? context : [track],
+        latest.any((item) => item.id == track.id) ? latest : [track],
       );
       phase = PlaybackPhase.playing;
+      if (resumeAt != null &&
+          resumeAt > Duration.zero &&
+          resumeAt < track.duration) {
+        await backend.output.seek(resumeAt);
+        if (_closed) return;
+        timeline.value = (position: resumeAt, total: track.duration);
+      }
+      _checkpoint = timeline.value.position.inSeconds ~/ 5;
       _changed();
     } catch (_) {
       if (!_closed) timeline.value = previous;
       rethrow;
     } finally {
       _switching = false;
+      unawaited(flush());
     }
   }
 
-  Future<void> play(StudioTrack track, List<StudioTrack> context) =>
-      _command(() => _select(track, context));
-  Future<void> toggle(StudioTrack track, List<StudioTrack> context) =>
-      _command(() async {
-        if (current?.id != track.id ||
-            phase == PlaybackPhase.completed ||
-            phase == PlaybackPhase.stopped) {
-          await _select(track, context);
-        } else if (playing) {
-          await backend.output.pause();
-          _onPhase(PlaybackPhase.paused);
-        } else {
-          await backend.output.resume();
-          _onPhase(PlaybackPhase.playing);
-        }
-      });
-  Future<void> skip(int direction) => _command(() async {
-    if (queue.isEmpty) return;
+  Future<void> play(
+    StudioTrack track,
+    List<StudioTrack> context, {
+    bool fm = false,
+  }) {
+    final sourceChange = !identical(context, queue) || fm;
+    ++_source;
+    return _command(
+      () => _select(track, context, fm: sourceChange ? fm : null),
+    );
+  }
+
+  Future<void> toggle(
+    StudioTrack track,
+    List<StudioTrack> context, {
+    bool fm = false,
+  }) {
+    final sourceChange = !identical(context, queue);
+    if (current?.id != track.id || fm != privateFm && sourceChange) ++_source;
+    return _command(() async {
+      if (_restored && current?.id == track.id) {
+        await _select(
+          track,
+          sourceChange ? context : queue,
+          fm: sourceChange ? fm : null,
+          resumeAt: timeline.value.position,
+        );
+      } else if (current?.id != track.id ||
+          fm != privateFm && sourceChange ||
+          phase == PlaybackPhase.completed ||
+          phase == PlaybackPhase.stopped) {
+        await _select(track, context, fm: sourceChange ? fm : null);
+      } else if (playing) {
+        await backend.output.pause();
+        _onPhase(PlaybackPhase.paused);
+      } else {
+        await backend.output.resume();
+        _onPhase(PlaybackPhase.playing);
+      }
+    });
+  }
+
+  Future<bool> _fillFm(int generation) {
+    bool valid() => !_closed && privateFm && generation == _source;
+    final task = _fmFills
+        .then<bool>((_) async {
+          if (!valid()) return false;
+          final known = queue.map((track) => track.id).toSet();
+          _reserve.removeWhere((track) => known.contains(track.id));
+          for (var attempt = 0; _reserve.isEmpty && attempt < 2; attempt++) {
+            final batch = await SocialApi(backend.runFeature).privateFm();
+            if (!valid()) return false;
+            _reserve.addAll(batch.where((track) => known.add(track.id)));
+          }
+          if (_reserve.isEmpty) throw const StudioError('暂时没有新的 FM 推荐');
+          queue = List.unmodifiable([...queue, _reserve.removeAt(0)]);
+          _changed();
+          unawaited(flush());
+          return true;
+        })
+        .catchError((Object _) {
+          if (valid()) _say('暂时没有新的 FM 推荐，点下一首可重试');
+          return false;
+        });
+    _fmFills = task.then((_) {});
+    return task;
+  }
+
+  Future<void> _advance(int direction, {bool natural = false}) async {
+    if (_closed || queue.isEmpty || current == null) return;
+    final generation = _source, previous = current!.id;
     final index = queue.indexWhere((item) => item.id == current?.id);
-    await _select(queue[(index + direction) % queue.length], queue);
-  });
+    if (index < 0) return;
+    if (privateFm && direction > 0 && (natural || index + 1 == queue.length)) {
+      final added = _fillFm(generation);
+      if (index + 1 >= queue.length && !await added) return;
+    }
+    await _command(() async {
+      if (generation != _source || previous != current?.id) return;
+      int target;
+      if (privateFm) {
+        target = index + direction;
+        if (target < 0 || target >= queue.length) return;
+      } else if (mode == QueueMode.shuffle && queue.length > 1) {
+        if (direction < 0 && _history.isNotEmpty) {
+          final id = _history.removeLast();
+          _bag.remove(previous);
+          _bag.add(previous);
+          target = queue.indexWhere((item) => item.id == id);
+        } else {
+          if (_bag.isEmpty) {
+            _bag.addAll(
+              (queue
+                  .map((item) => item.id)
+                  .where((id) => id != previous)
+                  .toSet()
+                  .toList()
+                ..shuffle(_draw)),
+            );
+          }
+          if (_bag.isEmpty) return;
+          final id = _bag.removeLast();
+          target = queue.indexWhere((item) => item.id == id);
+          _history.add(previous);
+          if (_history.length > PlaybackMemory.limit) _history.removeAt(0);
+        }
+      } else if (natural && mode == QueueMode.repeatOne) {
+        target = index;
+      } else {
+        if (natural &&
+            index + 1 == queue.length &&
+            mode == QueueMode.sequential) {
+          return;
+        }
+        target = (index + direction) % queue.length;
+      }
+      if (target >= 0) await _select(queue[target], queue);
+    });
+  }
+
+  Future<void> skip(int direction) => _advance(direction.sign);
   Future<void> seek(Duration target) => _command(() async {
     final total = timeline.value.total;
     if (current == null || total <= Duration.zero) return;
     final value = Duration(
       milliseconds: target.inMilliseconds.clamp(0, total.inMilliseconds),
     );
-    await backend.output.seek(value);
+    if (!_restored) await backend.output.seek(value);
     if (!_closed) timeline.value = (position: value, total: total);
+    await flush();
   });
   @override
   void dispose() {
+    final saved = flush();
     _closed = true;
     for (final subscription in _events) {
       unawaited(subscription.cancel());
     }
     unawaited(
-      Future.wait([_commands, _writes, ?_volumeWrite])
+      Future.wait([saved, _commands, _writes, ?_volumeWrite])
           .then((_) => backend.close()),
     );
     timeline.dispose();

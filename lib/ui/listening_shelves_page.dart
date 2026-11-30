@@ -4,6 +4,7 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'cloud_pages.dart';
+import 'artist_page.dart';
 import 'design.dart';
 import 'feature_account.dart';
 import 'record_widgets.dart';
@@ -240,12 +241,7 @@ class _PrivateFmState extends State<_PrivateFm> {
                               overflow: TextOverflow.ellipsis,
                               style: type(21, weight: FontWeight.w700),
                             ),
-                            Text(
-                              tracks.first.credit,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: type(14, color: palette(context).muted),
-                            ),
+                            ArtistByline(tracks.first, studio, size: 14),
                             const SizedBox(height: 8),
                             Row(
                               children: [
@@ -257,8 +253,11 @@ class _PrivateFmState extends State<_PrivateFm> {
                                   color: palette(context).surface,
                                   size: 36,
                                   iconSize: 17,
-                                  onTap: () =>
-                                      studio.play(tracks.first, tracks),
+                                  onTap: () => studio.play(
+                                    tracks.first,
+                                    tracks,
+                                    fm: true,
+                                  ),
                                 ),
                                 const SizedBox(width: 6),
                                 RoundTool(
@@ -289,6 +288,7 @@ class _PrivateFmState extends State<_PrivateFm> {
                       studio: studio,
                       playlist: tracks,
                       onlineArt: true,
+                      fm: true,
                     ),
                 ],
               ),

@@ -1,0 +1,146 @@
+import 'package:aonia/api/netease.dart';
+import 'package:aonia/studio/controller.dart';
+import 'package:aonia/studio/track.dart';
+import 'package:aonia/ui/artist_page.dart';
+import 'package:aonia/ui/sheets.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/studio_fixture.dart';
+import 'widget_test.dart' show launch, keyed, tapKey;
+
+void main() {
+  testWidgets(
+    'Windows card stays inside canvas, resizes from its fixed right edge and idles only after exit',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final backend = TestStudio();
+      await launch(tester, backend, size: const Size(1180, 780));
+      await tapKey(tester, 'track-cloud:101');
+      await tapKey(tester, 'open-player');
+      Rect bounds() => tester.getRect(find.byType(PlayerSheet));
+      final first = bounds();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: first.center);
+      Future<void> drag(String key, Offset delta) async {
+        final at = tester.getCenter(keyed(key));
+        await mouse.moveTo(at);
+        await mouse.down(at);
+        await mouse.moveTo(at + delta);
+        await mouse.up();
+      }
+
+      await drag('player-drag', const Offset(60, 25));
+      await tester.pumpAndSettle();
+      expect(bounds().left, closeTo(first.left + 60, 1));
+      final moved = bounds();
+      await drag('player-resize', const Offset(80, -40));
+      await tester.pumpAndSettle();
+      expect(bounds().right, closeTo(moved.right, 1));
+      expect(bounds().width, closeTo(moved.width - 80, 1));
+      await drag('player-drag', const Offset(-1400, -1020));
+      await tester.pumpAndSettle();
+      expect(bounds().left, closeTo(10, 1));
+      await mouse.moveTo(bounds().center);
+      await tester.pump(const Duration(seconds: 3));
+      expect(keyed('sheet-play'), findsOneWidget);
+      await mouse.moveTo(const Offset(1178, 774));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(keyed('sheet-play'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pumpAndSettle();
+      expect(keyed('player-controls'), findsNothing);
+      expect(keyed('quiet-cloud:101'), findsOneWidget);
+      backend.output.positions.add(const Duration(seconds: 21));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: keyed('quiet-cloud:101'),
+          matching: find.text('灯火'),
+        ),
+        findsOneWidget,
+      );
+      await mouse.moveTo(bounds().center);
+      await tester.pumpAndSettle();
+      expect(keyed('sheet-play'), findsOneWidget);
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'landscape Android has no desktop window actions or hover timeout',
+    (tester) async {
+      await launch(tester, TestStudio(), size: const Size(920, 520));
+      await tapKey(tester, 'track-cloud:101');
+      await tapKey(tester, 'open-player');
+      await tester.pump(const Duration(seconds: 3));
+      for (final id in ['player-drag', 'player-resize', 'detach-player']) {
+        expect(keyed(id), findsNothing);
+      }
+      expect(keyed('sheet-play'), findsOneWidget);
+      await tapKey(tester, 'segment-队列');
+      await tapKey(tester, 'queue-mode');
+      await tester.tap(find.text('歌单循环'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PlayerSheet>(find.byType(PlayerSheet)).studio.mode,
+        QueueMode.repeatAll,
+      );
+    },
+  );
+  testWidgets(
+    'music and account identities are distinct, account route uses the linked ID',
+    (tester) async {
+      final calls = <(NeteaseEndpoint, Json)>[];
+      final backend = TestStudio()
+        ..featureCall = (endpoint, args) async {
+          calls.add((endpoint, args));
+          return {
+            'status': 200,
+            'body': {
+              'code': 200,
+              ...switch (endpoint) {
+                NeteaseEndpoint.artistDetail => {
+                  'data': {
+                    'artist': {'id': 33, 'name': '远山'},
+                    'user': {'userId': 720},
+                  },
+                },
+                NeteaseEndpoint.userDetail => {
+                  'profile': {'userId': 720, 'nickname': '山'},
+                },
+                _ => <String, dynamic>{},
+              },
+            },
+          };
+        };
+      final studio = StudioController(backend);
+      addTearDown(studio.dispose);
+      final track = StudioTrack.fromCloud({
+        'id': 2,
+        'name': '共作',
+        'ar': [
+          {'id': 33, 'name': '远山'},
+          {'id': 44, 'name': '云'},
+        ],
+      })!;
+      await tester.pumpWidget(
+        CupertinoApp(home: Center(child: ArtistByline(track, studio))),
+      );
+      await tapKey(tester, 'byline-cloud:2');
+      await tester.tap(find.text('远山'));
+      await tester.pumpAndSettle();
+      expect(find.text('音乐人主页'), findsOneWidget);
+      expect(calls.first.$2, {'id': '33'});
+      await tapKey(tester, 'artist-account');
+      expect(
+        calls.firstWhere((entry) => entry.$1 == NeteaseEndpoint.userDetail).$2,
+        {'uid': '720'},
+      );
+    },
+  );
+}

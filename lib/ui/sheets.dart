@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 
 import '../studio/backend.dart';
 import '../studio/controller.dart';
@@ -16,7 +18,10 @@ import 'glass_popover.dart';
 import 'liquid_surface.dart';
 import 'water_scene.dart';
 import 'full_player.dart';
-import 'workspace_geometry.dart';
+import 'artist_page.dart';
+import 'floating_player.dart';
+import 'player_presence.dart';
+import 'queue_modes.dart';
 import 'record_widgets.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
@@ -33,72 +38,151 @@ Future<void> openPlayer(
       barrierLabel: '关闭面板',
       barrierColor: const Color(0x230f1420),
       transitionDuration: motionTime(context, 250),
-      transitionBuilder: (_, animation, secondary, child) => SlideTransition(
-        position: Tween(
-          begin: const Offset(0, 1),
-          end: Offset.zero,
-        ).animate(CurvedAnimation(parent: animation, curve: cleanEase)),
-        child: child,
+      transitionBuilder: (_, animation, secondary, child) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween(
+            begin: .96,
+            end: 1.0,
+          ).animate(animation.drive(CurveTween(curve: cleanEase))),
+          child: child,
+        ),
       ),
       pageBuilder: (context, animation, secondary) => SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            8,
-            4,
-            8,
-            MediaQuery.viewInsetsOf(context).bottom + 8,
+            10,
+            10,
+            10,
+            MediaQuery.viewInsetsOf(context).bottom + 10,
           ),
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              final wide = desktopWorkspace(bounds.biggest);
-              return AnimatedPadding(
-                duration: motionTime(context, 440),
-                curve: cleanEase,
-                padding: EdgeInsets.only(
-                  left: wide ? sidebarWidth(bounds.maxWidth) + 20 : 0,
-                ),
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: wide ? double.infinity : 542,
-                    ),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: math.min(
-                        bounds.maxHeight,
-                        math.min(690, MediaQuery.sizeOf(context).height * .87),
-                      ),
-                      child: PlayerSheet(studio: studio, scene: source),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
+          child: _PlayerCanvas(studio: studio, scene: source),
         ),
       ),
     ),
   );
 }
 
+class _PlayerCanvas extends StatefulWidget {
+  const _PlayerCanvas({required this.studio, this.scene});
+  final StudioController studio;
+  final WaterSceneLink? scene;
+  @override
+  State<_PlayerCanvas> createState() => _PlayerCanvasState();
+}
+
+class _PlayerCanvasState extends State<_PlayerCanvas> {
+  Rect? custom, start;
+  Offset origin = Offset.zero;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final size = bounds.biggest;
+      final desktop = const {
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+      }.contains(defaultTargetPlatform);
+      final movable = desktop && size.width >= 440 && size.height >= 320;
+      final minW = math.min(388.0, size.width),
+          minH = math.min(354.0, size.height);
+      Rect fit(Rect rect) {
+        final width = rect.width.clamp(minW, size.width),
+            height = rect.height.clamp(minH, size.height);
+        return Rect.fromLTWH(
+          rect.left.clamp(0, size.width - width),
+          rect.top.clamp(0, size.height - height),
+          width,
+          height,
+        );
+      }
+
+      final initial = Rect.fromCenter(
+        center: size.center(Offset.zero),
+        width: movable
+            ? (size.width * .79).clamp(
+                minW,
+                math.max(minW, math.min(size.width, 960.0)),
+              )
+            : math.min(size.width, 542.0),
+        height: math.min(
+          movable ? 648.0 : 690.0,
+          size.height * (movable ? .82 : .91),
+        ),
+      );
+      final rect = fit(movable ? custom ?? initial : initial);
+      void begin(DragStartDetails details) {
+        start = rect;
+        origin = details.globalPosition;
+      }
+
+      void update(DragUpdateDetails details, bool resize) {
+        final base = start;
+        if (base == null) return;
+        final delta = details.globalPosition - origin;
+        setState(
+          () => custom = resize
+              ? Rect.fromLTRB(
+                  (base.left + delta.dx).clamp(0, base.right - minW),
+                  base.top,
+                  base.right,
+                  (base.bottom + delta.dy).clamp(base.top + minH, size.height),
+                )
+              : fit(base.shift(delta)),
+        );
+      }
+
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fromRect(
+            rect: rect,
+            child: PlayerPresence(
+              enabled: desktop,
+              builder: (context, idle) => PlayerSheet(
+                studio: widget.studio,
+                scene: widget.scene,
+                idle: idle,
+                canFloat:
+                    desktop && defaultTargetPlatform == TargetPlatform.windows,
+                handle: movable
+                    ? PlayerGrip(
+                        key: const ValueKey('player-drag'),
+                        resize: false,
+                        onStart: begin,
+                        onUpdate: (details) => update(details, false),
+                        onEnd: () => start = null,
+                      )
+                    : null,
+                resize: movable
+                    ? PlayerGrip(
+                        key: const ValueKey('player-resize'),
+                        resize: true,
+                        onStart: begin,
+                        onUpdate: (details) => update(details, true),
+                        onEnd: () => start = null,
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 class _SheetHeader extends StatelessWidget {
-  const _SheetHeader(this.title, this.studio);
+  const _SheetHeader(this.title, this.studio, this.handle, this.canFloat);
   final String title;
   final StudioController studio;
+  final Widget? handle;
+  final bool canFloat;
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      const SizedBox(height: 8),
-      Container(
-        height: 4,
-        width: 34,
-        decoration: BoxDecoration(
-          color: palette(context).line,
-          borderRadius: BorderRadius.circular(4),
-        ),
-      ),
+      handle ?? const SizedBox(height: 10),
       Padding(
         padding: const EdgeInsets.fromLTRB(22, 3, 9, 3),
         child: Row(
@@ -106,6 +190,20 @@ class _SheetHeader extends StatelessWidget {
             Expanded(
               child: Text(title, style: type(21, weight: FontWeight.w700)),
             ),
+            if (canFloat)
+              RoundTool(
+                key: const ValueKey('detach-player'),
+                label: '桌面悬浮窗',
+                icon: CupertinoIcons.rectangle_on_rectangle,
+                onTap: () async {
+                  final route = ModalRoute.of(context);
+                  if (await FloatingBridge.open(context, studio) &&
+                      context.mounted &&
+                      route?.isCurrent == true) {
+                    Navigator.pop(context);
+                  }
+                },
+              ),
             RoundTool(
               label: '全屏播放',
               icon: CupertinoIcons.fullscreen,
@@ -329,9 +427,19 @@ class _SearchPageState extends State<SearchPage> {
 }
 
 class PlayerSheet extends StatefulWidget {
-  const PlayerSheet({super.key, required this.studio, this.scene});
+  const PlayerSheet({
+    super.key,
+    required this.studio,
+    this.scene,
+    this.handle,
+    this.resize,
+    this.idle = false,
+    this.canFloat = false,
+  });
   final StudioController studio;
   final WaterSceneLink? scene;
+  final Widget? handle, resize;
+  final bool idle, canFloat;
   @override
   State<PlayerSheet> createState() => _PlayerSheetState();
 }
@@ -371,15 +479,25 @@ class _PlayerSheetState extends State<PlayerSheet> {
               key: ValueKey('$mode-${mode == 2 ? 'queue' : track.id}'),
               child: switch (mode) {
                 1 => TrackLyrics(studio: studio, track: track),
-                2 => ListView.builder(
-                  itemCount: studio.queue.length,
-                  itemBuilder: (context, index) => TrackRow(
-                    track: studio.queue[index],
-                    order: index,
-                    studio: studio,
-                    playlist: studio.queue,
-                    onlineArt: true,
-                  ),
+                2 => Column(
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: QueueModeButton(studio),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: studio.queue.length,
+                        itemBuilder: (context, index) => TrackRow(
+                          track: studio.queue[index],
+                          order: index,
+                          studio: studio,
+                          playlist: studio.queue,
+                          onlineArt: true,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 _ => LayoutBuilder(
                   builder: (context, space) => Center(
@@ -411,12 +529,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        Text(
-                          track.credit,
-                          style: type(13, color: palette(context).muted),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        ArtistByline(track, studio),
                       ],
                     ),
                   ),
@@ -478,13 +591,15 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 label: '下一首',
                 icon: CupertinoIcons.forward_end_fill,
                 iconSize: 28,
-                onTap: studio.queue.length < 2 ? null : () => studio.skip(1),
+                onTap: studio.queue.length < 2 && !studio.privateFm
+                    ? null
+                    : () => studio.skip(1),
               ),
             ],
           );
           final content = Column(
             children: [
-              _SheetHeader('正在播放', studio),
+              _SheetHeader('正在播放', studio, widget.handle, widget.canFloat),
               if (wide)
                 Expanded(
                   child: Padding(
@@ -581,9 +696,119 @@ class _PlayerSheetState extends State<PlayerSheet> {
             panel: true,
             density: palette(context).dark ? .68 : .62,
             diffusion: 32,
-            child: foreground,
+            child: softSwap(
+              context,
+              expand: true,
+              lift: true,
+              child: widget.idle
+                  ? _QuietSheet(
+                      key: ValueKey('quiet-${track.id}'),
+                      studio: studio,
+                      track: track,
+                    )
+                  : Stack(
+                      key: const ValueKey('player-controls'),
+                      fit: StackFit.expand,
+                      children: [
+                        foreground,
+                        if (widget.resize != null)
+                          Positioned(left: 8, bottom: 8, child: widget.resize!),
+                      ],
+                    ),
+            ),
           );
         },
+      );
+    },
+  );
+}
+
+class _QuietSheet extends StatelessWidget {
+  const _QuietSheet({super.key, required this.studio, required this.track});
+  final StudioController studio;
+  final StudioTrack track;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final wide = box.maxWidth >= 620;
+      final size = math.min(
+        wide ? 270.0 : 174.0,
+        math.min(box.maxWidth * .34, box.maxHeight * .39),
+      );
+      final cover = RecordArt(
+        track,
+        backend: studio.backend,
+        online: true,
+        size: size,
+        radius: 26,
+      );
+      final text = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: wide
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        children: [
+          Text(
+            track.title,
+            style: type(26, weight: FontWeight.w700),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: wide ? TextAlign.left : TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          FutureBuilder(
+            future: studio.lyricsFor(track),
+            builder: (context, result) {
+              final lines = parseLyrics(result.data ?? '');
+              return ValueListenableBuilder(
+                valueListenable: studio.timeline,
+                builder: (context, value, _) {
+                  final index = activeLyric(lines, value.position);
+                  final line = index >= 0
+                      ? lines[index].text
+                      : lines.firstOrNull?.text ??
+                            (result.connectionState == ConnectionState.done
+                                ? '暂无歌词'
+                                : '');
+                  return softSwap(
+                    context,
+                    alignment: wide ? Alignment.centerLeft : Alignment.center,
+                    child: Text(
+                      line,
+                      key: ValueKey(line),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: wide ? TextAlign.left : TextAlign.center,
+                      style: type(
+                        18,
+                        color: palette(context).muted,
+                        height: 1.48,
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      );
+      return Padding(
+        padding: EdgeInsets.all(wide ? 44 : 20),
+        child: Center(
+          child: wide
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    cover,
+                    const SizedBox(width: 34),
+                    Flexible(child: text),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [cover, const SizedBox(height: 18), text],
+                ),
+        ),
       );
     },
   );
@@ -1017,7 +1242,7 @@ class TrackLyrics extends StatefulWidget {
 }
 
 class _LyricsState extends State<TrackLyrics> {
-  late Future<String> _text = widget.studio.backend.lyrics(widget.track);
+  late Future<String> _text = widget.studio.lyricsFor(widget.track);
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _text,
@@ -1041,7 +1266,10 @@ class _LyricsState extends State<TrackLyrics> {
               text: '歌词读取失败',
               action: '重试',
               onTap: () {
-                final retry = widget.studio.backend.lyrics(widget.track);
+                final retry = widget.studio.lyricsFor(
+                  widget.track,
+                  retry: true,
+                );
                 setState(() {
                   _text = retry;
                 });

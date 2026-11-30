@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'design.dart';
+import 'appearance.dart';
 import 'glass_optics.dart';
 import 'water_scene.dart';
 
@@ -130,7 +131,10 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
   Widget build(BuildContext context) {
     final colors = palette(context),
         corners = BorderRadius.circular(widget.radius);
-    final fill = colors.surface.withValues(alpha: high ? 1 : widget.density);
+    final offset = AppearanceScope.of(context)?.finish.densityOffset ?? 0;
+    final fill = colors.surface.withValues(
+      alpha: high ? 1 : (widget.density + offset).clamp(.12, .98),
+    );
     return CustomPaint(
       key: target,
       painter: high

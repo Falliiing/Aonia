@@ -4,6 +4,7 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
+import 'artist_page.dart';
 import 'cloud_art.dart';
 import 'feature_layout.dart';
 import 'record_widgets.dart';
@@ -308,11 +309,7 @@ class _SharedSongState extends State<_SharedSong> {
           style: type(26, weight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
-        Text(
-          widget.song.credit,
-          textAlign: TextAlign.center,
-          style: type(15, color: palette(context).muted),
-        ),
+        Center(child: ArtistByline(widget.song, widget.studio, size: 15)),
         const SizedBox(height: 22),
         Wrap(
           alignment: WrapAlignment.center,

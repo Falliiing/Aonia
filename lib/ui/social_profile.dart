@@ -73,10 +73,11 @@ class _ProfilePageState extends State<ProfilePage> {
     });
   }
 
-  Future<void> login() async {
+  Future<void> login({bool signedIn = false}) async {
     await openSocial(
       context,
       QrAccountPage(
+        signedIn: signedIn,
         call: widget.studio.backend.runFeature,
         onAccountChanged: widget.studio.refreshLibrary,
       ),
@@ -89,6 +90,12 @@ class _ProfilePageState extends State<ProfilePage> {
     runSpacing: 4,
     children: [
       if (widget.peer == null) ...[
+        if (user != null)
+          RoundTool(
+            label: '账号管理',
+            icon: CupertinoIcons.person_crop_circle,
+            onTap: () => login(signedIn: true),
+          ),
         RoundTool(
           key: const ValueKey('profile-settings'),
           label: '外观设置',

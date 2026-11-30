@@ -84,8 +84,8 @@ class _LyricViewState extends State<LyricView> {
                         onTap: () => widget.studio.seek(line.time!),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 9,
+                            horizontal: 16,
+                            vertical: 12,
                           ),
                           child: AnimatedDefaultTextStyle(
                             duration: motionTime(context, 230),

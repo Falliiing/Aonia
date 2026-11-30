@@ -7,6 +7,51 @@ class MusicSession {
   int _generation = 0;
   int get generation => _generation;
 
+  static const remembered = {
+    'MUSIC_U',
+    '__csrf',
+    'NMTID',
+    'deviceId',
+    'sDeviceId',
+  };
+
+  Map<String, dynamic> get snapshot {
+    if (!cookies.containsKey('MUSIC_U')) return {};
+    return {
+      for (final entry in _values.entries)
+        if (remembered.contains(entry.key))
+          entry.key: {
+            'value': entry.value.value,
+            'until': entry.value.until?.millisecondsSinceEpoch,
+          },
+    };
+  }
+
+  void restoreSnapshot(Map<String, dynamic> snapshot) {
+    clear();
+    for (final name in remembered) {
+      final item = snapshot[name];
+      if (item is! Map || item['value'] is! String) continue;
+      final String value = item['value'];
+      final expiry = item['until'];
+      if (value.isEmpty ||
+          value.length > 16384 ||
+          (expiry != null &&
+              (expiry is! int ||
+                  expiry <= now().millisecondsSinceEpoch ||
+                  expiry > 8640000000000000))) {
+        continue;
+      }
+      _values[name] = (
+        value: value,
+        until: expiry == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(expiry, isUtc: true),
+      );
+    }
+    if (!_values.containsKey('MUSIC_U')) _values.clear();
+  }
+
   Map<String, String> get cookies {
     final time = now();
     _values.removeWhere(

@@ -89,6 +89,13 @@ class NeteaseMusic {
       Set.unmodifiable(_handlers.keys);
   Map<String, String> get sessionCookies =>
       Map.unmodifiable(_transport.session.cookies);
+  Future<void> Function(Json)? persistSession;
+  Json get sessionSnapshot => _transport.session.snapshot;
+  void restoreSnapshot(Json snapshot) {
+    _transport.clear();
+    _transport.session.restoreSnapshot(snapshot);
+  }
+
   void restoreSession(Map<String, String> cookies) {
     _transport.clear();
     _transport.session.restore(cookies);
@@ -157,6 +164,10 @@ class NeteaseMusic {
       return error.result;
     } on FormatException {
       return failure(400, '参数或响应格式无效');
+    } finally {
+      if (!_closed && persistSession != null) {
+        await persistSession!(sessionSnapshot);
+      }
     }
   }
 

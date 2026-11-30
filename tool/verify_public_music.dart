@@ -62,6 +62,21 @@ Future<void> main() async {
       return file != null &&
           image.decodeImage(await File.fromUri(file).readAsBytes()) != null;
     });
+    await check(
+      'artist ID resolves to musician page and public top songs',
+      () async {
+        final id = song?.credits.firstOrNull?.artistId;
+        if (id == null) return false;
+        final detail = await service.call(NeteaseEndpoint.artistDetail, {
+          'id': id,
+        });
+        final top = await service.call(NeteaseEndpoint.artistTopSong, {
+          'id': id,
+        });
+        return '${detail['body']?['data']?['artist']?['id']}' == id &&
+            (top['body']?['songs'] as List?)?.isNotEmpty == true;
+      },
+    );
     for (final recent in [false, true]) {
       await check(
         recent ? 'recent comments' : 'hot comments',

@@ -9,6 +9,8 @@ import '../features/social.dart';
 import '../library/local_player.dart';
 import '../library/native_audio.dart';
 import 'album_art_cache.dart';
+import 'playback_memory.dart';
+import 'storage.dart';
 import 'track.dart';
 
 abstract interface class StudioBackend {
@@ -37,11 +39,14 @@ class NativeStudio implements StudioBackend, QualityPlayback {
     Directory directory,
     this.output, {
     this.online,
+    this.memory,
     AlbumArtCache? albumArt,
   }) : _art = albumArt ?? AlbumArtCache(directory);
   @override
   final AudioOutput output;
   final NeteaseMusic Function()? online;
+  final PlaybackMemory? memory;
+  void Function()? onSignedOut;
   final AlbumArtCache _art;
   final _verificationKey = Object();
   NeteaseMusic? _service;
@@ -57,10 +62,15 @@ class NativeStudio implements StudioBackend, QualityPlayback {
     NeteaseEndpoint endpoint,
     Json parameters, {
     String? verification,
-  }) => runZoned(
-    () => _cloud.call(endpoint, parameters),
-    zoneValues: {_verificationKey: verification},
-  );
+  }) => runZoned(() async {
+    final reply = await _cloud.call(endpoint, parameters);
+    if (endpoint == NeteaseEndpoint.logout &&
+        reply['body'] is Map &&
+        reply['body']['code'] == 200) {
+      onSignedOut?.call();
+    }
+    return reply;
+  }, zoneValues: {_verificationKey: verification});
 
   @override
   Future<void> favorite(StudioTrack track, bool liked) async {
@@ -158,5 +168,20 @@ class StudioError implements Exception {
   final String message;
 }
 
-Future<StudioBackend> openStudio() async =>
-    NativeStudio(await getApplicationSupportDirectory(), NativeAudioOutput());
+Future<NativeStudio> openStudio({Directory? storage}) async {
+  final directory = storage ?? await getApplicationSupportDirectory();
+  final studio = NativeStudio(
+    directory,
+    NativeAudioOutput(),
+    memory: PlaybackMemory(directory),
+  );
+  try {
+    if (Platform.isWindows || Platform.isAndroid) {
+      await SessionVault(directory).attach(studio._cloud);
+    }
+    return studio;
+  } catch (_) {
+    await studio.close();
+    rethrow;
+  }
+}

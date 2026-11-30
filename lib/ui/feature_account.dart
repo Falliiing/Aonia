@@ -9,9 +9,15 @@ import 'design.dart';
 import 'feature_layout.dart';
 
 class QrAccountPage extends StatefulWidget {
-  const QrAccountPage({super.key, required this.call, this.onAccountChanged});
+  const QrAccountPage({
+    super.key,
+    required this.call,
+    this.onAccountChanged,
+    this.signedIn = false,
+  });
   final FeatureCall call;
   final VoidCallback? onAccountChanged;
+  final bool signedIn;
   @override
   State<QrAccountPage> createState() => _QrAccountPageState();
 }
@@ -27,6 +33,7 @@ class _QrAccountPageState extends State<QrAccountPage>
   @override
   void initState() {
     super.initState();
+    if (widget.signedIn) phase = QrPhase.authorized;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -117,7 +124,7 @@ class _QrAccountPageState extends State<QrAccountPage>
 
   @override
   Widget build(BuildContext context) => FeatureFrame(
-    name: '扫码登录',
+    name: phase == QrPhase.authorized ? '账号' : '扫码登录',
     child: Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),

@@ -19,6 +19,7 @@ import 'ui/room_destination.dart';
 import 'ui/sidebar_chrome.dart';
 import 'ui/listening_shelves_page.dart';
 import 'ui/window_chrome.dart';
+import 'ui/floating_player.dart';
 import 'ui/record_widgets.dart';
 import 'ui/sheets.dart';
 import 'ui/social_messages.dart';
@@ -28,6 +29,12 @@ import 'ui/water_scene.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const AoniaApp());
+}
+
+@pragma('vm:entry-point')
+void floatingMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const FloatingPlayerApp());
 }
 
 class AoniaApp extends StatefulWidget {
@@ -88,7 +95,8 @@ class _ListeningRoom extends StatefulWidget {
   State<_ListeningRoom> createState() => _ListeningRoomState();
 }
 
-class _ListeningRoomState extends State<_ListeningRoom> {
+class _ListeningRoomState extends State<_ListeningRoom>
+    with WidgetsBindingObserver {
   final _scene = WaterSceneLink();
   StudioController? _studio;
   SocialPlaylist? _collection;
@@ -101,7 +109,13 @@ class _ListeningRoomState extends State<_ListeningRoom> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) unawaited(_studio?.flush());
   }
 
   Future<void> _start() async {
@@ -151,6 +165,10 @@ class _ListeningRoomState extends State<_ListeningRoom> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_studio case final StudioController studio) {
+      FloatingBridge.release(studio);
+    }
     _timer?.cancel();
     _studio?.removeListener(_changed);
     _studio?.dispose();
@@ -191,7 +209,9 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                         186.0,
                         260.0,
                       );
-                      const railTop = 73.0;
+                      final brandInCaption = BrandInCaption.of(context);
+                      final brandSpace = brandInCaption ? 0.0 : 44.0;
+                      final railTop = 73.0 + brandSpace;
                       final desktopItems = morph >= .5;
                       final destinations = desktopItems
                           ? RoomDestination.desktop
@@ -233,30 +253,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                                         ),
                                         child: Row(
                                           children: [
-                                            Expanded(
-                                              child: Row(
-                                                children: [
-                                                  Icon(
-                                                    CupertinoIcons.music_note_2,
-                                                    color: colors.accent,
-                                                    size: 27,
-                                                  ),
-                                                  const SizedBox(width: 5),
-                                                  Flexible(
-                                                    child: Text(
-                                                      'Aonia',
-                                                      style: type(
-                                                        24,
-                                                        weight: FontWeight.w800,
-                                                      ),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
+                                            const Spacer(),
                                             if (morph > 0)
                                               Opacity(
                                                 opacity: morph,
@@ -389,7 +386,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                           ),
                           if (ready && morph > 0) ...[
                             Positioned(
-                              top: 10,
+                              top: 10 + brandSpace,
                               bottom: 12,
                               left: 12 - (1 - morph) * railWidth,
                               width: railWidth,
@@ -401,7 +398,7 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                               ),
                             ),
                             Positioned(
-                              top: 17,
+                              top: 17 + brandSpace,
                               height: 50,
                               left: 20 - (1 - morph) * railWidth,
                               width: railWidth - 16,
@@ -524,6 +521,12 @@ class _ListeningRoomState extends State<_ListeningRoom> {
                                     ),
                             ),
                           ),
+                          if (!brandInCaption)
+                            const Positioned(
+                              left: 18,
+                              top: 14,
+                              child: IgnorePointer(child: WindowBrand()),
+                            ),
                           if (ready)
                             Positioned.fromRect(
                               key: const ValueKey('workspace-nav'),

@@ -9,6 +9,7 @@ import 'package:aonia/studio/backend.dart';
 import 'package:aonia/ui/record_widgets.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,21 +156,32 @@ void main() {
         if (keyed('mini-glass').evaluate().isNotEmpty) break;
       }
       await until(keyed('open-player'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
       for (final dark in [false, true]) {
         tester.binding.platformDispatcher.platformBrightnessTestValue = dark
             ? Brightness.dark
             : Brightness.light;
         await shot('public-bar-${dark ? "dark" : "light"}');
         await tester.tap(keyed('open-player'));
+        await mouse.moveTo(tester.view.physicalSize.center(Offset.zero));
         await until(keyed('segment-歌词'));
         await tester.tap(keyed('segment-歌词'));
         await until(keyed('lyrics-lines'));
         await shot('public-sheet-${dark ? "dark" : "light"}');
+        await mouse.moveTo(Offset.zero);
+        for (var tick = 0; tick < 20; tick++) {
+          await advance();
+        }
+        await shot('public-quiet-${dark ? "dark" : "light"}');
+        await mouse.moveTo(tester.view.physicalSize.center(Offset.zero));
+        await until(keyed('close-sheet'));
         await tester.tap(keyed('close-sheet'));
         for (var n = 0; n < 5; n++) {
           await advance();
         }
       }
+      await mouse.removePointer();
       await tester.pumpWidget(const SizedBox.shrink());
     },
     timeout: const Timeout(Duration(minutes: 3)),

@@ -7,6 +7,34 @@ import 'design.dart';
 
 const windowChannel = MethodChannel('aonia/window');
 
+class WindowBrand extends StatelessWidget {
+  const WindowBrand({super.key, this.compact = false});
+  final bool compact;
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(
+        CupertinoIcons.music_note_2,
+        size: compact ? 18 : 24,
+        color: palette(context).accent,
+      ),
+      const SizedBox(width: 6),
+      Text('Aonia', style: type(compact ? 16 : 22, weight: FontWeight.w700)),
+    ],
+  );
+}
+
+class BrandInCaption extends InheritedWidget {
+  const BrandInCaption({super.key, required this.shown, required super.child});
+  final bool shown;
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BrandInCaption>()?.shown ??
+      false;
+  @override
+  bool updateShouldNotify(BrandInCaption oldWidget) => shown != oldWidget.shown;
+}
+
 class WindowChrome extends StatefulWidget {
   const WindowChrome({super.key, required this.child});
   final Widget child;
@@ -73,7 +101,13 @@ class _WindowChromeState extends State<WindowChrome>
                     behavior: HitTestBehavior.opaque,
                     onPanStart: (_) => windowChannel.invokeMethod('drag'),
                     onDoubleTap: () => windowChannel.invokeMethod('maximize'),
-                    child: const SizedBox.expand(),
+                    child: const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: EdgeInsets.only(left: 17),
+                        child: WindowBrand(compact: true),
+                      ),
+                    ),
                   ),
                 ),
                 for (final tool in [
@@ -99,7 +133,10 @@ class _WindowChromeState extends State<WindowChrome>
               ],
             ),
           ),
-          Expanded(key: const ValueKey('window-content'), child: widget.child),
+          Expanded(
+            key: const ValueKey('window-content'),
+            child: BrandInCaption(shown: available, child: widget.child),
+          ),
         ],
       ),
     );
