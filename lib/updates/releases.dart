@@ -10,7 +10,7 @@ import '../studio/storage.dart';
 
 const appVersion = String.fromEnvironment(
   'FLUTTER_BUILD_NAME',
-  defaultValue: '1.3.3',
+  defaultValue: '1.4.0',
 );
 const releasesPage = 'https://github.com/coferkim/Aonia/releases/latest';
 final _latest = Uri.https(
