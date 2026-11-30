@@ -1,5 +1,4 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/services.dart';
 
 import '../updates/releases.dart';
 import 'design.dart';
@@ -13,9 +12,6 @@ class ReleaseScope extends InheritedWidget {
   @override
   bool updateShouldNotify(ReleaseScope oldWidget) => oldWidget.model != model;
 }
-
-Future<void> _openRelease() =>
-    const MethodChannel('aonia/window').invokeMethod<void>('openReleases');
 
 Future<void> showReleaseNotice(BuildContext context, ReleaseUpdates model) =>
     Navigator.of(context).push<void>(
@@ -107,16 +103,12 @@ class _ReleaseNoticeState extends State<_ReleaseNotice> {
         style: type(16, color: palette(context).muted),
       ),
       const SizedBox(height: 18),
+      _UpdateControls(model: widget.model),
+      const SizedBox(height: 10),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          ActionPill(
-            '查看新版',
-            primary: true,
-            icon: CupertinoIcons.arrow_up_right,
-            onTap: busy ? null : () => act(_openRelease),
-          ),
           ActionPill(
             '30 天不再提示',
             key: const ValueKey('release-snooze'),
@@ -135,6 +127,116 @@ class ReleaseSettings extends StatefulWidget {
   final ReleaseUpdates model;
   @override
   State<ReleaseSettings> createState() => _ReleaseSettingsState();
+}
+
+class _UpdateControls extends StatelessWidget {
+  const _UpdateControls({required this.model});
+  final ReleaseUpdates model;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model.transfer,
+    builder: (context, _) {
+      final transfer = model.transfer, colors = palette(context);
+      if (transfer.platform == null) {
+        return Text('此平台暂不支持应用内安装', style: type(14, color: colors.muted));
+      }
+      final total = transfer.total, received = transfer.received;
+      final fraction = total == null || total == 0
+          ? null
+          : (received / total).clamp(0.0, 1.0);
+      final phase = transfer.phase;
+      final message = switch (phase) {
+        TransferPhase.idle => null,
+        TransferPhase.resolving => '正在获取官方校验信息…',
+        TransferPhase.downloading =>
+          '已下载 ${(received / 1048576).toStringAsFixed(1)}${total == null ? '' : ' / ${(total / 1048576).toStringAsFixed(1)}'} MB',
+        TransferPhase.verifying => '正在校验安装包…',
+        TransferPhase.ready => '安装包已验证',
+        TransferPhase.installing =>
+          transfer.platform == UpdatePlatform.android ? '等待系统安装确认' : '正在准备重启…',
+        TransferPhase.handedOff => '安装已交由系统处理',
+        TransferPhase.failed => transfer.error ?? '更新未完成，请重试',
+      };
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 6),
+          ModeSelector(
+            [for (final route in DownloadRoute.values) route.label],
+            transfer.route.index,
+            (index) => transfer.choose(DownloadRoute.values[index]),
+            enabled: !transfer.busy,
+          ),
+          const SizedBox(height: 8),
+          if (phase == TransferPhase.downloading && fraction != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                height: 5,
+                color: colors.fill,
+                alignment: Alignment.centerLeft,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: fraction),
+                  duration: motionTime(context, 140),
+                  builder: (_, value, _) => FractionallySizedBox(
+                    widthFactor: value,
+                    child: ColoredBox(
+                      color: colors.accent,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (message != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Semantics(
+                liveRegion: phase != TransferPhase.downloading,
+                child: Text(
+                  message,
+                  style: type(
+                    14,
+                    color: phase == TransferPhase.failed
+                        ? colors.error
+                        : colors.muted,
+                  ),
+                ),
+              ),
+            ),
+          if (phase != TransferPhase.handedOff)
+            ActionPill(
+              transfer.busy && phase != TransferPhase.installing
+                  ? '取消下载'
+                  : transfer.canInstall || phase == TransferPhase.installing
+                  ? (transfer.platform == UpdatePlatform.windows
+                        ? '安装并重启'
+                        : '安装更新')
+                  : phase == TransferPhase.failed
+                  ? '重新下载'
+                  : '下载更新',
+              key: const ValueKey('release-transfer-action'),
+              primary: !transfer.busy,
+              icon: transfer.busy
+                  ? CupertinoIcons.clock
+                  : transfer.canInstall
+                  ? CupertinoIcons.checkmark_circle
+                  : CupertinoIcons.arrow_down_circle,
+              onTap: phase == TransferPhase.installing
+                  ? null
+                  : transfer.busy
+                  ? transfer.cancel
+                  : transfer.canInstall
+                  ? model.install
+                  : model.download,
+            ),
+        ],
+      );
+    },
+  );
 }
 
 class _ReleaseSettingsState extends State<ReleaseSettings> {
@@ -158,15 +260,21 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.model,
+    listenable: Listenable.merge([widget.model, widget.model.transfer]),
     builder: (context, _) {
       final model = widget.model,
           colors = palette(context),
-          disabled = saving || model.status == UpdateStatus.checking;
+          disabled =
+              saving ||
+              model.transfer.busy ||
+              model.status == UpdateStatus.checking;
       final description = switch (model.status) {
         UpdateStatus.idle => '稳定版',
         UpdateStatus.checking => '正在连接 GitHub…',
-        UpdateStatus.current => '已是最新稳定版',
+        UpdateStatus.current =>
+          model.transfer.confirmedVersion == null
+              ? '已是最新稳定版'
+              : '已更新至 ${model.installed}',
         UpdateStatus.available => '有新版本 ${model.latest}',
         UpdateStatus.limited => 'GitHub 请求过多，请稍后重试',
         UpdateStatus.unavailable => '暂时无法检查更新，请稍后重试',
@@ -212,11 +320,7 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
             ),
           ),
           if (model.status == UpdateStatus.available)
-            ActionPill(
-              '查看新版',
-              icon: CupertinoIcons.arrow_up_right,
-              onTap: () => act(_openRelease),
-            ),
+            _UpdateControls(model: model),
           const SizedBox(height: 8),
           ActionPill(
             model.muted ? '恢复启动提醒' : '30 天不再提示',

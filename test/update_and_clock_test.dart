@@ -7,8 +7,8 @@ import 'package:aonia/main.dart';
 import 'package:aonia/studio/lyrics.dart';
 import 'package:aonia/ui/release_settings.dart';
 import 'package:aonia/updates/releases.dart';
+import 'package:aonia/updates/update_package.dart' show UpdateTransfer;
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -188,6 +188,12 @@ void main() {
       final prefs = _Preferences(), backend = TestStudio();
       final model = ReleaseUpdates(
         preferences: prefs,
+        transfer: UpdateTransfer(
+          platform: UpdatePlatform.android,
+          directory: () async => throw const FileSystemException(
+            'No platform storage in widget test',
+          ),
+        ),
         client: MockClient((request) async {
           requests++;
           return release('v9.1.0');
@@ -198,6 +204,11 @@ void main() {
         AoniaApp(connect: () async => backend, updates: model),
       );
       await tester.pumpAndSettle();
+      expect(
+        model.status,
+        UpdateStatus.available,
+        reason: 'release requests: $requests; latest: ${model.latest}',
+      );
       expect(find.byKey(const ValueKey('release-snooze')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('release-snooze')));
       await tester.pumpAndSettle();
@@ -220,26 +231,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests, 3);
       expect(find.text('有新版本 9.1.0'), findsOneWidget);
-      var opened = 0;
-      const channel = MethodChannel('aonia/window');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-        call,
-      ) async {
-        expect(call.method, 'openReleases');
-        opened++;
-        return null;
-      });
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        ),
-      );
-      final action = find.text('查看新版');
+      final action = find.text('下载更新');
       await tester.ensureVisible(action);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(opened, 1);
+      expect(requests, 4);
+      expect(find.textContaining('没有可校验的安装包'), findsOneWidget);
+      expect(find.text('重新下载'), findsOneWidget);
+      expect(find.text('查看新版'), findsNothing);
       expect(find.byType(ReleaseSettings), findsOneWidget);
       expect(find.byKey(const ValueKey('release-access')), findsNothing);
       expect(find.textContaining('仓库授权'), findsNothing);

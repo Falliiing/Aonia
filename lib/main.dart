@@ -108,7 +108,7 @@ class _AoniaAppState extends State<AoniaApp> {
             style: type(16, color: palette(context).ink),
             child: WindowChrome(child: child!),
           ),
-          home: _ListeningRoom(connect: widget.connect),
+          home: _ListeningRoom(connect: widget.connect, releases: releases),
         ),
       ),
     ),
@@ -116,7 +116,8 @@ class _AoniaAppState extends State<AoniaApp> {
 }
 
 class _ListeningRoom extends StatefulWidget {
-  const _ListeningRoom({required this.connect});
+  const _ListeningRoom({required this.connect, required this.releases});
+  final ReleaseUpdates releases;
   final Future<StudioBackend> Function() connect;
   @override
   State<_ListeningRoom> createState() => _ListeningRoomState();
@@ -142,6 +143,12 @@ class _ListeningRoomState extends State<_ListeningRoom>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.releases.beforeInstall = () async {
+      final studio = _studio;
+      if (studio == null) return;
+      if (Platform.isWindows) FloatingBridge.release(studio);
+      await studio.flush();
+    };
     _start();
   }
 
@@ -218,6 +225,7 @@ class _ListeningRoomState extends State<_ListeningRoom>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.releases.beforeInstall = null;
     if (_studio case final StudioController studio) {
       FloatingBridge.release(studio);
     }

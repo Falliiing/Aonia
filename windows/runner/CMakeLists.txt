@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES CXX)
 
+add_executable(aonia_updater WIN32 update_helper.cpp)
+target_compile_features(aonia_updater PRIVATE cxx_std_17)
+target_compile_options(aonia_updater PRIVATE /utf-8 /EHsc /MT)
+target_link_libraries(aonia_updater PRIVATE version.lib shell32.lib)
+
 # Define the application target. To change its name, change BINARY_NAME in the
 # top-level CMakeLists.txt, not the value here, or `flutter run` will no longer
 # work.
@@ -18,6 +23,7 @@ add_executable(${BINARY_NAME} WIN32
 )
 
 # Apply the standard set of build settings. This can be removed for applications
+add_dependencies(${BINARY_NAME} aonia_updater)
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 

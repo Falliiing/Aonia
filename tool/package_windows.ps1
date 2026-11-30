@@ -27,7 +27,7 @@ foreach ($dll in $runtime) {
     Copy-Item -LiteralPath (Join-Path $RedistPath $dll) -Destination $bundle
   }
 }
-foreach ($required in @('aonia.exe', 'flutter_windows.dll', 'data/app.so', 'data/flutter_assets')) {
+foreach ($required in @('aonia.exe', 'aonia_updater.exe', 'flutter_windows.dll', 'data/app.so', 'data/flutter_assets')) {
   if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) {
     throw "Windows build is missing $required in $bundle"
   }
@@ -36,8 +36,8 @@ foreach ($required in @('aonia.exe', 'flutter_windows.dll', 'data/app.so', 'data
 $versionLine = Select-String -LiteralPath (Join-Path $projectRoot 'pubspec.yaml') -Pattern '^version:\s*(\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)(?:\+[A-Za-z0-9.-]+)?\s*$' | Select-Object -First 1
 if (-not $versionLine) { throw 'Missing app version in pubspec.yaml' }
 $version = $versionLine.Matches[0].Groups[1].Value
-$outputDirectory = Join-Path $projectRoot 'build/releases'
-$archive = Join-Path $outputDirectory "Aonia-$version-Windows-x64.zip"
+$outputDirectory = Join-Path $projectRoot "build/releases/$version"
+$archive = Join-Path $outputDirectory 'Aonia-Windows-x64.zip'
 [IO.Directory]::CreateDirectory($outputDirectory) | Out-Null
 if ((Test-Path -LiteralPath $archive) -and !$Replace) { throw "Archive already exists: $archive. Use -Replace to rebuild this local package." }
 

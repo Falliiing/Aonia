@@ -4,13 +4,16 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:html/parser.dart' as html;
 import 'package:path_provider/path_provider.dart';
 
 import '../studio/storage.dart';
+import 'update_package.dart';
+export 'update_package.dart' show UpdatePlatform, DownloadRoute, TransferPhase;
 
 const appVersion = String.fromEnvironment(
   'FLUTTER_BUILD_NAME',
-  defaultValue: '1.4.0',
+  defaultValue: '1.4.1',
 );
 const releasesPage = 'https://github.com/coferkim/Aonia/releases/latest';
 final _latest = Uri.https(
@@ -51,17 +54,80 @@ enum UpdateStatus { idle, checking, current, available, limited, unavailable }
 class ReleaseSource {
   ReleaseSource(this.client);
   final http.Client client;
+  final _assets = <UpdatePlatform, UpdateAsset>{};
+  Future<List<int>> _read(http.StreamedResponse response) async {
+    final bytes = <int>[];
+    final chunks = StreamIterator(response.stream);
+    final elapsed = Stopwatch()..start();
+    try {
+      while (await chunks.moveNext().timeout(
+        const Duration(seconds: 10) - elapsed.elapsed,
+      )) {
+        if (bytes.length + chunks.current.length > 1024 * 1024) {
+          throw UpdateStatus.unavailable;
+        }
+        bytes.addAll(chunks.current);
+      }
+      return bytes;
+    } catch (_) {
+      await chunks.cancel();
+      rethrow;
+    }
+  }
+
+  Future<UpdateAsset> asset(String version, UpdatePlatform platform) async {
+    final cached = _assets[platform];
+    if (cached != null && cached.version == version) return cached;
+    if (StableVersion.parse(version)?.toString() != version) {
+      throw const UpdateFailure('无效的更新版本');
+    }
+    final url = Uri.https(
+      'github.com',
+      '/coferkim/Aonia/releases/expanded_assets/v$version',
+    );
+    final response = await client
+        .send(http.Request('GET', url)..followRedirects = false)
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode == 200) {
+      final page = html.parse(utf8.decode(await _read(response)));
+      final name = platform.filename;
+      for (final row in page.querySelectorAll('li')) {
+        final link = row.querySelector('a[href]');
+        if (link?.attributes['href'] !=
+            '/coferkim/Aonia/releases/download/v$version/$name') {
+          continue;
+        }
+        final digest = row
+            .querySelector(
+              'clipboard-copy[aria-label="Copy to clipboard digest for $name"]',
+            )
+            ?.attributes['value'];
+        final entry = UpdateAsset.parse(platform, version, digest);
+        if (entry != null) return _assets[platform] = entry;
+      }
+    } else {
+      await response.stream.listen((_) {}).cancel();
+    }
+    throw const UpdateFailure('官方发布记录没有可校验的安装包，请稍后重试');
+  }
+
   Future<StableVersion> latest() async {
     final request = http.Request('GET', _latest)
       ..followRedirects = false
       ..headers['Accept'] = 'application/vnd.github+json'
       ..headers['User-Agent'] = 'Aonia/$appVersion';
-    final response = await client
-        .send(request)
-        .timeout(const Duration(seconds: 8));
-    final bytes = await response.stream.toBytes().timeout(
-      const Duration(seconds: 8),
-    );
+    late final http.StreamedResponse response;
+    late final List<int> bytes;
+    try {
+      response = await client.send(request).timeout(const Duration(seconds: 8));
+      bytes = await _read(response);
+    } on TimeoutException {
+      return _publicTag();
+    } on http.ClientException {
+      return _publicTag();
+    } on IOException {
+      return _publicTag();
+    }
     if (response.statusCode == 429 ||
         response.statusCode == 403 &&
             (response.headers['x-ratelimit-remaining'] == '0' ||
@@ -78,8 +144,32 @@ class ReleaseSource {
         body['tag_name'] is! String) {
       throw UpdateStatus.unavailable;
     }
-    return StableVersion.parse(body['tag_name']) ??
+    final version =
+        StableVersion.parse(body['tag_name']) ??
         (throw UpdateStatus.unavailable);
+    _assets.clear();
+    final rows = body['assets'];
+    if (body['tag_name'] == 'v$version' && rows is List) {
+      for (final platform in UpdatePlatform.values) {
+        for (final row in rows.whereType<Map>()) {
+          final name = platform.filename;
+          if (row['name'] != name ||
+              row['state'] != 'uploaded' ||
+              row['browser_download_url'] !=
+                  UpdateAsset.official('$version', platform).toString()) {
+            continue;
+          }
+          final entry = UpdateAsset.parse(
+            platform,
+            '$version',
+            row['digest'],
+            size: row['size'],
+          );
+          if (entry != null) _assets[platform] = entry;
+        }
+      }
+    }
+    return version;
   }
 
   Future<StableVersion> _publicTag() async {
@@ -151,10 +241,14 @@ class ReleaseUpdates extends ChangeNotifier {
     UpdatePreferences? preferences,
     DateTime Function()? now,
     String version = appVersion,
+    UpdateTransfer? transfer,
   }) : source = ReleaseSource(client ?? http.Client()),
        preferences = preferences ?? DeviceUpdatePreferences(),
        now = now ?? DateTime.now,
-       installed = StableVersion.parse(version)!;
+       installed = StableVersion.parse(version)!,
+       transfer = transfer ?? UpdateTransfer();
+  final UpdateTransfer transfer;
+  Future<void> Function()? beforeInstall;
   final ReleaseSource source;
   final UpdatePreferences preferences;
   final DateTime Function() now;
@@ -166,6 +260,7 @@ class ReleaseUpdates extends ChangeNotifier {
   bool get muted => muteDeadline?.isAfter(now().toUtc()) == true;
   Future<UpdateStatus>? _checking;
   Future<UpdateStatus> check({bool manual = false}) {
+    if (transfer.busy) return Future.value(status);
     if (manual) manualRequested = true;
     return _checking ??= _check().whenComplete(() => _checking = null);
   }
@@ -174,11 +269,13 @@ class ReleaseUpdates extends ChangeNotifier {
     status = UpdateStatus.checking;
     if (!_closed) notifyListeners();
     try {
+      await transfer.restore('$installed');
       muteDeadline = await preferences.mutedUntil();
       latest = await source.latest();
       status = latest!.compareTo(installed) > 0
           ? UpdateStatus.available
           : UpdateStatus.current;
+      transfer.syncTarget(status == UpdateStatus.available ? '$latest' : null);
     } on UpdateStatus catch (failure) {
       status = failure;
     } catch (_) {
@@ -195,10 +292,30 @@ class ReleaseUpdates extends ChangeNotifier {
     if (!_closed) notifyListeners();
   }
 
+  Future<void> download() async {
+    final version = latest;
+    if (status != UpdateStatus.available ||
+        version == null ||
+        version.compareTo(installed) <= 0) {
+      return;
+    }
+    await transfer.download('$version', source.asset);
+  }
+
+  Future<void> install() async {
+    if (status != UpdateStatus.available ||
+        latest?.toString() != transfer.asset?.version) {
+      return;
+    }
+    await beforeInstall?.call();
+    await transfer.install();
+  }
+
   @override
   void dispose() {
     _closed = true;
     source.client.close();
+    transfer.dispose();
     super.dispose();
   }
 }

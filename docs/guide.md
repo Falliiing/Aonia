@@ -33,7 +33,9 @@ Aonia 是一个 Windows 和 Android 上的第三方网易云音乐客户端。�
 
 右上角工具栏的三道滑杆打开「设置」。主程序每次启动向 GitHub 检查一次最新稳定 Release，浮窗不单独发请求。点「30 天不再提示」只隐藏自动提醒，手动点「软件更新」右侧的刷新键仍可检查。恢复启动提醒后下次启动生效。
 
-更新检查匿名访问 GitHub 的公开发布记录，无需登录或填写令牌。遇到 API 限流时，应用会再查询公开发布页；两者都不可用时可稍后重试。点击「查看新版」会打开浏览器，不会自动安装。升级会清理过去保存的更新凭据，不影响网易云登录。
+发现新版后，在更新提醒或设置里选择「GitHub 直连」或「加速镜像」，点「下载更新」。可查看进度、取消或换线路重试。两条线路都以 GitHub 官方发布记录中的 SHA-256 核验文件，不向镜像提供账号或令牌。官方记录不可用时不会安装未经验证的文件。
+
+Android 点「安装更新」，按系统提示允许 Aonia 安装此来源的应用并确认。取消后可从应用里重试，不必重新下载。包名、开发者签名必须与设备中已安装的 Aonia 相同。Windows 点「安装并重启」更新当前便携目录，请确保该目录可写。账号和播放记录不在程序目录内，不需卸载。`1.4.0` 及更早版本没有内置下载器，首次升级需要手动安装一次。
 
 客户端直接请求网易云服务，封面来自官方 CDN。Windows 使用当前用户的 DPAPI，Android 使用 Keystore 的 AES-GCM 密钥保存登录状态。凭据过期或在网易云撤销后仍需扫码；主动退出请到「我的主页 → 账号管理」。退出会清除保存的会话和播放队列，不影响云端歌单。
 
@@ -52,6 +54,7 @@ flutter build windows --release
 ./tool/package_windows.ps1
 dart run tool/verify_floating_window.dart build/windows/x64/runner/Release/aonia.exe
 flutter build apk --release
+./tool/verify_android_release.ps1 build/app/outputs/flutter-apk/app-release.apk
 ```
 
 发布 APK 前设置 `AONIA_ANDROID_SIGNING`，指向仓库外的 Java properties 文件（也可用已忽略的 `android/key.properties`）。必需字段为 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`；相对密钥库路径以 properties 所在目录为准。此机器的签名配置和密钥库保存在 `%LOCALAPPDATA%\AoniaBuildTools\signing\`。**请私下备份整个目录，后续覆盖升级须使用相同证书，不要上传密钥或密码。** 未提供密钥时不会回退到调试签名。

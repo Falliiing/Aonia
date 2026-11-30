@@ -8,6 +8,11 @@ plugins {
 
 val signingFile = System.getenv("AONIA_ANDROID_SIGNING")?.let { file(it) } ?: rootProject.file("key.properties")
 val releaseKey = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use { load(it) } }
+val signingReady = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !releaseKey.getProperty(it).isNullOrBlank() }
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    doLast { check(signingReady) { "Aonia release signing is required. Set AONIA_ANDROID_SIGNING to the release keystore properties file." } }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseSigning) }
 
 android {
     namespace = "com.aonia.aonia"
@@ -35,11 +40,14 @@ android {
     }
 
     signingConfigs {
-        if (signingFile.isFile) create("aoniaRelease") {
+        if (signingReady) create("aoniaRelease") {
             storeFile = signingFile.parentFile.resolve(releaseKey.getProperty("storeFile"))
             storePassword = releaseKey.getProperty("storePassword")
             keyAlias = releaseKey.getProperty("keyAlias")
             keyPassword = releaseKey.getProperty("keyPassword")
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
     buildTypes {

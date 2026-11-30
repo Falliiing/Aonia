@@ -10,15 +10,20 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : AudioServiceActivity() {
+    private val updates by lazy { AndroidUpdate(this) }
+
+    @Deprecated("Android activity result bridge")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        updates.onResult(requestCode, resultCode, data)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerAccountProtection(flutterEngine.dartExecutor.binaryMessenger)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/window").setMethodCallHandler { call, result ->
-            if (call.method != "openReleases") { result.notImplemented(); return@setMethodCallHandler }
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/coferkim/Aonia/releases/latest")))
-                result.success(null)
-            } catch (_: Exception) { result.error("browser", "Could not open the release page", null) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/update").setMethodCallHandler { call, result ->
+            if (call.method == "install") updates.install(call.argument<String>("version").orEmpty(), result)
+            else result.notImplemented()
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/download").setMethodCallHandler { call, result ->
             if (call.method != "save") { result.notImplemented(); return@setMethodCallHandler }
