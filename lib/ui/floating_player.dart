@@ -102,6 +102,9 @@ class FloatingBridge {
     switch (message['type']) {
       case 'ready':
         if (!_ready.isCompleted) _ready.complete(true);
+        _changed(document: true);
+      case 'sync':
+        _changed(document: true);
       case 'dock':
         windowChannel.invokeMethod('raise').ignore();
         final context = navigator.mounted ? navigator.overlay?.context : null;
@@ -227,12 +230,14 @@ class FloatingBridge {
 }
 
 class FloatingPlayerApp extends StatefulWidget {
-  const FloatingPlayerApp({super.key});
+  const FloatingPlayerApp({super.key, this.onLinePresented});
+  final ValueChanged<int>? onLinePresented;
   @override
   State<FloatingPlayerApp> createState() => _FloatingPlayerAppState();
 }
 
-class _FloatingPlayerAppState extends State<FloatingPlayerApp> {
+class _FloatingPlayerAppState extends State<FloatingPlayerApp>
+    with WidgetsBindingObserver {
   final look = Appearance();
   FloatingState data = const FloatingState();
   StreamSubscription<PlayerPacket>? input;
@@ -241,12 +246,20 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     stdout.encoding = utf8;
     input = playerPackets(stdin)
         .listen(accept, onDone: close, onError: (Object _) => close());
   }
 
   void close() => windowChannel.invokeMethod('close').ignore();
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!firstState && state == AppLifecycleState.resumed) {
+      send({'type': 'sync'});
+    }
+  }
+
   void send(PlayerPacket packet) {
     stdout.writeln(playerPacket(packet));
   }
@@ -274,6 +287,15 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp> {
               .firstOrNull ??
           GlassFinish.balanced;
     }
+    final observe = widget.onLinePresented;
+    if (observe != null &&
+        (next.track != data.track || next.active != data.active)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && data.track == next.track && data.active == next.active) {
+          observe(next.active);
+        }
+      });
+    }
     setState(() => data = next);
     if (firstState) {
       firstState = false;
@@ -300,6 +322,7 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     input?.cancel();
     look.dispose();
     super.dispose();

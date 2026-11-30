@@ -9,6 +9,7 @@ import '../features/social.dart';
 import '../library/local_player.dart';
 import '../library/native_audio.dart';
 import 'album_art_cache.dart';
+import 'lyrics.dart';
 import 'playback_memory.dart';
 import 'storage.dart';
 import 'track.dart';
@@ -131,8 +132,16 @@ class NativeStudio implements StudioBackend, QualityPlayback {
 
   @override
   Future<String> lyrics(StudioTrack track) async {
-    final lrc = _body(await _cloud.lyrics(track.remoteId))['lrc'];
-    return lrc is Map && lrc['lyric'] is String ? lrc['lyric'] : '';
+    final reply = _body(await _cloud.lyrics(track.remoteId));
+    String text(dynamic entry) => entry is Map && entry['lyric'] is String
+        ? entry['lyric'] as String
+        : '';
+    final standard = text(reply['lrc']);
+    if (parseLyrics(standard).firstOrNull?.time != null) return standard;
+    final wordTimed = text(reply['yrc']);
+    return parseLyrics(wordTimed).firstOrNull?.time != null
+        ? wordTimed
+        : standard;
   }
 
   @override

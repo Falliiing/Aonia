@@ -4,7 +4,6 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
-import 'appearance_page.dart';
 import 'feature_account.dart';
 import 'feature_layout.dart';
 import 'listening_archive.dart';
@@ -96,12 +95,6 @@ class _ProfilePageState extends State<ProfilePage> {
             icon: CupertinoIcons.person_crop_circle,
             onTap: () => login(signedIn: true),
           ),
-        RoundTool(
-          key: const ValueKey('profile-settings'),
-          label: '外观设置',
-          icon: CupertinoIcons.settings,
-          onTap: () => openSocial(context, const AppearancePage()),
-        ),
         ActionPill(
           '找人',
           key: const ValueKey('find-friends'),

@@ -95,6 +95,9 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       final localFrames = <List<int>>[];
+      final scrollFrames = <List<int>>[];
+      final playback = ValueNotifier(data);
+      addTearDown(playback.dispose);
       for (final item in [
         ('caption', const Size(326, 216)),
         ('sleeve', const Size(416, 324)),
@@ -115,11 +118,14 @@ void main() {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(36),
-                        child: FloatingStage(
-                          data: data,
-                          control: (_, [index]) {},
-                          dock: () {},
-                          close: () {},
+                        child: ValueListenableBuilder(
+                          valueListenable: playback,
+                          builder: (_, song, _) => FloatingStage(
+                            data: song,
+                            control: (_, [index]) {},
+                            dock: () {},
+                            close: () {},
+                          ),
                         ),
                       ),
                     ),
@@ -135,7 +141,7 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 60));
         }
-        Future<void> capture({String? name}) async {
+        Future<void> capture({String? name, List<List<int>>? frames}) async {
           final bytes = (await tester.runAsync(() async {
             final renderer =
                 boundary.currentContext!.findRenderObject()!
@@ -158,7 +164,7 @@ void main() {
               shot.dispose();
             }
           }))!;
-          if (name == null) localFrames.add(bytes);
+          if (name == null) (frames ?? localFrames).add(bytes);
         }
 
         await capture(name: 'floating-${item.$1}');
@@ -186,6 +192,23 @@ void main() {
           await mouse.moveTo(tester.getCenter(find.byType(FloatingStage)));
           await tester.pumpAndSettle();
           await capture(name: 'floating-spread-dark');
+          await mouse.moveTo(Offset.zero);
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+          await capture(frames: scrollFrames);
+          final start = data.active.clamp(0, data.lines.length - 4).toInt();
+          for (var index = start + 1; index <= start + 3; index++) {
+            playback.value = data.merge({
+              'type': 'cursor',
+              'track': data.track,
+              'active': index,
+            });
+            await tester.pump();
+            for (var step = 0; step < 6; step++) {
+              await tester.pump(const Duration(milliseconds: 65));
+              await capture(frames: scrollFrames);
+            }
+          }
         }
       }
       await tester.runAsync(() async {
@@ -201,6 +224,16 @@ void main() {
         }
         await File.fromUri(root.uri.resolve('floating-hover.gif'))
             .writeAsBytes(encoder.finish()!);
+        final scroll = image.GifEncoder(repeat: 0);
+        for (final (index, frame) in scrollFrames.indexed) {
+          final decoded = image.decodePng(Uint8List.fromList(frame))!;
+          scroll.addFrame(
+            image.copyResize(decoded, width: 630),
+            duration: index % 6 == 0 ? 85 : 6,
+          );
+        }
+        await File.fromUri(root.uri.resolve('lyrics-in-motion.gif'))
+            .writeAsBytes(scroll.finish()!);
       });
       await mouse.removePointer();
       await tester.pumpWidget(const SizedBox.shrink());

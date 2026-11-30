@@ -136,7 +136,36 @@ void main() {
         ),
       );
       await until(keyed('nav-2'));
-      await tester.tap(keyed('nav-2'));
+      final discoveries = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key as ValueKey<String>).value.startsWith(
+              'recommended-list-',
+            ),
+      );
+      await until(discoveries);
+      await shot('discover');
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.dark;
+      await shot('discover-dark');
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.light;
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await shot('discover-mobile');
+      tester.view.physicalSize = const Size(1200, 760);
+      await tester.binding.setSurfaceSize(const Size(1200, 760));
+      final chartTab = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.key == const ValueKey('nav-2') &&
+            widget.properties.label == '排行榜',
+      );
+      await until(chartTab);
+      for (var tick = 0; tick < 5; tick++) {
+        await advance();
+      }
+      await tester.tap(chartTab);
       final charts = find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&
@@ -182,6 +211,12 @@ void main() {
         }
       }
       await mouse.removePointer();
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.light;
+      await tester.pump();
+      await tester.tap(keyed('app-settings'));
+      await until(keyed('segment-浅色'));
+      await shot('settings');
       await tester.pumpWidget(const SizedBox.shrink());
     },
     timeout: const Timeout(Duration(minutes: 3)),

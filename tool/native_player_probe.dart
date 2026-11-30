@@ -6,18 +6,34 @@ import 'package:aonia/features/service.dart';
 import 'package:aonia/features/social.dart';
 import 'package:aonia/studio/backend.dart';
 import 'package:aonia/studio/controller.dart';
+import 'package:aonia/studio/lyrics.dart';
 import 'package:aonia/ui/floating_player.dart';
+import 'package:aonia/ui/window_chrome.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 @pragma('vm:entry-point')
 void floatingMain() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const FloatingPlayerApp());
+  final location = Platform.environment['AONIA_FLOAT_TEST_DIR'];
+  final lines = location == null
+      ? null
+      : File.fromUri(
+          Directory(location).absolute.uri.resolve('line-indices.txt'),
+        );
+  runApp(
+    FloatingPlayerApp(
+      onLinePresented: lines == null
+          ? null
+          : (index) =>
+                lines.writeAsStringSync('$index\n', mode: FileMode.append),
+    ),
+  );
 }
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  if (args.length != 2 || !{'public', 'login', 'restore'}.contains(args.first)) {
+  if (args.length != 2 ||
+      !{'public', 'login', 'restore', 'background'}.contains(args.first)) {
     exit(2);
   }
   final directory = Directory(args.last).absolute;
@@ -94,6 +110,75 @@ void main(List<String> args) {
           studio,
         );
         result['oneAudioSession'] = !studio.playing && studio.current != null;
+        if (args.first == 'background') {
+          if (Platform.environment['AONIA_FLOAT_TEST_DIR'] != directory.path ||
+              result['nativeFloatingFirstFrame'] != true) {
+            throw StateError('no observation directory or window');
+          }
+          final observed = File.fromUri(
+            directory.uri.resolve('line-indices.txt'),
+          );
+          List<int> indices() => observed.existsSync()
+              ? observed.readAsLinesSync().map(int.parse).toList()
+              : [];
+          final lines = parseLyrics(await studio.lyricsFor(studio.current!));
+          final total = studio.timeline.value.total;
+          final start = List.generate(lines.length, (index) => index)
+              .firstWhere(
+                (index) =>
+                    index > 0 &&
+                    index + 2 < lines.length &&
+                    lines[index].time != null &&
+                    lines[index].time! > const Duration(seconds: 2) &&
+                    lines[index + 2].time! < total &&
+                    lines[index + 2].time! - lines[index].time! <
+                        const Duration(seconds: 10) &&
+                    lines[index + 1].time! > lines[index].time! &&
+                    lines[index + 2].time! > lines[index + 1].time!,
+              );
+          await studio.seek(
+            lines[start].time! + const Duration(milliseconds: 50),
+          );
+          await windowChannel.invokeMethod('minimize');
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          final baseline = indices().length;
+          await studio.toggle(studio.current!, studio.queue);
+          for (
+            var attempt = 0;
+            attempt < 80 &&
+                !indices().skip(baseline).any((index) => index >= start + 2);
+            attempt++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
+          result['mainWindowHidden'] =
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.hidden ||
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.paused;
+          result['paintedNextTwoLinesWhileHidden'] = indices()
+              .skip(baseline)
+              .toSet()
+              .containsAll([start + 1, start + 2]);
+          await studio.toggle(studio.current!, studio.queue);
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          final held = studio.timeline.value.position;
+          await Future<void>.delayed(const Duration(milliseconds: 1100));
+          result['pausedClockIsStable'] =
+              (studio.timeline.value.position - held).abs() <
+              const Duration(milliseconds: 100);
+          await studio.seek(
+            lines[start].time! + const Duration(milliseconds: 50),
+          );
+          for (
+            var attempt = 0;
+            attempt < 15 && indices().lastOrNull != start;
+            attempt++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 120));
+          }
+          result['paintedBackwardSeek'] = indices().lastOrNull == start;
+        }
         success = result.values.every((value) => value == true);
       }
       await record(success ? 'passed' : 'failed');

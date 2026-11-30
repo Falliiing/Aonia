@@ -144,7 +144,8 @@ void main() {
       await tapKey(tester, 'desktop-inbox');
       expect(keyed('segment-朋友圈'), findsOneWidget);
       await tapKey(tester, 'sidebar-account');
-      expect(keyed('profile-settings'), findsOneWidget);
+      expect(keyed('find-friends'), findsOneWidget);
+      expect(keyed('app-settings'), findsOneWidget);
       expect(keyed('open-player'), findsOneWidget);
     },
   );

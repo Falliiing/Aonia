@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'local_music_library.dart';
 import 'local_player.dart';
+import 'playback_clock.dart';
 
 Future<LocalPlayer> openLocalPlayer() async {
   final root = await getApplicationSupportDirectory();
@@ -43,6 +44,11 @@ abstract interface class NetworkAudioOutput {
 }
 
 class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
+  NativeAudioOutput() {
+    if (Platform.isWindows) {
+      _engine.positionUpdater = PlaybackClock(_engine.getCurrentPosition);
+    }
+  }
   final _engine = AudioPlayer();
   @override
   Stream<PlaybackPhase> get phase => _engine.onPlayerStateChanged.map(

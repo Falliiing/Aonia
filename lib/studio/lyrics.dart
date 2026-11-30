@@ -6,6 +6,8 @@ class LyricLine {
 
 List<LyricLine> parseLyrics(String source) {
   final timestamp = RegExp(r'\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]');
+  final yrc = RegExp(r'^\[(\d+),\d+\]');
+  final wordStamp = RegExp(r'\(\d+,\d+,\d+\)');
   final offset =
       int.tryParse(
         RegExp(
@@ -21,6 +23,20 @@ List<LyricLine> parseLyrics(String source) {
   );
   final timed = <LyricLine>[], plain = <LyricLine>[];
   for (final row in source.split('\n')) {
+    final wordLine = yrc.firstMatch(row.trimLeft());
+    if (wordLine != null) {
+      final text = row
+          .trimLeft()
+          .substring(wordLine.end)
+          .replaceAll(wordStamp, '')
+          .trim();
+      final time = int.tryParse(wordLine[1]!);
+      if (text.isNotEmpty && time != null) {
+        timed.add(LyricLine(Duration(milliseconds: time), text));
+      }
+      continue;
+    }
+    if (row.trimLeft().startsWith('{"t":')) continue;
     final text = row.replaceAll(timestamp, '').replaceAll(metadata, '').trim();
     if (text.isEmpty) continue;
     final stamps = timestamp.allMatches(row);

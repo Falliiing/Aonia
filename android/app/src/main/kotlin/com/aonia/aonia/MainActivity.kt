@@ -2,6 +2,7 @@ package com.aonia.aonia
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import io.flutter.plugin.common.MethodChannel
@@ -13,6 +14,13 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         GeneratedPluginRegistrant.registerWith(flutterEngine)
         registerAccountProtection(flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/window").setMethodCallHandler { call, result ->
+            if (call.method != "openReleases") { result.notImplemented(); return@setMethodCallHandler }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/coferkim/Aonia/releases/latest")))
+                result.success(null)
+            } catch (_: Exception) { result.error("browser", "Could not open the release page", null) }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/download").setMethodCallHandler { call, result ->
             if (call.method != "save") { result.notImplemented(); return@setMethodCallHandler }
             val uri = Uri.parse(call.argument<String>("url") ?: "")

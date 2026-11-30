@@ -9,6 +9,9 @@ import 'features/social.dart';
 import 'studio/controller.dart';
 import 'ui/cloud_pages.dart';
 import 'ui/appearance.dart';
+import 'ui/appearance_page.dart';
+import 'ui/release_settings.dart';
+import 'updates/releases.dart';
 import 'ui/design.dart';
 import 'ui/feature_center.dart';
 import 'ui/frosted.dart';
@@ -38,7 +41,8 @@ void floatingMain() {
 }
 
 class AoniaApp extends StatefulWidget {
-  const AoniaApp({super.key, this.connect = openStudio});
+  const AoniaApp({super.key, this.connect = openStudio, this.updates});
+  final ReleaseUpdates? updates;
   final Future<StudioBackend> Function() connect;
   @override
   State<AoniaApp> createState() => _AoniaAppState();
@@ -46,43 +50,63 @@ class AoniaApp extends StatefulWidget {
 
 class _AoniaAppState extends State<AoniaApp> {
   final appearance = Appearance();
+  late final releases = widget.updates ?? ReleaseUpdates();
+  final navigator = GlobalKey<NavigatorState>();
   @override
   void initState() {
     super.initState();
     unawaited(appearance.restore());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted ||
+          await releases.check() != UpdateStatus.available ||
+          !mounted ||
+          releases.muted ||
+          releases.manualRequested) {
+        return;
+      }
+      final context = navigator.currentState?.overlay?.context;
+      if (context != null && context.mounted) {
+        await showReleaseNotice(context, releases);
+      }
+    });
   }
 
   @override
   void dispose() {
     appearance.dispose();
+    if (widget.updates == null) releases.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AppearanceScope(
-    appearance: appearance,
-    child: ListenableBuilder(
-      listenable: appearance,
-      builder: (_, _) => CupertinoApp(
-        title: 'Aonia',
-        debugShowCheckedModeBanner: false,
-        localizationsDelegates: GlobalCupertinoLocalizations.delegates,
-        supportedLocales: const [Locale('zh'), Locale('en')],
-        theme: CupertinoThemeData(
-          brightness: appearance.brightness,
-          primaryColor: CupertinoDynamicColor.withBrightness(
-            color: appearance.tint.light,
-            darkColor: appearance.tint.dark,
+  Widget build(BuildContext context) => ReleaseScope(
+    model: releases,
+    child: AppearanceScope(
+      appearance: appearance,
+      child: ListenableBuilder(
+        listenable: appearance,
+        builder: (_, _) => CupertinoApp(
+          navigatorKey: navigator,
+          title: 'Aonia',
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: GlobalCupertinoLocalizations.delegates,
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          theme: CupertinoThemeData(
+            brightness: appearance.brightness,
+            primaryColor: CupertinoDynamicColor.withBrightness(
+              color: appearance.tint.light,
+              darkColor: appearance.tint.dark,
+            ),
+            textTheme: CupertinoTextThemeData(
+              textStyle: type(16, color: CupertinoColors.label),
+            ),
           ),
-          textTheme: CupertinoTextThemeData(
-            textStyle: type(16, color: CupertinoColors.label),
+          builder: (context, child) => DefaultTextStyle(
+            style: type(16, color: palette(context).ink),
+            child: WindowChrome(child: child!),
           ),
+          home: _ListeningRoom(connect: widget.connect),
         ),
-        builder: (context, child) => DefaultTextStyle(
-          style: type(16, color: palette(context).ink),
-          child: WindowChrome(child: child!),
-        ),
-        home: _ListeningRoom(connect: widget.connect),
       ),
     ),
   );
@@ -280,6 +304,17 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                               child: Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
+                                                  RoundTool(
+                                                    key: const ValueKey(
+                                                      'app-settings',
+                                                    ),
+                                                    label: '设置',
+                                                    icon: CupertinoIcons
+                                                        .slider_horizontal_3,
+                                                    onTap: () => _push(
+                                                      const AppearancePage(),
+                                                    ),
+                                                  ),
                                                   RoundTool(
                                                     key: const ValueKey(
                                                       'features',

@@ -65,12 +65,12 @@ void main() {
         };
       await launch(tester, backend);
       await tapKey(tester, 'nav-3');
-      await tapKey(tester, 'profile-settings');
+      await tapKey(tester, 'app-settings');
       await tapKey(tester, 'segment-深色');
       await tapKey(tester, 'tint-ocean');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      final colors = palette(tester.element(keyed('profile-settings')));
+      final colors = palette(tester.element(keyed('app-settings')));
       expect(colors.dark, isTrue);
       expect(colors.accent, StudioTint.ocean.dark);
       for (final label in ['关注', '粉丝']) {

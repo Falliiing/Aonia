@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <flutter/standard_method_codec.h>
 #include <windowsx.h>
 
@@ -128,6 +129,9 @@ bool FlutterWindow::OnCreate() {
     if (name == "state") {
       result->Success(flutter::EncodableValue(fullscreen_ ? 2 : IsZoomed(window) ? 1 : 0));
       return;
+    } else if (name == "openReleases" && !player_parent_) {
+      const auto opened = ShellExecuteW(window, L"open", L"https://github.com/coferkim/Aonia/releases/latest", nullptr, nullptr, SW_SHOWNORMAL);
+      if (reinterpret_cast<INT_PTR>(opened) <= 32) { result->Error("browser", "Could not open the release page"); return; }
     } else if (name == "minimize") {
       ShowWindow(window, SW_MINIMIZE);
     } else if (name == "maximize" && !fullscreen_) {

@@ -1,66 +1,65 @@
-# Aonia
+<h1 align="center">Aonia</h1>
 
-Aonia 是一个 Windows 和 Android 上的第三方网易云音乐客户端。打开即显示在线推荐；没有本地曲库、导入入口或内置试听曲。窄屏用底部液态玻璃导航，宽屏时同一条导航向左上变形成侧栏，主内容随之右移。两种布局都支持拖动、悬浮、键盘和减少动态效果。
+<p align="center"><strong>把歌词留在桌面，把音乐带在身边。</strong><br>
+为 Windows 与 Android 设计的第三方网易云音乐客户端。</p>
 
-## 安装
+<p align="center">
+  <a href="https://github.com/coferkim/Aonia/releases/download/v1.3.2/Aonia-1.3.2-Windows-x64.zip"><strong>下载 Windows x64</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/coferkim/Aonia/releases/download/v1.3.2/Aonia-1.3.2-Android.apk"><strong>下载 Android APK</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/coferkim/Aonia/releases/tag/v1.3.2">1.3.2 发行说明</a>
+</p>
 
-本次构建为 **1.3.1**。本地安装包位于 `build/releases/`，发行版见 [GitHub Releases](https://github.com/coferkim/Aonia/releases)。
+<p align="center"><a href="docs/previews/discover.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/previews/discover-dark.png"><img src="docs/previews/discover.png" width="920" alt="Aonia 推荐页：左侧是私人 FM、播客与歌单，右侧是来自网易云的推荐歌单与新歌"></picture></a></p>
 
-| 平台 | 文件 | 使用方式 |
-| --- | --- | --- |
-| Windows x64 | `Aonia-1.3.1-Windows-x64.zip` | 解压整个目录后运行 `aonia.exe`，请保留同目录的 DLL 和 `data/`。 |
-| Android 7.0 及以上 | `Aonia-1.3.1-Android.apk` | 打开 APK 安装；若系统询问，只给用于打开这个文件的应用「安装未知应用」权限。 |
+## 把一首歌，从主窗口拿出来
 
-## 使用
+点开迷你唱片，再点右上角的双窗口图标，就能把播放器放到手边。**小窗留一句歌词，中窗像一张唱片封套，拉宽就是一页能点的歌词。** 在 Windows 上，即使主窗口最小化，浮窗也跟着实际播放位置切句；点前面的一行，音乐和高亮一起回到那里。
 
-- **推荐与搜索**：游客可看公开推荐歌单和新歌；登录后优先展示账号的每日歌单和歌曲。首页右上角可直接搜索，搜索页还可打开排行榜及账号喜欢的音乐。
-- **主页与外观**：点关注或粉丝可浏览列表，再点头像进入对方主页。卡片右上折角打开听歌足迹、唱片墙和年度记录。外观设置提供系统、浅色、深色，八种主题色，以及通透、均衡、浓郁三档玻璃浓度；可预览，会记住选择。
-- **听歌时长**：本人主页请求上游的 [`/listen/data/total`](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/listen_data_total.js)，将 `data.totalDuration` 的秒数换算为小时，例如 5,400 秒显示为 1.5 小时。接口可能要求会员或额外权限；没有统计或请求被拒时不会把它算成零，也不使用歌曲数估算。
-- **私信与朋友圈**：可切换会话和好友动态。点动态查看获赞数、回复及被引用的原文；点分享歌曲查看封面、播放或进入歌曲评论。主页笔记只展示当前资料页用户发布的内容。
-- **桌面侧栏**：点顶部头像进入个人主页。六项入口依次是推荐、个人红心（私人 FM）、排行榜、播客、最近播放、我的音乐云盘。FM 可换一批；播客可打开节目并播放；最近播放和云盘直接读取登录账号的数据。搜索、私信与朋友圈在顶部工具区，窄屏仍保留推荐、搜索、私信和主页四项。
-- **歌单**：侧栏下半部单独滚动，选中背景在歌单行间连续滑动。点歌单可在右侧播放；加号可建私密歌单。右击歌曲或在触屏长按可添加到自己的歌单。删除自建歌单需要确认，收藏的歌单和系统歌单没有删除入口。
-- **播放器**：播放时迷你唱片旋转。中央控制上一首、播放和下一首；拖动细轨可查看目标时间，悬浮、按住或键盘聚焦时才显示玻璃滑块。右侧队列、音量、更多三个图标打开弹窗。更多中可切换音质、复制链接、保存授权下载；下载权限取决于歌曲和账号。
-- **桌面小卡片**：点迷你唱片，卡片在窗口中央打开；拖顶部短横线移动，拖左下弧线缩放。点右上双窗口图标可分离为 Windows 置顶窗。独立浮窗采用随显示器缩放的 36 逻辑像素圆角，关闭不会停歌。Android 保留触屏播放器，不启动桌面浮窗。
-- **浮窗排版与悬停**：小窗上方是封面与署名，下方整行留给当前歌词；中窗显示唱片封套、当前句和下一句；宽窗把封面、歌名和控制条留在左侧，右侧滚动歌词，可点某句跳播。移入时控制条从下方展开，前后曲键向两边滑开，指向按钮会抬起；移开两秒后沿原路收回。切换长短歌词不会挪动封面，系统「减少动态效果」会停用这些位移动画。
-- **队列与私人 FM**：在队列中点播放方式图标，选择顺序、单曲循环、歌单循环或随机。私人 FM 会在歌曲自然结束后为当前队列补一首不同的推荐；切到普通歌单就停止补歌。推荐暂不可用时可以手动重试。
-- **音乐人、全屏与歌词**：点歌曲下方的作者进入音乐人页，合作曲可选择成员。音乐人绑定了个人账号时，右上角的人像图标通往该个人页。点全屏图标（窄屏在“更多”里）进入封面和同步歌词视图；点歌词可跳播。音量始终从扬声器按钮打开。
-- **歌曲评论**：可切换热门和最新、翻页、点赞、回复或发送新评论。操作以服务端响应为准；发送失败会保留输入内容。
+<p align="center"><a href="docs/previews/floating-spread-dark.png"><img src="docs/previews/lyrics-in-motion.gif" width="630" alt="宽屏浮窗中，左侧封套保持不动，右侧歌词连贯滚过三个不同的播放位置"></a><br><sub>宽窗歌词动效 · 周杰伦《晴天》</sub></p>
 
-## 数据与隐私
+| 一眼看见正在唱哪句 | 移入再控制，移开就听歌 |
+| :--- | :--- |
+| <img src="docs/previews/floating-caption.png" width="326" alt="紧凑浮窗的封面、歌手与当前歌词"> | <img src="docs/previews/floating-hover.gif" width="350" alt="唱片封套下方的玻璃控制条随悬停展开，移开后收回"> |
+| 缩小后给文字腾出整行。长短句交替，封面也不跳。 | 上一首、暂停、下一首从中间展开。鼠标离开两秒后收起。 |
 
-客户端直接请求网易云服务，封面来自官方 CDN。Windows 使用当前用户的 DPAPI，Android 使用 Keystore 的 AES-GCM 密钥保存登录状态。凭据过期或在网易云撤销后仍需扫码；主动退出请到「我的主页 → 账号管理」。退出会清除保存的会话和播放队列，不影响云端歌单。
+## 今天，从哪首开始？
 
-重启时恢复上次的歌、队列（最多 1,000 首）、进度和播放方式，默认暂停。点播放时重新获取授权地址，不保存有时效的音频链接。播放时每约五秒保存一次，暂停、跳播及应用进入后台也会保存。主题偏好和专辑图缓存位于系统应用数据目录，不扫描本机曲库。
+| 想做的事 | 在 Aonia 里 |
+| :--- | :--- |
+| **发现新歌** | 未登录也能听公开推荐、看榜单和找播客；登录后有每日推荐。私人 FM 在歌曲自然结束时，把新歌接进队列。 |
+| **打理歌单** | 桌面侧栏收纳账号歌单。右键歌曲即可添加，手机用长按；也能创建或删除自建歌单。 |
+| **从一首歌找到一个人** | 点歌手打开音乐人主页，从好友动态里点开分享的歌曲，或在歌曲评论里点赞、回复。 |
+| **接着上次听** | 重启后恢复歌曲、进度、队列和播放方式，默认暂停。顺序、随机、单曲与歌单循环都可切换。 |
 
-## 构建与验证
+<details>
+<summary><strong>在手机上看同一页</strong></summary>
 
-本版使用 Flutter 3.50.1、Dart 3.14。Windows 需要带 C++ 桌面工作负载的 Visual Studio 和插件链接支持；Android 使用 JDK 21、Android SDK 36、Build Tools 36.0.0、NDK 28.2.13676358。
+窄屏把侧栏收为底部玻璃导航，推荐、搜索、私信和主页都在单手可及的位置。
 
-```powershell
-flutter pub get
-flutter analyze
-flutter test
-dart run tool/verify_public_music.dart
-flutter build windows --release
-./tool/package_windows.ps1
-dart run tool/verify_floating_window.dart build/windows/x64/runner/Release/aonia.exe
-flutter build apk --release
-```
+<p align="center"><img src="docs/previews/discover-mobile.png" width="290" alt="窄屏推荐页与底部玻璃导航"></p>
+</details>
 
-发布 APK 前设置 `AONIA_ANDROID_SIGNING`，指向仓库外的 Java properties 文件（也可用已忽略的 `android/key.properties`）。必需字段为 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`；相对密钥库路径以 properties 所在目录为准。此机器的签名配置和密钥库保存在 `%LOCALAPPDATA%\AoniaBuildTools\signing\`。**请私下备份整个目录，后续覆盖升级须使用相同证书，不要上传密钥或密码。** 未提供密钥时不会回退到调试签名。
+## 白天与深夜，两种听法
 
-真实账号的只读验收可运行 `dart run tool/verify_live_login.dart <新的临时目录> --inspect-ui`。用网易云音乐扫描临时目录中的 `login.png` 并确认，进程会读取私人 FM、最近播放、云盘、账号歌单、歌词和授权播放地址，并检查侧栏头像、歌单封面和主页背景是否实际画出。官方图片节点不可用时会重试同一图片的官方备用节点。测试报告不包含账号名、歌单名、Cookie 或截图；请勿把二维码提交到仓库。创建、删除和添加等写操作只在受控测试中回归。
+<p align="center"><a href="docs/previews/now-playing-dark.png"><img src="docs/previews/now-playing-dark.png" width="860" alt="深色播放器实景：封面、音量与播放控制在左，歌词和队列在右"></a></p>
 
-## 预览与许可
+右上角的**三道滑杆**打开设置，不必先进入个人主页。选系统、浅色或深色，再配八种主题色和三档玻璃浓度。启用系统“减少动态效果”时，按钮、导航与浮窗会收起位移动画。[查看外观设置](docs/previews/settings.png)
 
-**1.3.1 桌面浮窗**：[小窗](docs/previews/floating-caption.png) · [唱片封套](docs/previews/floating-sleeve.png) · [宽窗滚动歌词](docs/previews/floating-spread.png) · [深色与播放控制](docs/previews/floating-spread-dark.png)。下图为正式组件的悬停动效，使用公开曲目《晴天》，不含账号资料。
+## 安装与更新
 
-![悬停时播放键从中央展开，移开后收回](docs/previews/floating-hover.gif)
+- **Windows x64**：解压整个 ZIP，运行 `aonia.exe`。同目录的 DLL 和 `data/` 需要保留。
+- **Android 7.0+**：安装 APK；使用与上一版相同的发布证书，可以覆盖升级。系统级桌面浮窗仅在 Windows 提供。
+- **检查更新**：主程序每次启动检查 GitHub 最新稳定版。选择“30 天不再提示”不会关掉手动检查，随时可以在「设置 → 软件更新」点刷新。仓库目前为私有，检查时需[配置只读 GitHub 授权](docs/guide.md#数据与隐私)，下载安装包也需仓库访问权限。
 
-播放器预览：[桌面侧栏与迷你播放条](docs/previews/sidebar-player.png) · [居中的深色歌词卡片](docs/previews/lyrics-glass.png)。专辑封面和歌词归相应权利人所有。
+<details>
+<summary><strong>关于账号、播放权限与隐私</strong></summary>
 
-要在本机重现预览，将 `AONIA_PUBLIC_PREVIEWS` 指向一个输出目录，运行 `flutter test tool/render_floating_player.dart` 可生成三档浮窗与悬停动图；`flutter test tool/render_public_player.dart` 可渲染主播放器。两者都不读取私人账号，也不出声。
+网易云账号通过手机扫码登录。登录状态由 Windows DPAPI 或 Android Keystore 保护，应用不保存临时音频地址，不扫描本机曲库。能否播放或下载，由网易云的曲目授权和账号权益决定。项目与网易云音乐不存在官方隶属关系。
 
-以下为早期版本的样例预览：[推荐](docs/previews/desktop.png) · [个人主页](docs/previews/profile.png) · [朋友圈](docs/previews/friends.png) · [播放器](docs/previews/player.png) · [底栏动效](docs/previews/navigation.gif)。样例不使用真实账号的私有数据。
+</details>
 
-网易云接口适配基于 [api-enhanced 4.41.1](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/tree/23d9e9d7ee5dfeccfc3b15916ccd9da1f76d3ea4)。项目采用 [GPL-3.0](LICENSE)，第三方许可与预览素材来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[使用与构建指南](docs/guide.md) · [真实账号验收](docs/live-verification.md) · [第三方许可](THIRD_PARTY_NOTICES.md) · [GPL-3.0](LICENSE)
+
+由 [coferkim](https://github.com/coferkim) 发布。预览取自公开内容，封面与歌词归相应权利人所有。

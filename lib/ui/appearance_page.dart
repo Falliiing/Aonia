@@ -4,6 +4,7 @@ import 'appearance.dart';
 import 'design.dart';
 import 'feature_layout.dart';
 import 'liquid_surface.dart';
+import 'release_settings.dart';
 
 class AppearancePage extends StatelessWidget {
   const AppearancePage({super.key});
@@ -12,7 +13,7 @@ class AppearancePage extends StatelessWidget {
     final model = AppearanceScope.of(context)!;
     const modes = [null, Brightness.light, Brightness.dark];
     return FeatureFrame(
-      name: '外观设置',
+      name: '设置',
       child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
@@ -129,6 +130,10 @@ class AppearancePage extends StatelessWidget {
               ),
             ),
           ),
+          if (ReleaseScope.of(context) case final releases?) ...[
+            const SizedBox(height: 30),
+            ReleaseSettings(model: releases),
+          ],
         ],
       ),
     );
