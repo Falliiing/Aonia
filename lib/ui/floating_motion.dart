@@ -1,0 +1,422 @@
+import 'dart:math' as math;
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/physics.dart';
+
+import 'design.dart';
+import 'player_presence.dart';
+
+class FloatSpring extends StatefulWidget {
+  const FloatSpring({
+    super.key,
+    required this.target,
+    required this.builder,
+    this.child,
+  });
+  final double target;
+  final Widget? child;
+  final ValueWidgetBuilder<double> builder;
+  @override
+  State<FloatSpring> createState() => _FloatSpringState();
+}
+
+class _FloatSpringState extends State<FloatSpring>
+    with SingleTickerProviderStateMixin {
+  late final motion = AnimationController.unbounded(
+    vsync: this,
+    value: widget.target,
+  );
+  bool reduced = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reduced = quiet(context);
+    if (reduced) motion.value = widget.target;
+  }
+
+  @override
+  void didUpdateWidget(FloatSpring oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.target == widget.target) return;
+    if (reduced) {
+      motion.value = widget.target;
+    } else {
+      motion.animateWith(
+        SpringSimulation(
+          SpringDescription.withDurationAndBounce(
+            duration: const Duration(milliseconds: 370),
+            bounce: .18,
+          ),
+          motion.value,
+          widget.target,
+          motion.velocity,
+          snapToEnd: true,
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: motion,
+    child: widget.child,
+    builder: (context, child) => widget.builder(context, motion.value, child),
+  );
+}
+
+class FloatingChrome extends StatelessWidget {
+  const FloatingChrome({
+    super.key,
+    required this.idle,
+    required this.playing,
+    required this.previous,
+    required this.toggle,
+    required this.next,
+    required this.dock,
+    required this.close,
+    required this.drag,
+    required this.resize,
+    required this.transport,
+  });
+  final bool idle, playing;
+  final VoidCallback? previous, toggle, next;
+  final VoidCallback dock, close, drag, resize;
+  final Rect transport;
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: idle,
+    child: ExcludeSemantics(
+      excluding: idle,
+      child: ExcludeFocus(
+        excluding: idle,
+        child: FloatSpring(
+          target: idle ? 0 : 1,
+          builder: (context, amount, _) {
+            final visible = amount.clamp(0.0, 1.0);
+            final colors = palette(context);
+            Widget movement(Widget child, Offset start, {double scale = 1}) =>
+                Transform.translate(
+                  offset: start * (1 - amount),
+                  child: Transform.scale(
+                    scale: scale + (1 - scale) * amount,
+                    child: child,
+                  ),
+                );
+            Widget skip(bool forward) => movement(
+              _HoverKey(
+                label: forward ? '下一首' : '上一首',
+                icon: forward
+                    ? CupertinoIcons.forward_end_fill
+                    : CupertinoIcons.backward_end_fill,
+                onTap: forward ? next : previous,
+                size: 38,
+                iconSize: 17,
+              ),
+              Offset(forward ? -29 : 29, 0),
+              scale: .80,
+            );
+            return Opacity(
+              opacity: visible,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: movement(
+                      PlayerGrip(resize: false, onStart: (_) => drag()),
+                      const Offset(0, -8),
+                      scale: .78,
+                    ),
+                  ),
+                  Positioned(
+                    right: 15,
+                    top: 6,
+                    child: movement(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _HoverKey(
+                            label: '返回主窗口',
+                            icon: CupertinoIcons.rectangle_on_rectangle,
+                            onTap: dock,
+                            size: 32,
+                            iconSize: 16,
+                          ),
+                          _HoverKey(
+                            label: '关闭悬浮窗',
+                            icon: CupertinoIcons.xmark,
+                            onTap: close,
+                            size: 32,
+                            iconSize: 14,
+                          ),
+                        ],
+                      ),
+                      const Offset(12, -4),
+                    ),
+                  ),
+                  Positioned(
+                    left: 8,
+                    bottom: 6,
+                    child: movement(
+                      PlayerGrip(resize: true, onStart: (_) => resize()),
+                      const Offset(-6, 7),
+                    ),
+                  ),
+                  AnimatedPositioned.fromRect(
+                    rect: transport,
+                    duration: motionTime(context, 230),
+                    curve: cleanEase,
+                    child: Transform.translate(
+                      key: const ValueKey('float-transport-lift'),
+                      offset: Offset(0, 14 * (1 - amount)),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            key: const ValueKey('float-transport-glass'),
+                            width: 40 + 110 * amount.clamp(-.08, 1.08),
+                            height: 25 + 19 * visible,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(25),
+                              color: colors.surface.withValues(
+                                alpha: colors.high
+                                    ? 1
+                                    : colors.dark
+                                    ? .86
+                                    : .73,
+                              ),
+                              border: Border.all(
+                                color: colors.ink.withValues(
+                                  alpha: colors.dark ? .13 : .08,
+                                ),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xff161a21)
+                                      .withValues(alpha: .13 * visible),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              skip(false),
+                              const SizedBox(width: 6),
+                              movement(
+                                _HoverKey(
+                                  label: playing ? '暂停' : '继续播放',
+                                  icon: playing
+                                      ? CupertinoIcons.pause_fill
+                                      : CupertinoIcons.play_fill,
+                                  size: 36,
+                                  iconSize: 16,
+                                  primary: true,
+                                  onTap: toggle,
+                                ),
+                                const Offset(0, 4),
+                                scale: .85,
+                              ),
+                              const SizedBox(width: 6),
+                              skip(true),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+class _HoverKey extends StatefulWidget {
+  const _HoverKey({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    required this.size,
+    required this.iconSize,
+    this.primary = false,
+  });
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final double size, iconSize;
+  final bool primary;
+  @override
+  State<_HoverKey> createState() => _HoverKeyState();
+}
+
+class _HoverKeyState extends State<_HoverKey> {
+  bool hover = false;
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    return MouseRegion(
+      hitTestBehavior: HitTestBehavior.opaque,
+      onEnter: (_) => setState(() => hover = true),
+      onExit: (_) => setState(() => hover = false),
+      child: FloatSpring(
+        target: hover && widget.onTap != null && !quiet(context) ? 1 : 0,
+        builder: (_, amount, child) => Transform.translate(
+          transformHitTests: false,
+          offset: Offset(0, -2.4 * amount),
+          child: Transform.scale(
+            scale: 1 + .095 * amount,
+            transformHitTests: false,
+            child: child,
+          ),
+        ),
+        child: RoundTool(
+          label: widget.label,
+          icon: widget.icon,
+          onTap: widget.onTap,
+          size: widget.size,
+          iconSize: widget.iconSize,
+          hint: widget.size == 32,
+          fill: widget.primary ? colors.ink : null,
+          color: widget.primary ? colors.paper : null,
+        ),
+      ),
+    );
+  }
+}
+
+class FloatingSleeve extends StatefulWidget {
+  const FloatingSleeve({
+    super.key,
+    required this.cover,
+    required this.edge,
+    required this.vinyl,
+  });
+  final Widget cover;
+  final double edge;
+  final bool vinyl;
+  @override
+  State<FloatingSleeve> createState() => _FloatingSleeveState();
+}
+
+class _FloatingSleeveState extends State<FloatingSleeve> {
+  Offset tilt = Offset.zero;
+  @override
+  Widget build(BuildContext context) {
+    final radius = (widget.edge * .13).clamp(11.0, 28.0);
+    final reduce = quiet(context);
+    return MouseRegion(
+      onHover: (event) {
+        if (!reduce) {
+          setState(
+            () => tilt = Offset(
+              (2 * event.localPosition.dx / widget.edge - 1).clamp(-1, 1),
+              (2 * event.localPosition.dy / widget.edge - 1).clamp(-1, 1),
+            ),
+          );
+        }
+      },
+      onExit: (_) => setState(() => tilt = Offset.zero),
+      child: TweenAnimationBuilder<Offset>(
+        tween: Tween(end: reduce ? Offset.zero : tilt),
+        duration: motionTime(context, 180),
+        curve: cleanEase,
+        builder: (context, lean, art) => Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            if (widget.vinyl)
+              Transform.translate(
+                offset: Offset(widget.edge * (.215 + lean.distance * .035), 0),
+                child: Transform.scale(
+                  scale: .94,
+                  child: CustomPaint(painter: _Vinyl(lean.dx)),
+                ),
+              ),
+            Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, .0012)
+                ..rotateX(-lean.dy * .055)
+                ..rotateY(lean.dx * .065),
+              child: art,
+            ),
+          ],
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xff13151b).withValues(alpha: .19),
+                blurRadius: widget.edge * .085,
+                offset: Offset(0, widget.edge * .031),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: SizedBox.expand(
+              key: const ValueKey('floating-cover'),
+              child: widget.cover,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Vinyl extends CustomPainter {
+  const _Vinyl(this.tilt);
+  final double tilt;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero), radius = size.shortestSide / 2;
+    final bounds = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = SweepGradient(
+          transform: GradientRotation(-.55 + tilt * .15),
+          colors: const [
+            Color(0xff242427),
+            Color(0xff646469),
+            Color(0xff19191d),
+            Color(0xff434349),
+            Color(0xff242427),
+          ],
+          stops: const [0, .16, .40, .69, 1],
+        ).createShader(bounds),
+    );
+    final groove = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .65
+      ..color = const Color(0x29ffffff);
+    for (double band = .40; band < .98; band += .06) {
+      canvas.drawCircle(center, radius * band, groove);
+    }
+    canvas.drawArc(
+      bounds.deflate(1),
+      -.36 * math.pi,
+      .46 * math.pi,
+      false,
+      groove..color = const Color(0x8affffff),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Vinyl old) => old.tilt != tilt;
+}

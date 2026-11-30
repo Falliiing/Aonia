@@ -4,12 +4,12 @@ Aonia 是一个 Windows 和 Android 上的第三方网易云音乐客户端。�
 
 ## 安装
 
-本次构建为 **1.3.0**。本地安装包位于 `build/releases/`，发行版见 [GitHub Releases](https://github.com/coferkim/Aonia/releases)。
+本次构建为 **1.3.1**。本地安装包位于 `build/releases/`，发行版见 [GitHub Releases](https://github.com/coferkim/Aonia/releases)。
 
 | 平台 | 文件 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | `Aonia-1.3.0-Windows-x64.zip` | 解压整个目录后运行 `aonia.exe`，请保留同目录的 DLL 和 `data/`。 |
-| Android 7.0 及以上 | `Aonia-1.3.0-Android.apk` | 打开 APK 安装；若系统询问，只给用于打开这个文件的应用「安装未知应用」权限。 |
+| Windows x64 | `Aonia-1.3.1-Windows-x64.zip` | 解压整个目录后运行 `aonia.exe`，请保留同目录的 DLL 和 `data/`。 |
+| Android 7.0 及以上 | `Aonia-1.3.1-Android.apk` | 打开 APK 安装；若系统询问，只给用于打开这个文件的应用「安装未知应用」权限。 |
 
 ## 使用
 
@@ -20,7 +20,8 @@ Aonia 是一个 Windows 和 Android 上的第三方网易云音乐客户端。�
 - **桌面侧栏**：点顶部头像进入个人主页。六项入口依次是推荐、个人红心（私人 FM）、排行榜、播客、最近播放、我的音乐云盘。FM 可换一批；播客可打开节目并播放；最近播放和云盘直接读取登录账号的数据。搜索、私信与朋友圈在顶部工具区，窄屏仍保留推荐、搜索、私信和主页四项。
 - **歌单**：侧栏下半部单独滚动，选中背景在歌单行间连续滑动。点歌单可在右侧播放；加号可建私密歌单。右击歌曲或在触屏长按可添加到自己的歌单。删除自建歌单需要确认，收藏的歌单和系统歌单没有删除入口。
 - **播放器**：播放时迷你唱片旋转。中央控制上一首、播放和下一首；拖动细轨可查看目标时间，悬浮、按住或键盘聚焦时才显示玻璃滑块。右侧队列、音量、更多三个图标打开弹窗。更多中可切换音质、复制链接、保存授权下载；下载权限取决于歌曲和账号。
-- **桌面小卡片**：点迷你唱片，卡片在窗口中央打开。拖顶部短横线移动，拖左下深色弧线缩放；右上双窗口图标可将它分离成独立的 Windows 置顶窗。主窗口仍可使用，关闭浮窗不会停歌。鼠标离开两秒后，只留下封面、歌名和同步歌词；移回即恢复。Android 不显示桌面把手、置顶按钮，也不会自动收起控件。
+- **桌面小卡片**：点迷你唱片，卡片在窗口中央打开；拖顶部短横线移动，拖左下弧线缩放。点右上双窗口图标可分离为 Windows 置顶窗。独立浮窗采用随显示器缩放的 36 逻辑像素圆角，关闭不会停歌。Android 保留触屏播放器，不启动桌面浮窗。
+- **浮窗排版与悬停**：小窗上方是封面与署名，下方整行留给当前歌词；中窗显示唱片封套、当前句和下一句；宽窗把封面、歌名和控制条留在左侧，右侧滚动歌词，可点某句跳播。移入时控制条从下方展开，前后曲键向两边滑开，指向按钮会抬起；移开两秒后沿原路收回。切换长短歌词不会挪动封面，系统「减少动态效果」会停用这些位移动画。
 - **队列与私人 FM**：在队列中点播放方式图标，选择顺序、单曲循环、歌单循环或随机。私人 FM 会在歌曲自然结束后为当前队列补一首不同的推荐；切到普通歌单就停止补歌。推荐暂不可用时可以手动重试。
 - **音乐人、全屏与歌词**：点歌曲下方的作者进入音乐人页，合作曲可选择成员。音乐人绑定了个人账号时，右上角的人像图标通往该个人页。点全屏图标（窄屏在“更多”里）进入封面和同步歌词视图；点歌词可跳播。音量始终从扬声器按钮打开。
 - **歌曲评论**：可切换热门和最新、翻页、点赞、回复或发送新评论。操作以服务端响应为准；发送失败会保留输入内容。
@@ -42,6 +43,7 @@ flutter test
 dart run tool/verify_public_music.dart
 flutter build windows --release
 ./tool/package_windows.ps1
+dart run tool/verify_floating_window.dart build/windows/x64/runner/Release/aonia.exe
 flutter build apk --release
 ```
 
@@ -51,9 +53,13 @@ flutter build apk --release
 
 ## 预览与许可
 
-当前版本实景：[桌面侧栏与迷你播放条](docs/previews/sidebar-player.png) · [居中的深色歌词卡片](docs/previews/lyrics-glass.png) · [移开鼠标后的卡片](docs/previews/quiet-player.png)。图中为网易云公开榜单，专辑封面和歌词归相应权利人所有。
+**1.3.1 桌面浮窗**：[小窗](docs/previews/floating-caption.png) · [唱片封套](docs/previews/floating-sleeve.png) · [宽窗滚动歌词](docs/previews/floating-spread.png) · [深色与播放控制](docs/previews/floating-spread-dark.png)。下图为正式组件的悬停动效，使用公开曲目《晴天》，不含账号资料。
 
-要在本机查看当前版本的浅色和深色实景预览，可将环境变量 `AONIA_PUBLIC_PREVIEWS` 指向一个输出目录，再运行 `flutter test tool/render_public_player.dart`。它打开公开排行榜、请求歌曲的授权播放地址并渲染迷你条及展开的歌词面板，不读取私人账号也不出声。
+![悬停时播放键从中央展开，移开后收回](docs/previews/floating-hover.gif)
+
+播放器预览：[桌面侧栏与迷你播放条](docs/previews/sidebar-player.png) · [居中的深色歌词卡片](docs/previews/lyrics-glass.png)。专辑封面和歌词归相应权利人所有。
+
+要在本机重现预览，将 `AONIA_PUBLIC_PREVIEWS` 指向一个输出目录，运行 `flutter test tool/render_floating_player.dart` 可生成三档浮窗与悬停动图；`flutter test tool/render_public_player.dart` 可渲染主播放器。两者都不读取私人账号，也不出声。
 
 以下为早期版本的样例预览：[推荐](docs/previews/desktop.png) · [个人主页](docs/previews/profile.png) · [朋友圈](docs/previews/friends.png) · [播放器](docs/previews/player.png) · [底栏动效](docs/previews/navigation.gif)。样例不使用真实账号的私有数据。
 

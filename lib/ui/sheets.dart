@@ -20,6 +20,7 @@ import 'water_scene.dart';
 import 'full_player.dart';
 import 'artist_page.dart';
 import 'floating_player.dart';
+import 'floating_layout.dart';
 import 'player_presence.dart';
 import 'queue_modes.dart';
 import 'record_widgets.dart';
@@ -173,11 +174,18 @@ class _PlayerCanvasState extends State<_PlayerCanvas> {
 }
 
 class _SheetHeader extends StatelessWidget {
-  const _SheetHeader(this.title, this.studio, this.handle, this.canFloat);
+  const _SheetHeader(
+    this.title,
+    this.studio,
+    this.handle,
+    this.canFloat,
+    this.scene,
+  );
   final String title;
   final StudioController studio;
   final Widget? handle;
   final bool canFloat;
+  final WaterSceneLink? scene;
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -197,7 +205,11 @@ class _SheetHeader extends StatelessWidget {
                 icon: CupertinoIcons.rectangle_on_rectangle,
                 onTap: () async {
                   final route = ModalRoute.of(context);
-                  if (await FloatingBridge.open(context, studio) &&
+                  if (await FloatingBridge.open(
+                        context,
+                        studio,
+                        scene: scene,
+                      ) &&
                       context.mounted &&
                       route?.isCurrent == true) {
                     Navigator.pop(context);
@@ -599,7 +611,13 @@ class _PlayerSheetState extends State<PlayerSheet> {
           );
           final content = Column(
             children: [
-              _SheetHeader('正在播放', studio, widget.handle, widget.canFloat),
+              _SheetHeader(
+                '正在播放',
+                studio,
+                widget.handle,
+                widget.canFloat,
+                widget.scene,
+              ),
               if (wide)
                 Expanded(
                   child: Padding(
@@ -728,86 +746,29 @@ class _QuietSheet extends StatelessWidget {
   final StudioController studio;
   final StudioTrack track;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final wide = box.maxWidth >= 620;
-      final size = math.min(
-        wide ? 270.0 : 174.0,
-        math.min(box.maxWidth * .34, box.maxHeight * .39),
-      );
-      final cover = RecordArt(
-        track,
-        backend: studio.backend,
-        online: true,
-        size: size,
-        radius: 26,
-      );
-      final text = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: wide
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.center,
-        children: [
-          Text(
-            track.title,
-            style: type(26, weight: FontWeight.w700),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: wide ? TextAlign.left : TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-          FutureBuilder(
-            future: studio.lyricsFor(track),
-            builder: (context, result) {
-              final lines = parseLyrics(result.data ?? '');
-              return ValueListenableBuilder(
-                valueListenable: studio.timeline,
-                builder: (context, value, _) {
-                  final index = activeLyric(lines, value.position);
-                  final line = index >= 0
-                      ? lines[index].text
-                      : lines.firstOrNull?.text ??
-                            (result.connectionState == ConnectionState.done
-                                ? '暂无歌词'
-                                : '');
-                  return softSwap(
-                    context,
-                    alignment: wide ? Alignment.centerLeft : Alignment.center,
-                    child: Text(
-                      line,
-                      key: ValueKey(line),
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: wide ? TextAlign.left : TextAlign.center,
-                      style: type(
-                        18,
-                        color: palette(context).muted,
-                        height: 1.48,
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ],
-      );
-      return Padding(
-        padding: EdgeInsets.all(wide ? 44 : 20),
-        child: Center(
-          child: wide
-              ? Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    cover,
-                    const SizedBox(width: 34),
-                    Flexible(child: text),
-                  ],
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [cover, const SizedBox(height: 18), text],
-                ),
+  Widget build(BuildContext context) => FutureBuilder(
+    future: studio.lyricsFor(track),
+    builder: (context, result) {
+      final lines = parseLyrics(result.data ?? '');
+      return ValueListenableBuilder(
+        valueListenable: studio.timeline,
+        builder: (context, value, child) => FloatingLayout(
+          trackId: track.id,
+          title: track.title,
+          artist: track.credit,
+          cover: child!,
+          lines: lines,
+          active: activeLyric(lines, value.position),
+          loaded: result.connectionState == ConnectionState.done,
+          chrome: false,
+          onSeek: (index) => studio.seek(lines[index].time!),
+        ),
+        child: RecordArt(
+          track,
+          backend: studio.backend,
+          online: true,
+          size: 260,
+          radius: 16,
         ),
       );
     },

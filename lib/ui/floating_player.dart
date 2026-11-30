@@ -1,9 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/services.dart';
 
 import '../studio/controller.dart';
 import '../studio/lyrics.dart';
@@ -11,12 +10,16 @@ import '../studio/track.dart';
 import 'appearance.dart';
 import 'cloud_art.dart';
 import 'design.dart';
+import 'floating_layout.dart';
+import 'floating_motion.dart';
+import 'floating_wire.dart';
 import 'liquid_surface.dart';
 import 'player_presence.dart';
 import 'sheets.dart';
 import 'water_scene.dart';
+import 'window_chrome.dart';
 
-const floatingChannel = MethodChannel('aonia/floating-player');
+const _windowCorner = 36;
 
 class FloatingBridge {
   FloatingBridge._(this.studio, this.appearance, this.navigator, this.scene);
@@ -25,129 +28,201 @@ class FloatingBridge {
   final NavigatorState navigator;
   final WaterSceneLink? scene;
   static FloatingBridge? _live;
-  List<LyricLine> lines = [];
-  String? id, lastLine;
-  String? artPath;
-  final firstFrame = Completer<void>();
+  Process? _child;
+  final _ready = Completer<bool>();
+  late final Future<bool> _opening = _start();
+  String? _id, _artPath;
+  List<LyricLine> _lines = [];
+  int _lastIndex = -1;
+  bool _closed = false, _loaded = false;
+
   static Future<bool> open(
     BuildContext context,
-    StudioController studio,
-  ) async {
-    _live?.dispose();
+    StudioController studio, {
+    WaterSceneLink? scene,
+  }) {
+    final previous = _live;
+    if (previous != null && previous.studio == studio && !previous._closed) {
+      previous._send({'type': 'raise'});
+      return previous._opening;
+    }
+    previous?._close();
     final link = _live = FloatingBridge._(
       studio,
       AppearanceScope.of(context),
       Navigator.of(context),
-      SceneScope.maybeOf(context),
+      scene ?? SceneScope.maybeOf(context),
     );
-    floatingChannel.setMethodCallHandler(link.call);
-    studio.addListener(link.changed);
-    studio.timeline.addListener(link.tick);
-    link.appearance?.addListener(link.changed);
-    try {
-      link.changed();
-      if (await floatingChannel.invokeMethod<bool>('open') != true) {
-        throw StateError('window');
-      }
-      await link.firstFrame.future.timeout(const Duration(seconds: 12));
-      return true;
-    } catch (_) {
-      studio.notifyUser('无法打开桌面悬浮窗');
-      link.dispose();
-      return false;
-    }
+    return link._opening;
   }
 
   static void release(StudioController studio) {
-    if (_live?.studio == studio) _live?.dispose();
+    if (_live?.studio == studio) _live?._close();
   }
 
-  Future<dynamic> call(MethodCall call) async {
-    if (call.method == 'ready') {
-      if (!firstFrame.isCompleted) firstFrame.complete();
-      return;
+  Future<bool> _start() async {
+    try {
+      final child = await Process.start(Platform.resolvedExecutable, [
+        '--aonia-floating-player',
+        '$pid',
+      ]);
+      if (_closed) {
+        child.kill();
+        return false;
+      }
+      _child = child;
+      child.stdin.encoding = utf8;
+      child.stdin.done
+          .then<void>((_) {}, onError: (Object _) => _close())
+          .ignore();
+      child.stderr.drain<void>().ignore();
+      playerPackets(child.stdout)
+          .listen(_receive, onError: (Object _) => _close(), onDone: _close);
+      studio.addListener(_changed);
+      studio.timeline.addListener(_tick);
+      appearance?.addListener(_changed);
+      _changed(document: true);
+      if (await _ready.future.timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => false,
+      )) {
+        return !_closed;
+      }
+    } on Exception {
+      // Keep the in-window player open when the companion cannot be started.
     }
-    if (call.method == 'closed') {
-      dispose();
-      return;
+    if (!_closed || _live == null) studio.notifyUser('桌面浮窗未能打开，仍可使用窗口内播放器');
+    _close();
+    return false;
+  }
+
+  void _receive(PlayerPacket message) {
+    if (_closed) return;
+    final track = studio.current;
+    switch (message['type']) {
+      case 'ready':
+        if (!_ready.isCompleted) _ready.complete(true);
+      case 'dock':
+        windowChannel.invokeMethod('raise').ignore();
+        final context = navigator.mounted ? navigator.overlay?.context : null;
+        if (track != null && context != null && context.mounted) {
+          unawaited(openPlayer(context, studio, scene: scene));
+        }
+      case 'control':
+        if (track == null || message['track'] != track.id) return;
+        switch (message['action']) {
+          case 'toggle':
+            unawaited(studio.toggle(track, studio.queue));
+          case 'next':
+            unawaited(studio.skip(1));
+          case 'previous':
+            unawaited(studio.skip(-1));
+          case 'seek':
+            final index = message['index'];
+            if (index is int &&
+                index >= 0 &&
+                index < _lines.length &&
+                _lines[index].time != null) {
+              unawaited(studio.seek(_lines[index].time!));
+            }
+        }
     }
-    if (call.method == 'dock' && navigator.mounted) {
-      final context = navigator.overlay?.context;
-      if (context != null && context.mounted && studio.current != null) {
-        unawaited(openPlayer(context, studio, scene: scene));
+  }
+
+  void _changed({bool document = false}) {
+    if (_closed) return;
+    final track = studio.current;
+    final newTrack = track?.id != _id;
+    if (newTrack) {
+      _id = track?.id;
+      _lines = [];
+      _artPath = null;
+      _loaded = false;
+      if (track != null) {
+        studio
+            .lyricsFor(track)
+            .then(
+              (text) {
+                if (_closed || _id != track.id) return;
+                _lines = parseLyrics(text);
+                _loaded = true;
+                _changed(document: true);
+              },
+              onError: (Object _) {
+                if (_closed || _id != track.id) return;
+                _loaded = true;
+                _changed(document: true);
+              },
+            );
+        studio.backend.artwork(track).then((uri) {
+          if (_closed || _id != track.id || uri?.scheme != 'file') return;
+          _artPath = uri!.toFilePath();
+          _changed();
+        }).ignore();
       }
     }
-    final track = studio.current;
-    if (call.method != 'control' || track == null) return;
-    switch (call.arguments) {
-      case 'toggle':
-        await studio.toggle(track, studio.queue);
-      case 'previous':
-        await studio.skip(-1);
-      case 'next':
-        await studio.skip(1);
-    }
-  }
-
-  void changed() {
-    final track = studio.current;
-    if (track == null) {
-      publish();
-      return;
-    }
-    if (id != track.id) {
-      id = track.id;
-      lines = [];
-      artPath = null;
-      studio.lyricsFor(track).then((value) {
-        if (_live == this && id == track.id) {
-          lines = parseLyrics(value);
-          publish();
-        }
-      }).ignore();
-      studio.backend.artwork(track).then((value) {
-        if (_live == this && id == track.id && value?.scheme == 'file') {
-          artPath = value!.toFilePath();
-          publish();
-        }
-      }).ignore();
-    }
-    publish();
-  }
-
-  String get line {
-    final index = activeLyric(lines, studio.timeline.value.position);
-    return index < 0 ? lines.firstOrNull?.text ?? '' : lines[index].text;
-  }
-
-  void tick() {
-    if (line != lastLine) publish();
-  }
-
-  void publish() {
-    lastLine = line;
-    final track = studio.current;
-    floatingChannel.invokeMethod('publish', {
+    _lastIndex = activeLyric(_lines, studio.timeline.value.position);
+    _send({
+      'type': 'state',
+      'track': _id ?? '',
       'title': track?.title ?? '',
+      'artist': track?.credit ?? '',
       'art': track?.art,
-      'path': artPath,
-      'line': lastLine,
+      'path': _artPath,
       'playing': studio.playing,
-      'next': studio.queue.length > 1 || studio.privateFm,
       'previous': studio.queue.length > 1,
+      'next': studio.queue.length > 1 || studio.privateFm,
       'tint': appearance?.tint.name,
-      'brightness': appearance?.brightness?.name,
       'finish': appearance?.finish.name,
-    }).ignore();
+      'brightness': appearance?.brightness?.name,
+      'active': _lastIndex,
+      'loaded': _loaded,
+      if (document || newTrack)
+        'lyrics': [
+          for (final line in _lines) [line.time?.inMilliseconds, line.text],
+        ],
+    });
   }
 
-  void dispose() {
-    if (_live != this) return;
-    studio.removeListener(changed);
-    studio.timeline.removeListener(tick);
-    appearance?.removeListener(changed);
-    floatingChannel.setMethodCallHandler(null);
-    _live = null;
+  void _tick() {
+    final index = activeLyric(_lines, studio.timeline.value.position);
+    if (index == _lastIndex || studio.current?.id != _id) return;
+    _lastIndex = index;
+    _send({'type': 'cursor', 'track': _id, 'active': index});
+  }
+
+  void _send(PlayerPacket data) {
+    if (_closed) return;
+    try {
+      _child?.stdin.writeln(playerPacket(data));
+    } on StateError {
+      _close();
+    } on IOException {
+      _close();
+    }
+  }
+
+  void _close() {
+    if (_closed) return;
+    _closed = true;
+    if (!_ready.isCompleted) _ready.complete(false);
+    if (_live == this) _live = null;
+    studio.removeListener(_changed);
+    studio.timeline.removeListener(_tick);
+    appearance?.removeListener(_changed);
+    final child = _child;
+    if (child != null) {
+      child.stdin.close().ignore();
+      child.exitCode
+          .timeout(
+            const Duration(seconds: 3),
+            onTimeout: () {
+              child.kill();
+              return -1;
+            },
+          )
+          .ignore();
+    }
   }
 }
 
@@ -158,68 +233,76 @@ class FloatingPlayerApp extends StatefulWidget {
 }
 
 class _FloatingPlayerAppState extends State<FloatingPlayerApp> {
-  final look = Appearance(), scene = WaterSceneLink();
-  Map data = {};
+  final look = Appearance();
+  FloatingState data = const FloatingState();
+  StreamSubscription<PlayerPacket>? input;
+  bool firstState = true;
+
   @override
   void initState() {
     super.initState();
-    floatingChannel.setMethodCallHandler((call) async {
-      if (call.method == 'state') accept(call.arguments);
-    });
-    floatingChannel.invokeMapMethod('read').then((value) {
-      if (data.isEmpty) accept(value);
-    }).ignore();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => floatingChannel.invokeMethod('ready').ignore(),
-    );
+    stdout.encoding = utf8;
+    input = playerPackets(stdin)
+        .listen(accept, onDone: close, onError: (Object _) => close());
   }
 
-  void accept(dynamic value) {
-    if (!mounted || value is! Map) return;
-    look.brightness = Brightness.values
-        .where((mode) => mode.name == value['brightness'])
-        .firstOrNull;
-    look.tint =
-        StudioTint.values
-            .where((tint) => tint.name == value['tint'])
-            .firstOrNull ??
-        StudioTint.rose;
-    look.finish =
-        GlassFinish.values
-            .where((finish) => finish.name == value['finish'])
-            .firstOrNull ??
-        GlassFinish.balanced;
-    setState(() => data = value);
+  void close() => windowChannel.invokeMethod('close').ignore();
+  void send(PlayerPacket packet) {
+    stdout.writeln(playerPacket(packet));
+  }
+
+  void accept(PlayerPacket message) {
+    if (!mounted) return;
+    if (message['type'] == 'raise') {
+      windowChannel.invokeMethod('raise').ignore();
+      return;
+    }
+    final next = data.merge(message);
+    if (identical(next, data)) return;
+    if (message['type'] == 'state') {
+      look.brightness = Brightness.values
+          .where((mode) => mode.name == next.brightness)
+          .firstOrNull;
+      look.tint =
+          StudioTint.values
+              .where((tint) => tint.name == next.tint)
+              .firstOrNull ??
+          StudioTint.rose;
+      look.finish =
+          GlassFinish.values
+              .where((finish) => finish.name == next.finish)
+              .firstOrNull ??
+          GlassFinish.balanced;
+    }
+    setState(() => data = next);
+    if (firstState) {
+      firstState = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await windowChannel.invokeMethod('showPlayer', _windowCorner);
+        if (mounted) send({'type': 'ready'});
+      });
+    }
+  }
+
+  void control(String action, [int? index]) => send({
+    'type': 'control',
+    'track': data.track,
+    'action': action,
+    'index': ?index,
+  });
+  Future<void> dock() async {
+    await windowChannel.invokeMethod('allowDock');
+    send({'type': 'dock'});
+    await stdout.flush();
+    close();
   }
 
   @override
   void dispose() {
-    floatingChannel.setMethodCallHandler(null);
-    scene.dispose();
+    input?.cancel();
     look.dispose();
     super.dispose();
-  }
-
-  Widget art(BuildContext context, int pixels) {
-    final placeholder = ColoredBox(
-      color: palette(context).accentWash,
-      child: Center(
-        child: Icon(CupertinoIcons.music_note, color: palette(context).accent),
-      ),
-    );
-    final remote = CloudArt(
-      cloudThumbnail(data['art'], pixels),
-      pixels: pixels,
-      placeholder: placeholder,
-    );
-    return data['path'] is String
-        ? Image.file(
-            File(data['path']),
-            fit: BoxFit.cover,
-            cacheWidth: pixels,
-            errorBuilder: (_, error, stack) => remote,
-          )
-        : remote;
   }
 
   @override
@@ -227,213 +310,108 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp> {
     appearance: look,
     child: CupertinoApp(
       debugShowCheckedModeBanner: false,
+      title: 'Aonia Player',
       theme: CupertinoThemeData(brightness: look.brightness),
-      home: Builder(
-        builder: (context) {
-          final colors = palette(context);
-          return DefaultTextStyle(
-            style: type(16, color: colors.ink),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                WaterScene(link: scene, child: art(context, 256)),
-                LiquidSurface(
-                  scene: scene,
-                  radius: 12,
-                  panel: true,
-                  density: .84,
-                  diffusion: 34,
-                  child: PlayerPresence(
-                    enabled: true,
-                    builder: (context, idle) => LayoutBuilder(
-                      builder: (context, box) {
-                        final size = math.min(
-                          124.0,
-                          math.min(box.maxWidth * .26, box.maxHeight * .4),
-                        );
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            AnimatedPadding(
-                              duration: motionTime(context, 230),
-                              curve: cleanEase,
-                              padding: EdgeInsets.fromLTRB(
-                                22,
-                                idle ? 8 : 27,
-                                22,
-                                idle ? 8 : 51,
-                              ),
-                              child: Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(17),
-                                    child: SizedBox.square(
-                                      dimension: size,
-                                      child: art(context, 240),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 17),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            data['title'] ?? '',
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: type(
-                                              21,
-                                              weight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 7),
-                                        Flexible(
-                                          child: softSwap(
-                                            context,
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(
-                                              data['line'] ?? '',
-                                              key: ValueKey(data['line']),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: type(
-                                                14,
-                                                color: colors.muted,
-                                                height: 1.4,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IgnorePointer(
-                              ignoring: idle,
-                              child: ExcludeSemantics(
-                                excluding: idle,
-                                child: ExcludeFocus(
-                                  excluding: idle,
-                                  child: AnimatedOpacity(
-                                    duration: motionTime(context, 180),
-                                    opacity: idle ? 0 : 1,
-                                    child: Stack(
-                                      children: [
-                                        Align(
-                                          alignment: Alignment.topCenter,
-                                          child: PlayerGrip(
-                                            resize: false,
-                                            onStart: (_) => floatingChannel
-                                                .invokeMethod('drag'),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          right: 6,
-                                          top: 4,
-                                          child: Row(
-                                            children: [
-                                              RoundTool(
-                                                size: 34,
-                                                iconSize: 16,
-                                                label: '返回主窗口',
-                                                icon: CupertinoIcons
-                                                    .rectangle_on_rectangle,
-                                                onTap: () => floatingChannel
-                                                    .invokeMethod('dock'),
-                                              ),
-                                              RoundTool(
-                                                size: 34,
-                                                iconSize: 15,
-                                                label: '关闭悬浮窗',
-                                                icon: CupertinoIcons.xmark,
-                                                onTap: () => floatingChannel
-                                                    .invokeMethod('close'),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Positioned(
-                                          left: 3,
-                                          bottom: 1,
-                                          child: PlayerGrip(
-                                            resize: true,
-                                            onStart: (_) => floatingChannel
-                                                .invokeMethod('resize'),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          left: 50,
-                                          right: 50,
-                                          bottom: 7,
-                                          child: Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              RoundTool(
-                                                label: '上一首',
-                                                icon: CupertinoIcons
-                                                    .backward_end_fill,
-                                                onTap: data['previous'] == true
-                                                    ? () => floatingChannel
-                                                          .invokeMethod(
-                                                            'control',
-                                                            'previous',
-                                                          )
-                                                    : null,
-                                              ),
-                                              RoundTool(
-                                                label: data['playing'] == true
-                                                    ? '暂停'
-                                                    : '继续播放',
-                                                icon: data['playing'] == true
-                                                    ? CupertinoIcons.pause_fill
-                                                    : CupertinoIcons.play_fill,
-                                                fill: colors.ink,
-                                                color: colors.paper,
-                                                onTap: () => floatingChannel
-                                                    .invokeMethod(
-                                                      'control',
-                                                      'toggle',
-                                                    ),
-                                              ),
-                                              RoundTool(
-                                                label: '下一首',
-                                                icon: CupertinoIcons
-                                                    .forward_end_fill,
-                                                onTap: data['next'] == true
-                                                    ? () => floatingChannel
-                                                          .invokeMethod(
-                                                            'control',
-                                                            'next',
-                                                          )
-                                                    : null,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+      home: FloatingStage(
+        data: data,
+        control: control,
+        dock: dock,
+        close: close,
       ),
     ),
+  );
+}
+
+class FloatingStage extends StatelessWidget {
+  const FloatingStage({
+    super.key,
+    required this.data,
+    required this.control,
+    required this.dock,
+    required this.close,
+  });
+  final FloatingState data;
+  final void Function(String action, [int? index]) control;
+  final VoidCallback dock, close;
+  @override
+  Widget build(BuildContext context) => Builder(
+    builder: (context) {
+      final colors = palette(context);
+      Widget art(int pixels) {
+        final placeholder = ColoredBox(
+          color: colors.accentWash,
+          child: Center(
+            child: Icon(CupertinoIcons.music_note, color: colors.accent),
+          ),
+        );
+        final remote = CloudArt(
+          cloudThumbnail(data.art, pixels),
+          pixels: pixels,
+          placeholder: placeholder,
+        );
+        return data.path == null
+            ? remote
+            : Image.file(
+                File(data.path!),
+                cacheWidth: pixels,
+                fit: BoxFit.cover,
+                errorBuilder: (_, error, stack) => remote,
+              );
+      }
+
+      final backgroundUrl = cloudThumbnail(data.art, 144);
+      final ImageProvider? source = data.path != null
+          ? FileImage(File(data.path!))
+          : backgroundUrl != null
+          ? NetworkImage(backgroundUrl, headers: cloudImageHeaders)
+          : null;
+      return DefaultTextStyle(
+        style: type(16, color: colors.ink),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: colors.paper),
+            RepaintBoundary(child: art(144)),
+            LiquidSurface(
+              radius: _windowCorner.toDouble(),
+              panel: true,
+              windowFrame: true,
+              windowArtwork: source == null
+                  ? null
+                  : ResizeImage.resizeIfNeeded(144, null, source),
+              density: colors.dark ? .72 : .67,
+              diffusion: 34,
+              child: PlayerPresence(
+                enabled: true,
+                initiallyIdle: true,
+                builder: (context, idle) => FloatingLayout(
+                  idle: idle,
+                  trackId: data.track,
+                  title: data.title,
+                  artist: data.artist,
+                  cover: art(480),
+                  lines: data.lines,
+                  active: data.active,
+                  loaded: data.loaded,
+                  onSeek: (index) => control('seek', index),
+                  controls: (transport) => FloatingChrome(
+                    transport: transport,
+                    idle: idle,
+                    playing: data.playing,
+                    previous: data.previous ? () => control('previous') : null,
+                    next: data.next ? () => control('next') : null,
+                    toggle: data.track.isEmpty ? null : () => control('toggle'),
+                    drag: () => windowChannel.invokeMethod('drag'),
+                    resize: () => windowChannel.invokeMethod('resize'),
+                    dock: dock,
+                    close: close,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }

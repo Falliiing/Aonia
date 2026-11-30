@@ -25,6 +25,67 @@ class _ScenePattern extends CustomPainter {
 }
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'native window paints up to its clip without an outline in ${brightness.name}',
+      (tester) async {
+        final frame = GlobalKey();
+        const width = 190.0;
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: CupertinoThemeData(brightness: brightness),
+            home: Center(
+              child: RepaintBoundary(
+                key: frame,
+                child: SizedBox(
+                  width: width,
+                  height: 120,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const ColoredBox(color: Color(0xff121212)),
+                      LiquidSurface(
+                        radius: 36,
+                        windowFrame: true,
+                        panel: true,
+                        density: .68,
+                        child: const SizedBox.expand(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final data = (await tester.runAsync(() async {
+          final boundary =
+              frame.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final shot = await boundary.toImage();
+          try {
+            return (await shot.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          } finally {
+            shot.dispose();
+          }
+        }))!;
+        int red(int x, int y) => data.getUint8(4 * (width.toInt() * y + x));
+        expect(
+          (red(95, 0) - red(95, 4)).abs(),
+          lessThan(4),
+          reason: 'no white stroke at the straight top edge',
+        );
+        for (final y in [4, 115]) {
+          expect(
+            (red(6, y) - red(35, y)).abs(),
+            lessThan(6),
+            reason: 'glass bleeds beneath the native corner instead of exposing dark artwork',
+          );
+        }
+      },
+    );
+  }
   for (final panel in [false, true]) {
     testWidgets(
       'the ${panel ? "sheet" : "mini player"} bends live edges, diffuses the center and has no rectangular shadow',

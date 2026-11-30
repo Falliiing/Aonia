@@ -19,6 +19,8 @@ class LiquidSurface extends StatefulWidget {
     this.panel = false,
     this.elevation = 1,
     this.movement,
+    this.windowFrame = false,
+    this.windowArtwork,
   });
   final Widget child;
   final double radius, density, diffusion;
@@ -26,6 +28,8 @@ class LiquidSurface extends StatefulWidget {
   final bool panel;
   final double elevation;
   final Listenable? movement;
+  final bool windowFrame;
+  final ImageProvider? windowArtwork;
   @override
   State<LiquidSurface> createState() => _LiquidSurfaceState();
 }
@@ -37,6 +41,27 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
   Animation<double>? route;
   bool queued = false, high = false, loading = false;
   double ratio = 1;
+  ImageStream? artwork;
+  late final artworkListener = ImageStreamListener((info, _) {
+    final old = pixels.value;
+    pixels.value = info.image.clone();
+    info.dispose();
+    old?.dispose();
+  }, onError: (Object _, StackTrace? stack) {});
+
+  void resolveArtwork() {
+    final next = widget.windowArtwork?.resolve(
+      createLocalImageConfiguration(context),
+    );
+    if (next?.key == artwork?.key) return;
+    artwork?.removeListener(artworkListener);
+    artwork = next;
+    final old = pixels.value;
+    pixels.value = null;
+    old?.dispose();
+    next?.addListener(artworkListener);
+    if (next != null && shader == null && !loading) load();
+  }
 
   void listen(WaterSceneLink? old) {
     old?.removeListener(captureSoon);
@@ -99,6 +124,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
       oldWidget.movement?.removeListener(captureSoon);
       widget.movement?.addListener(captureSoon);
     }
+    if (oldWidget.windowArtwork != widget.windowArtwork) resolveArtwork();
     captureSoon();
   }
 
@@ -107,6 +133,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
     super.didChangeDependencies();
     high = MediaQuery.highContrastOf(context);
     ratio = MediaQuery.devicePixelRatioOf(context);
+    if (widget.windowFrame) resolveArtwork();
     final next = ModalRoute.of(context)?.animation;
     if (route != next) {
       route?.removeListener(captureSoon);
@@ -121,6 +148,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
     widget.scene?.removeListener(captureSoon);
     widget.movement?.removeListener(captureSoon);
     route?.removeListener(captureSoon);
+    artwork?.removeListener(artworkListener);
     pixels.value?.dispose();
     pixels.dispose();
     shader?.dispose();
@@ -137,11 +165,11 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
     );
     return CustomPaint(
       key: target,
-      painter: high
+      painter: high || widget.windowFrame
           ? null
           : _CastShadow(widget.radius, colors.dark, widget.elevation),
       child: ClipRRect(
-        borderRadius: corners,
+        borderRadius: widget.windowFrame ? BorderRadius.zero : corners,
         child: Stack(
           children: [
             if (!high)
@@ -193,6 +221,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
                     widget.radius,
                     colors,
                     widget.panel,
+                    widget.windowFrame,
                   ),
                 ),
               ),
@@ -239,13 +268,19 @@ class _CastShadow extends CustomPainter {
 }
 
 class _OpticalEdge extends CustomPainter {
-  _OpticalEdge(this.image, this.shader, this.radius, this.colors, this.panel)
-    : super(repaint: image);
+  _OpticalEdge(
+    this.image,
+    this.shader,
+    this.radius,
+    this.colors,
+    this.panel,
+    this.windowFrame,
+  ) : super(repaint: image);
   final ValueNotifier<ui.Image?> image;
   final ui.FragmentShader? shader;
   final double radius;
   final StudioPalette colors;
-  final bool panel;
+  final bool panel, windowFrame;
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
@@ -256,15 +291,32 @@ class _OpticalEdge extends CustomPainter {
     ).scaleRadii();
     final program = shader, pixels = image.value;
     if (program != null && pixels != null && !colors.high) {
+      final scale = math.max(
+        size.width / pixels.width,
+        size.height / pixels.height,
+      );
+      final capture = windowFrame
+          ? Size(pixels.width * scale, pixels.height * scale)
+          : size;
       bindGlass(
         program,
         size: size,
-        capture: size,
-        origin: Offset.zero,
+        capture: capture,
+        origin: windowFrame
+            ? Offset(
+                (capture.width - size.width) / 2,
+                (capture.height - size.height) / 2,
+              )
+            : Offset.zero,
+        padding: windowFrame ? 0 : glassCapturePad,
         corner: shape.tlRadiusX,
         dark: colors.dark,
         image: pixels,
-        surface: panel ? 2 : 1,
+        surface: windowFrame
+            ? 3
+            : panel
+            ? 2
+            : 1,
       );
       final band = Path()
         ..fillType = PathFillType.evenOdd
@@ -272,6 +324,7 @@ class _OpticalEdge extends CustomPainter {
         ..addRRect(shape.deflate(panel ? 14 : 9));
       canvas.drawPath(band, Paint()..shader = program);
     }
+    if (windowFrame) return;
     canvas.drawRRect(
       shape.deflate(.65),
       Paint()
@@ -300,5 +353,6 @@ class _OpticalEdge extends CustomPainter {
       old.radius != radius ||
       old.colors.dark != colors.dark ||
       old.colors.high != colors.high ||
-      old.panel != panel;
+      old.panel != panel ||
+      old.windowFrame != windowFrame;
 }

@@ -11,8 +11,10 @@ class PlayerPresence extends StatefulWidget {
     super.key,
     required this.enabled,
     required this.builder,
+    this.initiallyIdle = false,
   });
   final bool enabled;
+  final bool initiallyIdle;
   final Widget Function(BuildContext, bool) builder;
   @override
   State<PlayerPresence> createState() => _PlayerPresenceState();
@@ -20,7 +22,8 @@ class PlayerPresence extends StatefulWidget {
 
 class _PlayerPresenceState extends State<PlayerPresence> {
   Timer? timer;
-  bool idle = false, inside = false, keyboard = false, currentRoute = true;
+  late bool idle = widget.initiallyIdle;
+  bool inside = false, keyboard = false, currentRoute = true;
   final pointers = <int>{};
   void arm() {
     timer?.cancel();

@@ -14,6 +14,7 @@ void bindGlass(
   required ui.Image image,
   bool rail = false,
   double surface = 0,
+  double padding = glassCapturePad,
 }) {
   shader
     ..setFloat(0, size.width)
@@ -22,7 +23,7 @@ void bindGlass(
     ..setFloat(3, capture.height)
     ..setFloat(4, origin.dx)
     ..setFloat(5, origin.dy)
-    ..setFloat(6, glassCapturePad)
+    ..setFloat(6, padding)
     ..setFloat(7, dark ? 1 : 0)
     ..setFloat(8, rail ? 1 : 0)
     ..setFloat(9, corner)

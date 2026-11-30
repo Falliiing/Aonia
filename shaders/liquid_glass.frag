@@ -40,7 +40,7 @@ void main() {
   if (uSurface > .5) {
     vec2 wall = abs(local) - (halfSize - radius);
     float distanceIn = radius - length(max(wall, 0.0)) - min(max(wall.x, wall.y), 0.0);
-    float shoulder = 1.0 - smoothstep(0.0, mix(8.0, 13.0, uSurface - 1.0), distanceIn);
+    float shoulder = 1.0 - smoothstep(0.0, mix(8.0, 13.0, clamp(uSurface - 1.0, 0.0, 1.0)), distanceIn);
     vec2 direction = length(max(wall, 0.0)) > .001
         ? normalize(max(wall, 0.0)) * sign(local)
         : (wall.x > wall.y ? vec2(sign(local.x), 0.0) : vec2(0.0, sign(local.y)));
@@ -51,6 +51,9 @@ void main() {
     float glint = pow(max(0.0, dot(surfaceNormal, normalize(vec3(-.46, -.67, .58)))), 6.0);
     glass = mix(mix(edgeColor, tint, .12), vec3(1.0), .36 * glint);
     alpha = shoulder * (.59 + .15 * glint);
+    if (uSurface > 2.5) {
+      alpha *= .26 * smoothstep(0.0, 3.0, distanceIn);
+    }
   }
   fragColor = vec4(glass * alpha, alpha);
 }

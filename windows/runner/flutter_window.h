@@ -14,7 +14,7 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project, FlutterWindow* owner = nullptr);
+  explicit FlutterWindow(const flutter::DartProject& project, DWORD player_parent = 0);
   virtual ~FlutterWindow();
 
  protected:
@@ -25,12 +25,14 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void UpdatePlayerRegion(HWND window);
+
   // The project to run.
   flutter::DartProject project_;
-  FlutterWindow* owner_;
-  std::unique_ptr<FlutterWindow> floating_;
-  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> player_channel_;
-  flutter::EncodableValue player_state_;
+  const DWORD player_parent_;
+  int player_corner_dip_ = 0;
+  SIZE region_size_{};
+  int region_radius_ = -1;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
