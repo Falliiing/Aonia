@@ -4,12 +4,12 @@ Aonia 是一个 Windows 和 Android 上的第三方网易云音乐客户端。�
 
 ## 安装
 
-本次构建为 **1.3.2**。本地安装包位于 `build/releases/`，发行版见 [GitHub Releases](https://github.com/coferkim/Aonia/releases)。
+安装包可以在 [GitHub Releases](https://github.com/coferkim/Aonia/releases/latest) 下载。本地打包的文件位于 `build/releases/`。
 
 | 平台 | 文件 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | `Aonia-1.3.2-Windows-x64.zip` | 解压整个目录后运行 `aonia.exe`，请保留同目录的 DLL 和 `data/`。 |
-| Android 7.0 及以上 | `Aonia-1.3.2-Android.apk` | 打开 APK 安装；若系统询问，只给用于打开这个文件的应用「安装未知应用」权限。 |
+| Windows x64 | `*-Windows-x64.zip` | 解压整个目录后运行 `aonia.exe`，请保留同目录的 DLL 和 `data/`。 |
+| Android 7.0 及以上 | `*-Android.apk` | 打开 APK 安装；若系统询问，只给用于打开这个文件的应用「安装未知应用」权限。 |
 
 ## 使用
 
@@ -30,7 +30,7 @@ Aonia 是一个 Windows 和 Android 上的第三方网易云音乐客户端。�
 
 右上角工具栏的三道滑杆打开「设置」。主程序每次启动向 GitHub 检查一次最新稳定 Release，浮窗不单独发请求。点「30 天不再提示」只隐藏自动提醒，手动点「软件更新」右侧的刷新键仍可检查。恢复启动提醒后下次启动生效。
 
-发布仓库目前是私有的。请在「设置 → 软件更新 → 仓库授权」填入**仅限此仓库、Contents: read-only** 的 GitHub 细粒度令牌；无仓库权限的账号不能通过令牌获得访问权。令牌经系统密钥加密后单独保存在本机，可随时移除，不与网易云会话混用。仓库变为公开时无需授权。网络或权限异常不会被当成“已是最新”。点击「查看新版」打开官方 Release，浏览器也需要登录有访问权的 GitHub 账号；应用不会静默下载或运行安装包。
+更新检查匿名访问 GitHub 的公开发布记录，无需登录或填写令牌。遇到 API 限流时，应用会再查询公开发布页；两者都不可用时可稍后重试。点击「查看新版」会打开浏览器，不会自动安装。升级会清理过去保存的更新凭据，不影响网易云登录。
 
 客户端直接请求网易云服务，封面来自官方 CDN。Windows 使用当前用户的 DPAPI，Android 使用 Keystore 的 AES-GCM 密钥保存登录状态。凭据过期或在网易云撤销后仍需扫码；主动退出请到「我的主页 → 账号管理」。退出会清除保存的会话和播放队列，不影响云端歌单。
 
@@ -65,6 +65,10 @@ flutter build apk --release
 
 要在本机重现预览，将 `AONIA_PUBLIC_PREVIEWS` 指向一个输出目录，运行 `flutter test tool/render_floating_player.dart` 可生成三档浮窗与悬停动图；`flutter test tool/render_public_player.dart` 可渲染主播放器。两者都不读取私人账号，也不出声。
 
-以下为早期版本的样例预览：[推荐](previews/desktop.png) · [个人主页](previews/profile.png) · [朋友圈](previews/friends.png) · [播放器](previews/player.png) · [底栏动效](previews/navigation.gif)。样例不使用真实账号的私有数据。
+README 的[导航动图](previews/navigation.gif)录自应用使用的玻璃导航组件。为了看清拖动时的折射，背景选用了 NASA 拍摄的巴哈马浅滩，而非叠有文字的歌单页。运行 `flutter test --dart-define=AONIA_PREVIEW_DIR=build/previews tool/capture_previews.dart` 可重新录制。
+
+早期界面预览：[推荐](previews/desktop.png) · [个人主页](previews/profile.png) · [朋友圈](previews/friends.png) · [播放器](previews/player.png)。这些样例不含真实账号的私有数据。
+
+应用图标的矢量原稿为 [`assets/brand/aonia.svg`](../assets/brand/aonia.svg)。设计用的 Node 环境安装 `sharp` 后，在项目根目录运行 `node tool/render_brand.cjs` 可重新导出各平台的图标；构建应用不需要 Node。
 
 网易云接口适配基于 [api-enhanced 4.41.1](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/tree/23d9e9d7ee5dfeccfc3b15916ccd9da1f76d3ea4)。项目采用 [GPL-3.0](../LICENSE)，第三方许可与预览素材来源见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

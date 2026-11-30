@@ -138,14 +138,8 @@ class ReleaseSettings extends StatefulWidget {
 }
 
 class _ReleaseSettingsState extends State<ReleaseSettings> {
-  final token = TextEditingController();
-  bool editing = false, saving = false;
+  bool saving = false;
   String? error;
-  @override
-  void dispose() {
-    token.dispose();
-    super.dispose();
-  }
 
   Future<void> act(Future<void> Function() operation) async {
     if (saving) return;
@@ -174,8 +168,7 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
         UpdateStatus.checking => '正在连接 GitHub…',
         UpdateStatus.current => '已是最新稳定版',
         UpdateStatus.available => '有新版本 ${model.latest}',
-        UpdateStatus.access => '这个发布仓库需要 GitHub 读取权限',
-        UpdateStatus.limited => 'GitHub 请求过多，请稍后重试或使用仓库授权',
+        UpdateStatus.limited => 'GitHub 请求过多，请稍后重试',
         UpdateStatus.unavailable => '暂时无法检查更新，请稍后重试',
       };
       return Column(
@@ -225,92 +218,11 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
               onTap: () => act(_openRelease),
             ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              ActionPill(
-                model.muted ? '恢复启动提醒' : '30 天不再提示',
-                key: const ValueKey('settings-snooze'),
-                icon: CupertinoIcons.bell,
-                onTap: disabled
-                    ? null
-                    : () => act(() => model.mute(!model.muted)),
-              ),
-              ActionPill(
-                model.authorized ? '管理仓库授权' : '仓库授权',
-                key: const ValueKey('release-access'),
-                icon: CupertinoIcons.lock,
-                onTap: () => setState(() {
-                  editing = !editing;
-                  token.clear();
-                  error = null;
-                }),
-              ),
-            ],
-          ),
-          reveal(
-            context,
-            !editing
-                ? null
-                : Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '仅需 coferkim/Aonia 的 Contents 只读权限。令牌加密保存在此设备，仅发送给 GitHub。',
-                          style: type(14, color: colors.muted),
-                        ),
-                        const SizedBox(height: 8),
-                        GlassInput(
-                          controller: token,
-                          obscureText: true,
-                          enableSuggestions: false,
-                          autocorrect: false,
-                          placeholder: 'GitHub 细粒度令牌',
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            ActionPill(
-                              '保存并检查',
-                              onTap: disabled
-                                  ? null
-                                  : () => act(() async {
-                                      final value = token.text.trim();
-                                      if (value.isEmpty ||
-                                          value.length > 255 ||
-                                          RegExp(r'\s').hasMatch(value)) {
-                                        setState(() => error = '请输入有效的令牌');
-                                        return;
-                                      }
-                                      token.clear();
-                                      await model.setAccess(value);
-                                      if (mounted) {
-                                        setState(() => editing = false);
-                                      }
-                                    }),
-                            ),
-                            if (model.authorized)
-                              ActionPill(
-                                '移除授权',
-                                onTap: disabled
-                                    ? null
-                                    : () => act(() async {
-                                        await model.setAccess(null);
-                                        token.clear();
-                                        if (mounted) {
-                                          setState(() => editing = false);
-                                        }
-                                      }),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+          ActionPill(
+            model.muted ? '恢复启动提醒' : '30 天不再提示',
+            key: const ValueKey('settings-snooze'),
+            icon: CupertinoIcons.bell,
+            onTap: disabled ? null : () => act(() => model.mute(!model.muted)),
           ),
           if (error != null) Text(error!, style: type(14, color: colors.error)),
         ],

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">Aonia · a blue-eyed cat wearing headphones</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#76cfff"/>
+      <stop offset="1" stop-color="#268ff0"/>
+    </linearGradient>
+  </defs>
+  <path id="tile" fill="url(#sky)" d="M128 4C179 4 205 4 224 16C241 27 250 44 251 69C253 94 252 110 252 128C252 179 252 205 240 224C229 241 212 250 187 251C162 253 146 252 128 252C77 252 51 252 32 240C15 229 6 212 5 187C3 162 4 146 4 128C4 77 4 51 16 32C27 15 44 6 69 5C94 3 110 4 128 4Z"/>
+  <g id="mascot">
+    <path d="M37 142C30 109 41 76 66 55C91 34 130 28 161 37C193 46 216 72 218 107L218 126" fill="none" stroke="#284d6a" stroke-width="13" stroke-linecap="round"/>
+    <path d="M37 135C33 105 44 74 68 55C95 34 129 29 159 37C193 46 213 70 216 102" fill="none" stroke="#fff2d7" stroke-width="9" stroke-linecap="round"/>
+    <path d="M46 131C40 125 32 126 28 133C23 142 25 160 31 171C34 177 41 180 48 176L57 171L54 138Z" fill="#264556"/>
+    <path d="M41 130C33 125 27 129 24 137C21 146 23 161 28 169C31 174 36 176 42 173C47 169 49 158 48 149C47 140 45 134 41 130Z" fill="#fff0d4"/>
+    <path d="M30 134C25 136 23 144 24 152C25 162 29 169 34 170C38 171 41 167 41 162C36 157 33 146 34 137C34 135 33 133 30 134Z" fill="#f48368"/>
+    <path d="M47 119C50 113 53 108 55 104C55 93 51 72 52 62C52 58 54 57 58 59C74 65 92 78 104 88C115 84 128 82 139 83C148 72 160 57 170 50C173 48 175 49 177 53C183 66 188 84 189 100C201 114 209 133 207 154C206 175 196 193 177 206C158 218 133 225 109 222C84 220 61 211 47 197C34 185 29 168 32 152C34 138 40 128 47 119Z" fill="#10151f"/>
+    <g transform="rotate(15 75 143)">
+      <ellipse cx="75" cy="143" rx="21.5" ry="28.5" fill="#fffaf0"/>
+      <ellipse cx="74" cy="141.5" rx="14.8" ry="23" fill="#078bea"/>
+      <ellipse cx="71.4" cy="138.8" rx="8.8" ry="16.8" fill="#10151f"/>
+    </g>
+    <g transform="rotate(12 140 144)">
+      <ellipse cx="140" cy="144" rx="28.5" ry="33.2" fill="#fffaf0"/>
+      <ellipse cx="136.8" cy="142.5" rx="19.3" ry="26.5" fill="#078bea"/>
+      <ellipse cx="133" cy="139.7" rx="11.6" ry="19.4" fill="#10151f"/>
+    </g>
+    <path d="M89 175C89 172 92 171 96 172L102 173C105 174 105 176 103 178L98 182C96 184 94 183 92 181C90 179 89 177 89 175Z" fill="#ff8396"/>
+    <g transform="rotate(12 206 148)">
+      <path d="M196 118C187 118 182 127 181 139L181 157C181 169 187 177 197 178L207 178C219 177 223 163 223 146C223 130 218 118 207 118Z" fill="#264556"/>
+      <path d="M202 118C193 119 187 129 187 144L187 153C187 168 193 177 204 177L210 176C222 174 227 163 227 147C227 131 223 120 213 117Z" fill="#fff0d4"/>
+      <path d="M213 120C204 120 198 130 198 146C197 162 201 173 209 174C220 176 229 165 229 148C229 131 223 121 215 120Z" fill="#ff886d"/>
+      <path d="M213 133C217 134 219 139 219 145" fill="none" stroke="#ffe1b9" stroke-width="3.3" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

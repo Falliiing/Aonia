@@ -10,7 +10,7 @@ import '../studio/storage.dart';
 
 const appVersion = String.fromEnvironment(
   'FLUTTER_BUILD_NAME',
-  defaultValue: '1.3.2',
+  defaultValue: '1.3.3',
 );
 const releasesPage = 'https://github.com/coferkim/Aonia/releases/latest';
 final _latest = Uri.https(
@@ -46,26 +46,16 @@ class StableVersion implements Comparable<StableVersion> {
   String toString() => '$major.$minor.$patch';
 }
 
-enum UpdateStatus {
-  idle,
-  checking,
-  current,
-  available,
-  access,
-  limited,
-  unavailable,
-}
+enum UpdateStatus { idle, checking, current, available, limited, unavailable }
 
 class ReleaseSource {
   ReleaseSource(this.client);
   final http.Client client;
-  Future<StableVersion> latest([String? token]) async {
-    final request = http.Request('GET', _latest)..followRedirects = false;
-    request.headers.addAll({
-      'Accept': 'application/vnd.github+json',
-      'User-Agent': 'Aonia/$appVersion',
-      if (token != null) 'Authorization': 'Bearer $token',
-    });
+  Future<StableVersion> latest() async {
+    final request = http.Request('GET', _latest)
+      ..followRedirects = false
+      ..headers['Accept'] = 'application/vnd.github+json'
+      ..headers['User-Agent'] = 'Aonia/$appVersion';
     final response = await client
         .send(request)
         .timeout(const Duration(seconds: 8));
@@ -74,11 +64,9 @@ class ReleaseSource {
     );
     if (response.statusCode == 429 ||
         response.statusCode == 403 &&
-            response.headers['x-ratelimit-remaining'] == '0') {
-      throw UpdateStatus.limited;
-    }
-    if ([401, 403, 404].contains(response.statusCode)) {
-      throw UpdateStatus.access;
+            (response.headers['x-ratelimit-remaining'] == '0' ||
+                response.headers.containsKey('retry-after'))) {
+      return _publicTag();
     }
     if (response.statusCode != 200 || bytes.length > 1024 * 1024) {
       throw UpdateStatus.unavailable;
@@ -93,24 +81,59 @@ class ReleaseSource {
     return StableVersion.parse(body['tag_name']) ??
         (throw UpdateStatus.unavailable);
   }
+
+  Future<StableVersion> _publicTag() async {
+    final page = Uri.parse(releasesPage);
+    final request = http.Request('HEAD', page)
+      ..followRedirects = false
+      ..headers['User-Agent'] = 'Aonia/$appVersion';
+    final response = await client
+        .send(request)
+        .timeout(const Duration(seconds: 8));
+    await response.stream.drain<void>().timeout(const Duration(seconds: 8));
+    if (response.statusCode == 429 || response.statusCode == 403) {
+      throw UpdateStatus.limited;
+    }
+    final location = response.headers['location'];
+    if (location == null ||
+        ![301, 302, 303, 307, 308].contains(response.statusCode)) {
+      throw UpdateStatus.unavailable;
+    }
+    final target = page.resolve(location).toString();
+    final prefix = page.resolve('tag/').toString();
+    if (!target.startsWith(prefix)) throw UpdateStatus.unavailable;
+    return StableVersion.parse(target.substring(prefix.length)) ??
+        (throw UpdateStatus.unavailable);
+  }
 }
 
 abstract interface class UpdatePreferences {
   Future<DateTime?> mutedUntil();
   Future<void> muteUntil(DateTime? value);
-  Future<String?> readAccess();
-  Future<void> writeAccess(String? value);
 }
 
 class DeviceUpdatePreferences implements UpdatePreferences {
   DeviceUpdatePreferences({Future<Directory> Function()? directory})
     : _directory = directory ?? getApplicationSupportDirectory;
   final Future<Directory> Function() _directory;
-  Future<File> _file(String name) async =>
-      File.fromUri((await _directory()).uri.resolve(name));
+  Future<void>? _migration;
+
+  Future<void> _discardOldReleaseFiles(Directory directory) async {
+    for (final name in ['release-access.sealed', 'release-access.sealed.new']) {
+      final file = File.fromUri(directory.uri.resolve(name));
+      try {
+        if (await file.exists()) await file.delete();
+      } on FileSystemException {
+        continue;
+      }
+    }
+  }
+
   @override
   Future<DateTime?> mutedUntil() async {
-    final file = await _file('update-reminders.txt');
+    final directory = await _directory();
+    await (_migration ??= _discardOldReleaseFiles(directory));
+    final file = File.fromUri(directory.uri.resolve('update-reminders.txt'));
     return await file.exists()
         ? DateTime.tryParse((await file.readAsString()).trim())?.toUtc()
         : null;
@@ -118,31 +141,8 @@ class DeviceUpdatePreferences implements UpdatePreferences {
 
   @override
   Future<void> muteUntil(DateTime? value) async => AtomicStore(
-    await _file('update-reminders.txt'),
+    File.fromUri((await _directory()).uri.resolve('update-reminders.txt')),
   ).write(value == null ? null : utf8.encode(value.toUtc().toIso8601String()));
-  @override
-  Future<String?> readAccess() async {
-    final file = await _file('release-access.sealed');
-    if (!await file.exists()) return null;
-    final clear = await SessionVault.channel.invokeMethod<Uint8List>(
-      'open',
-      await file.readAsBytes(),
-    );
-    if (clear == null) throw UpdateStatus.access;
-    return utf8.decode(clear);
-  }
-
-  @override
-  Future<void> writeAccess(String? value) async {
-    final file = AtomicStore(await _file('release-access.sealed'));
-    if (value == null) return file.write(null);
-    final bytes = await SessionVault.channel.invokeMethod<Uint8List>(
-      'seal',
-      utf8.encode(value),
-    );
-    if (bytes == null) throw StateError('Secure storage unavailable');
-    await file.write(bytes);
-  }
 }
 
 class ReleaseUpdates extends ChangeNotifier {
@@ -162,7 +162,7 @@ class ReleaseUpdates extends ChangeNotifier {
   StableVersion? latest;
   DateTime? muteDeadline;
   UpdateStatus status = UpdateStatus.idle;
-  bool authorized = false, _closed = false, manualRequested = false;
+  bool _closed = false, manualRequested = false;
   bool get muted => muteDeadline?.isAfter(now().toUtc()) == true;
   Future<UpdateStatus>? _checking;
   Future<UpdateStatus> check({bool manual = false}) {
@@ -175,9 +175,7 @@ class ReleaseUpdates extends ChangeNotifier {
     if (!_closed) notifyListeners();
     try {
       muteDeadline = await preferences.mutedUntil();
-      final token = await preferences.readAccess();
-      authorized = token != null;
-      latest = await source.latest(token);
+      latest = await source.latest();
       status = latest!.compareTo(installed) > 0
           ? UpdateStatus.available
           : UpdateStatus.current;
@@ -195,12 +193,6 @@ class ReleaseUpdates extends ChangeNotifier {
     await preferences.muteUntil(deadline);
     muteDeadline = deadline;
     if (!_closed) notifyListeners();
-  }
-
-  Future<void> setAccess(String? value) async {
-    await _checking;
-    await preferences.writeAccess(value);
-    if (!_closed) await check();
   }
 
   @override

@@ -2,6 +2,10 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:aonia/main.dart';
+import 'package:aonia/ui/appearance.dart';
+import 'package:aonia/ui/glass_nav.dart';
+import 'package:aonia/ui/water_scene.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoApp;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -132,9 +136,66 @@ void main() {
       await settle();
       await show(const Size(390, 480));
       await capture('water');
+      const stageSize = Size(448, 144);
+      tester.view.physicalSize = stageSize;
+      final scene = WaterSceneLink();
+      final look = Appearance()..tint = StudioTint.ocean;
+      addTearDown(scene.dispose);
+      addTearDown(look.dispose);
+      final cover = (await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(
+          await File('assets/art/tidal.jpg').readAsBytes(),
+          targetWidth: 800,
+        );
+        try {
+          return (await codec.getNextFrame()).image;
+        } finally {
+          codec.dispose();
+        }
+      }))!;
+      addTearDown(cover.dispose);
+      var selected = 0;
+      await tester.pumpWidget(
+        CupertinoApp(
+          debugShowCheckedModeBanner: false,
+          home: RepaintBoundary(
+            key: frame,
+            child: AppearanceScope(
+              appearance: look,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  WaterScene(
+                    link: scene,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        RawImage(image: cover, fit: BoxFit.cover),
+                        const ColoredBox(color: Color(0xb0e5f3f5)),
+                      ],
+                    ),
+                  ),
+                  Center(
+                    child: SizedBox(
+                      width: 372,
+                      height: 88,
+                      child: StatefulBuilder(
+                        builder: (context, setState) => GlassNav(
+                          index: selected,
+                          scene: scene,
+                          onSelect: (value) => setState(() => selected = value),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle();
       final animation = imaging.GifEncoder(repeat: 0);
-      final dock = tester.getRect(byKey('dock-offset'));
-      final crop = Rect.fromLTRB(0, dock.top - 14, 390, dock.bottom + 8);
       Future<void> sample(int duration) async {
         await tester.runAsync(() async {
           final render =
@@ -152,76 +213,53 @@ void main() {
               bytesOffset: raw.offsetInBytes,
               numChannels: 4,
             );
-            animation.addFrame(
-              imaging.copyCrop(
-                full,
-                x: 0,
-                y: (crop.top * 1.5).round(),
-                width: image.width,
-                height: (crop.height * 1.5).round(),
-              ),
-              duration: duration,
-            );
+            animation.addFrame(full, duration: duration);
           } finally {
             image.dispose();
           }
         });
       }
 
-      await sample(65);
+      await sample(50);
       final gesture = await tester.createGesture(
         kind: ui.PointerDeviceKind.mouse,
       );
       await gesture.addPointer(location: Offset.zero);
-      await gesture.moveTo(tester.getCenter(byKey('nav-2')));
-      await tester.pump();
-      for (int index = 0; index < 8; index++) {
-        await tester.pump(const Duration(milliseconds: 32));
-        await sample(3);
+      final first = tester.getCenter(byKey('nav-0'));
+      final third = tester.getCenter(byKey('nav-2'));
+      final origin = tester.getCenter(byKey('glass-rail'));
+      Future<void> advance(int frames) async {
+        for (var tick = 0; tick < frames; tick++) {
+          await tester.pump(const Duration(milliseconds: 40));
+          await sample(4);
+        }
       }
-      await sample(40);
-      await gesture.moveTo(tester.getCenter(byKey('nav-0')));
-      await tester.pump();
-      for (int index = 0; index < 8; index++) {
-        await tester.pump(const Duration(milliseconds: 32));
-        await sample(3);
+
+      await gesture.moveTo(first);
+      await gesture.down(first);
+      for (var tick = 1; tick <= 8; tick++) {
+        await gesture.moveTo(first.translate(-10.0 * tick, 0));
+        await advance(1);
       }
-      await gesture.down(tester.getCenter(byKey('nav-0')));
-      for (final delta in [
-        -8.0,
-        -10.0,
-        -16.0,
-        -24.0,
-        -42.0,
-        -58.0,
-        38.0,
-        42.0,
-        42.0,
-        34.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-        16.0,
-      ]) {
-        await gesture.moveBy(Offset(delta, 0));
-        await tester.pump(const Duration(milliseconds: 32));
-        await sample(4);
+      await advance(5);
+      expect(
+        tester.getCenter(byKey('glass-rail')).dx,
+        lessThan(origin.dx - 1),
+      );
+      final edge = first.translate(-80, 0);
+      for (var tick = 1; tick <= 22; tick++) {
+        await gesture.moveTo(Offset.lerp(edge, third, tick / 22)!);
+        await advance(1);
       }
+      await advance(6);
       await gesture.up();
-      for (int index = 0; index < 9; index++) {
-        await tester.pump(const Duration(milliseconds: 35));
-        await sample(4);
-      }
-      await settle();
-      await sample(80);
+      await advance(8);
+      expect(selected, 2);
+      await sample(45);
+      await tester.tap(byKey('nav-0'));
       await gesture.removePointer();
+      await advance(10);
+      expect(selected, 0);
       await tester.runAsync(
         () =>
             File.fromUri(folder.uri.resolve('navigation.gif'))

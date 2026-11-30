@@ -17,15 +17,10 @@ import 'support/studio_fixture.dart';
 
 class _Preferences implements UpdatePreferences {
   DateTime? deadline;
-  String? access;
   @override
   Future<DateTime?> mutedUntil() async => deadline;
   @override
   Future<void> muteUntil(DateTime? value) async => deadline = value;
-  @override
-  Future<String?> readAccess() async => access;
-  @override
-  Future<void> writeAccess(String? value) async => access = value;
 }
 
 http.Response release(
@@ -46,31 +41,29 @@ void main() {
     expect(appVersion, declared);
   });
   test(
-    'checks only the official stable release, with no credential redirects',
+    'checks the public stable release anonymously without following redirects',
     () async {
       var reply = release('v1.10.0');
-      final prefs = _Preferences()..access = 'read-only-test-value';
-      final auth = ReleaseUpdates(
+      final updates = ReleaseUpdates(
         version: '1.9.8',
-        preferences: prefs,
+        preferences: _Preferences(),
         client: MockClient((request) async {
           expect(
             request.url.toString(),
             'https://api.github.com/repos/coferkim/Aonia/releases/latest',
           );
-          expect(
-            request.headers['Authorization'],
-            'Bearer read-only-test-value',
-          );
+          expect(request.method, 'GET');
+          expect(request.headers['Authorization'], isNull);
+          expect(request.headers['Cookie'], isNull);
           expect(request.followRedirects, isFalse);
           return reply;
         }),
       );
-      addTearDown(auth.dispose);
-      expect(await auth.check(), UpdateStatus.available);
+      addTearDown(updates.dispose);
+      expect(await updates.check(), UpdateStatus.available);
       for (final tag in ['v1.9.8', 'v1.9.7']) {
         reply = release(tag);
-        expect(await auth.check(), UpdateStatus.current);
+        expect(await updates.check(), UpdateStatus.current);
       }
       for (final malformed in [
         release('v1.11.0', draft: true),
@@ -80,16 +73,85 @@ void main() {
         http.Response('', 302),
       ]) {
         reply = malformed;
-        expect(await auth.check(), UpdateStatus.unavailable);
+        expect(await updates.check(), UpdateStatus.unavailable);
       }
       for (final status in [401, 403, 404]) {
         reply = http.Response('', status);
-        expect(await auth.check(), UpdateStatus.access);
+        expect(await updates.check(), UpdateStatus.unavailable);
       }
-      reply = http.Response('', 403, headers: {'x-ratelimit-remaining': '0'});
-      expect(await auth.check(), UpdateStatus.limited);
     },
   );
+  test('shared API limit falls back to the public release tag without following it', () async {
+    var fallback = http.Response(
+      '',
+      302,
+      headers: {'location': '/coferkim/Aonia/releases/tag/v2.0.0'},
+    );
+    var apiReply = http.Response(
+      '',
+      403,
+      headers: {'x-ratelimit-remaining': '0'},
+    );
+    final requests = <String>[];
+    final updates = ReleaseUpdates(
+      version: '1.0.0',
+      preferences: _Preferences(),
+      client: MockClient((request) async {
+        requests.add(request.method);
+        expect(request.headers['Authorization'], isNull);
+        expect(request.headers['Cookie'], isNull);
+        expect(request.followRedirects, isFalse);
+        if (request.url.host == 'api.github.com') return apiReply;
+        expect(request.url.toString(), releasesPage);
+        return fallback;
+      }),
+    );
+    addTearDown(updates.dispose);
+    expect(await updates.check(), UpdateStatus.available);
+    expect(requests, ['GET', 'HEAD']);
+    expect(updates.latest.toString(), '2.0.0');
+    apiReply = http.Response('', 429);
+    for (final location in [
+      'https://github.com/coferkim/Aonia/releases/tag/v1.0.0',
+      'https://example.org/coferkim/Aonia/releases/tag/v1.0.0',
+      '/another/Aonia/releases/tag/v1.0.0',
+      '/coferkim/Aonia/releases/tag/v2.1.0-beta',
+      '/login',
+    ].indexed) {
+      fallback = http.Response('', 302, headers: {'location': location.$2});
+      expect(
+        await updates.check(),
+        location.$1 == 0 ? UpdateStatus.current : UpdateStatus.unavailable,
+      );
+    }
+    fallback = http.Response('', 429);
+    expect(await updates.check(), UpdateStatus.limited);
+  });
+  test('upgrading discards only the retired release credentials, including interrupted writes', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'aonia-update-migration-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    File file(String name) => File.fromUri(directory.uri.resolve(name));
+    final oldFiles = [
+      file('release-access.sealed'),
+      file('release-access.sealed.new'),
+    ];
+    for (final old in oldFiles) {
+      await old.writeAsBytes([0xff, 0x00]);
+    }
+    final account = file('account.sealed');
+    await account.writeAsBytes([17, 9]);
+    final prefs = DeviceUpdatePreferences(directory: () async => directory);
+    final deadline = DateTime.utc(2030, 1, 3);
+    await prefs.muteUntil(deadline);
+    expect(await prefs.mutedUntil(), deadline);
+    for (final old in oldFiles) {
+      expect(await old.exists(), isFalse);
+    }
+    expect(await account.readAsBytes(), [17, 9]);
+    expect(await prefs.mutedUntil(), deadline);
+  });
   test('concurrent checks coalesce and thirty-day reminder persists without blocking manual checks', () async {
     var now = DateTime.utc(2026, 11, 30), requests = 0;
     final tmp = await Directory.systemTemp.createTemp('aonia-reminders-');
@@ -179,6 +241,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, 1);
       expect(find.byType(ReleaseSettings), findsOneWidget);
+      expect(find.byKey(const ValueKey('release-access')), findsNothing);
+      expect(find.textContaining('仓库授权'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

@@ -14,12 +14,14 @@ class WindowBrand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(
-        CupertinoIcons.music_note_2,
-        size: compact ? 18 : 24,
-        color: palette(context).accent,
+      Image.asset(
+        'assets/brand/aonia.png',
+        width: compact ? 20 : 28,
+        height: compact ? 20 : 28,
+        filterQuality: FilterQuality.high,
+        excludeFromSemantics: true,
       ),
-      const SizedBox(width: 6),
+      const SizedBox(width: 7),
       Text('Aonia', style: type(compact ? 16 : 22, weight: FontWeight.w700)),
     ],
   );
