@@ -10,6 +10,7 @@ import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
 import 'artist_page.dart';
+import 'lyric_view.dart';
 import 'record_widgets.dart';
 import 'sheets.dart';
 import 'window_chrome.dart';
@@ -75,50 +76,48 @@ class _FullPlayer extends StatelessWidget {
         builder: (context, _) {
           final track = studio.current, colors = palette(context);
           if (track == null) return const SizedBox.shrink();
+          final mobile =
+              defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS;
+          final phoneLandscape =
+              mobile &&
+              MediaQuery.orientationOf(context) == Orientation.landscape &&
+              MediaQuery.sizeOf(context).shortestSide < 600;
+          final heading = Row(
+            children: [
+              Icon(CupertinoIcons.waveform, color: colors.accent, size: 20),
+              const SizedBox(width: 10),
+              Text('正在播放', style: type(15, color: colors.muted)),
+              const Spacer(),
+              RoundTool(
+                key: const ValueKey('exit-fullscreen'),
+                label: '退出全屏',
+                icon: CupertinoIcons.fullscreen_exit,
+                iconSize: 26,
+                size: 48,
+                onTap: () => Navigator.pop(context),
+              ),
+            ],
+          );
           return GlassPage(
             color: colors.paper,
             child: SafeArea(
               child: Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    child: Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.waveform,
-                          color: colors.accent,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Text('正在播放', style: type(15, color: colors.muted)),
-                        const Spacer(),
-                        RoundTool(
-                          key: const ValueKey('exit-fullscreen'),
-                          label: '退出全屏',
-                          icon: CupertinoIcons.fullscreen_exit,
-                          iconSize: 26,
-                          size: 48,
-                          onTap: () => Navigator.pop(context),
-                        ),
-                      ],
+                  if (!phoneLandscape)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: heading,
                     ),
-                  ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, box) {
-                        final mobile =
-                            defaultTargetPlatform == TargetPlatform.android ||
-                            defaultTargetPlatform == TargetPlatform.iOS;
                         final wide =
                             MediaQuery.orientationOf(context) ==
                                 Orientation.landscape &&
                             (mobile || box.maxWidth >= 650);
                         final low =
-                            wide &&
-                            (box.maxHeight < 410 ||
-                                mobile &&
-                                    MediaQuery.sizeOf(context).shortestSide <
-                                        600);
+                            wide && (box.maxHeight < 410 || phoneLandscape);
                         final cover = LayoutBuilder(
                           builder: (context, area) {
                             final size = math.max(
@@ -171,8 +170,12 @@ class _FullPlayer extends StatelessWidget {
                         );
                         final lyrics = TrackLyrics(
                           key: ValueKey(track.id),
-                          spacious: wide && !low,
-                          compact: low,
+                          density: low
+                              ? LyricDensity.landscape
+                              : wide
+                              ? LyricDensity.spacious
+                              : LyricDensity.standard,
+                          centered: low,
                           studio: studio,
                           track: track,
                         );
@@ -200,8 +203,24 @@ class _FullPlayer extends StatelessWidget {
                                           ? _LandscapeDeck(studio, track)
                                           : cover,
                                     ),
-                                    SizedBox(width: low ? 22 : 38),
-                                    Expanded(flex: low ? 6 : 1, child: lyrics),
+                                    SizedBox(width: low ? 16 : 38),
+                                    Expanded(
+                                      flex: low ? 6 : 1,
+                                      child: phoneLandscape
+                                          ? Column(
+                                              children: [
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        left: 14,
+                                                      ),
+                                                  child: heading,
+                                                ),
+                                                Expanded(child: lyrics),
+                                              ],
+                                            )
+                                          : lyrics,
+                                    ),
                                   ],
                                 )
                               : Column(
@@ -291,66 +310,50 @@ class _LandscapeDeck extends StatelessWidget {
       Expanded(
         child: LayoutBuilder(
           builder: (context, space) {
-            final scaler = MediaQuery.textScalerOf(context);
-            final stacked = space.maxHeight >= scaler.scale(60) + 77;
             final edge = math.max(
               1.0,
               math.min(
-                stacked ? space.maxHeight - scaler.scale(60) : space.maxHeight,
-                stacked
-                    ? math.min(200.0, space.maxWidth)
-                    : space.maxWidth * .31,
+                360.0,
+                math.min(space.maxWidth - 16, space.maxHeight - 14),
               ),
             );
-            final art = TiltCover(track: track, studio: studio, size: edge);
-            final identity = Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: stacked
-                  ? CrossAxisAlignment.center
-                  : CrossAxisAlignment.start,
-              children: [
-                Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: type(21, weight: FontWeight.w700),
-                ),
-                ArtistByline(track, studio, size: 14),
-              ],
-            );
             return Center(
-              child: stacked
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        art,
-                        const SizedBox(height: 7),
-                        Flexible(child: identity),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        art,
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: math.max(
-                                  20,
-                                  space.maxWidth - edge - 10,
-                                ),
-                              ),
-                              child: identity,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+              child: TiltCover(
+                key: const ValueKey('landscape-cover'),
+                track: track,
+                studio: studio,
+                size: edge,
+              ),
             );
           },
+        ),
+      ),
+      Padding(
+        key: const ValueKey('landscape-byline'),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              flex: 3,
+              child: Text(
+                track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: type(17, weight: FontWeight.w700),
+              ),
+            ),
+            if (track.credit.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Text(
+                  '·',
+                  style: type(13, color: palette(context).muted),
+                ),
+              ),
+              Flexible(flex: 2, child: ArtistByline(track, studio, size: 13)),
+            ],
+          ],
         ),
       ),
       PlayerProgress(

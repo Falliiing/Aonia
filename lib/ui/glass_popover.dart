@@ -17,6 +17,7 @@ Future<T?> glassPopover<T>(
   required WidgetBuilder builder,
   double width = 286,
   bool showTitle = true,
+  bool scrollContent = true,
 }) {
   final navigator = Navigator.of(context),
       overlay = navigator.overlay!.context.findRenderObject()! as RenderBox;
@@ -79,35 +80,41 @@ Future<T?> glassPopover<T>(
                             ),
                           ),
                         ),
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (showTitle)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    10,
-                                    5,
-                                    6,
-                                    8,
-                                  ),
-                                  child: Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: type(
-                                      14,
-                                      weight: FontWeight.w700,
-                                      color: palette(context).muted,
-                                    ),
-                                  ),
+                        child: !scrollContent
+                            ? Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: builder(context),
+                              )
+                            : SingleChildScrollView(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (showTitle)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          10,
+                                          5,
+                                          6,
+                                          8,
+                                        ),
+                                        child: Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: type(
+                                            14,
+                                            weight: FontWeight.w700,
+                                            color: palette(context).muted,
+                                          ),
+                                        ),
+                                      ),
+                                    builder(context),
+                                  ],
                                 ),
-                              builder(context),
-                            ],
-                          ),
-                        ),
+                              ),
                       ),
                     ),
                   ),

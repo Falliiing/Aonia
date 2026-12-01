@@ -215,8 +215,6 @@ void main() {
         await shot('public-bar-${dark ? "dark" : "light"}');
         await tester.tap(keyed('open-player'));
         await mouse.moveTo(tester.view.physicalSize.center(Offset.zero));
-        await until(keyed('segment-歌词'));
-        await tester.tap(keyed('segment-歌词'));
         await until(keyed('lyrics-lines'));
         await shot('public-sheet-${dark ? "dark" : "light"}');
         await mouse.moveTo(Offset.zero);

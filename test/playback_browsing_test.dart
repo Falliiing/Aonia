@@ -33,7 +33,7 @@ void main() {
               child: SyncedLyrics(
                 lines: lines,
                 active: active,
-                spacious: true,
+                density: LyricDensity.spacious,
                 onSeek: (_) {},
               ),
             ),
@@ -42,15 +42,13 @@ void main() {
         await tester.pumpWidget(view(8));
         await tester.pumpAndSettle();
         final pane = keyed('lyrics-lines');
-        final controller = tester
-            .widget<SingleChildScrollView>(pane)
-            .controller!;
+        final controller = tester.widget<ListView>(pane).controller!;
         double opacity(int index) => tester
             .widget<Opacity>(
               find
                   .ancestor(
-                    of: find.text('歌词 $index'),
-                    matching: find.byType(Opacity),
+                    of: find.text('歌词 $index', skipOffstage: false),
+                    matching: find.byType(Opacity, skipOffstage: false),
                   )
                   .first,
             )
@@ -101,6 +99,110 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'long wrapped lyrics mount a window of rows and follow interrupted seeks to both ends',
+    (tester) async {
+      final lines = List.generate(
+        320,
+        (index) => LyricLine(
+          Duration(seconds: index),
+          '测量行 $index · ${'一段歌词 ' * (1 + index % 8)}',
+        ),
+      );
+      Widget view(int active, {bool reduced = false}) => CupertinoApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: Center(
+            child: SizedBox(
+              width: 510,
+              height: 390,
+              child: SyncedLyrics(
+                lines: lines,
+                active: active,
+                centered: true,
+                onSeek: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final pane = keyed('lyrics-lines');
+      await tester.pumpWidget(view(159));
+      await tester.pumpAndSettle();
+      final controller = tester.widget<ListView>(pane).controller!;
+      void centered(int index) {
+        final viewport = tester.getRect(pane),
+            line = tester.getRect(keyed('lyric-$index'));
+        expect(
+          line.top,
+          closeTo(viewport.top + (viewport.height - line.height) * .45, 1),
+        );
+        expect(
+          find.textContaining('测量行', skipOffstage: false).evaluate().length,
+          lessThan(40),
+        );
+      }
+
+      centered(159);
+      final initial = controller.offset;
+      await tester.pumpWidget(view(160));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 64));
+      final midway = controller.offset;
+      expect(midway, greaterThan(initial));
+      await tester.pumpWidget(view(161));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(controller.offset, greaterThan(midway));
+      await tester.pumpAndSettle();
+      centered(161);
+      await tester.pumpWidget(view(319));
+      await tester.pumpAndSettle();
+      centered(319);
+      await tester.pumpWidget(view(0, reduced: true));
+      await tester.pump();
+      centered(0);
+      expect(controller.offset, 0);
+    },
+  );
+
+  testWidgets(
+    'wheel scroll moves over time and reverses from the visible position',
+    (tester) async {
+      final lines = List.generate(
+        70,
+        (index) => LyricLine(Duration(seconds: index), '第 $index 句'),
+      );
+      await tester.pumpWidget(
+        CupertinoApp(home: SyncedLyrics(lines: lines, active: 27)),
+      );
+      await tester.pumpAndSettle();
+      final pane = keyed('lyrics-lines'),
+          controller = tester
+              .widget<ListView>(keyed('lyrics-lines'))
+              .controller!;
+      Future<void> wheel(double delta) => tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(pane),
+          scrollDelta: Offset(0, delta),
+        ),
+      );
+      final start = controller.offset;
+      await wheel(240);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      final forward = controller.offset;
+      expect(forward, inExclusiveRange(start, start + 240));
+      await wheel(-160);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(controller.offset, inExclusiveRange(forward - 160, forward));
+      await tester.pumpAndSettle();
+      expect(controller.offset, closeTo(forward - 160, .3));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'private song share confirms exactly one recipient and never sends on cancel',

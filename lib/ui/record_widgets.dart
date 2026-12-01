@@ -524,24 +524,8 @@ class MiniPlayer extends StatelessWidget {
                   'queue',
                   '播放队列',
                   CupertinoIcons.music_note_list,
-                  (context, anchor) => glassPopover<void>(
-                    context,
-                    anchor,
-                    title: '播放队列 · ${studio.queue.length}',
-                    builder: (context) => Column(
-                      children: [
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: QueueModeButton(studio),
-                        ),
-                        for (final track in studio.queue)
-                          MenuLine(track.title, CupertinoIcons.music_note, () {
-                            Navigator.pop(context);
-                            studio.play(track, studio.queue);
-                          }, selected: current.id == track.id),
-                      ],
-                    ),
-                  ),
+                  (context, anchor) =>
+                      openQueuePopover(context, anchor, studio),
                 ),
                 VolumeButton(studio: studio, id: 'mini', size: buttonSize),
                 tool(

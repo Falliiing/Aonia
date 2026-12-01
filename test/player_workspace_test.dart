@@ -4,6 +4,7 @@ import 'package:aonia/api/netease.dart';
 import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/artist_page.dart';
+import 'package:aonia/ui/glass_popover.dart';
 import 'package:aonia/ui/sheets.dart';
 import 'package:aonia/ui/social_widgets.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -28,6 +29,39 @@ void main() {
       final first = bounds();
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: first.center);
+      expect(keyed('segment-歌词'), findsNothing);
+      expect(keyed('segment-队列'), findsNothing);
+      final leftArt = tester.getRect(keyed('desk-art')),
+          lyrics = tester.getRect(keyed('desk-reading'));
+      for (final id in ['player-comments', 'sheet-volume', 'sheet-like']) {
+        final button = tester.getRect(keyed(id));
+        expect(button.top, greaterThanOrEqualTo(leftArt.bottom));
+        expect(button.right, lessThan(lyrics.left));
+      }
+      expect(
+        find.descendant(
+          of: keyed('desk-header'),
+          matching: keyed('sheet-queue'),
+        ),
+        findsOneWidget,
+      );
+      await tapKey(tester, 'sheet-queue');
+      expect(
+        tester.widget<MenuLine>(keyed('queue-entry-cloud:101')).selected,
+        isTrue,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(keyed('queue-popover-list'), findsNothing);
+      await tapKey(tester, 'sheet-queue');
+      await tapKey(tester, 'queue-entry-cloud:102');
+      expect(
+        tester.widget<PlayerSheet>(find.byType(PlayerSheet)).studio.current?.id,
+        'cloud:102',
+      );
+      expect(keyed('queue-popover-list'), findsNothing);
+      await tapKey(tester, 'sheet-queue');
+      await tapKey(tester, 'queue-entry-cloud:101');
       Future<void> drag(String key, Offset delta) async {
         final at = tester.getCenter(keyed(key));
         await mouse.moveTo(at);

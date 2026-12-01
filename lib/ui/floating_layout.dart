@@ -282,7 +282,7 @@ class FloatingLayout extends StatelessWidget {
                       key: ValueKey('float-scroll-$trackId'),
                       lines: lines,
                       active: active,
-                      compact: true,
+                      density: LyricDensity.compact,
                       centered: true,
                       onSeek: onSeek,
                     )

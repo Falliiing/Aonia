@@ -601,7 +601,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
           final touch =
               defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS;
-          final mode = !touch && _mode == 0 ? 1 : _mode;
+          final mode = _mode;
           Widget cover(double size) => RecordArt(
             track,
             backend: studio.backend,
@@ -663,6 +663,14 @@ class _PlayerSheetState extends State<PlayerSheet> {
               },
             ),
           );
+          final title = Text(
+            track.title,
+            key: ValueKey(track.id),
+            style: type(22, weight: FontWeight.w700),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+          final artist = ArtistByline(track, studio, key: ValueKey(track.id));
           final identity = softSwap(
             context,
             alignment: Alignment.centerLeft,
@@ -670,13 +678,11 @@ class _PlayerSheetState extends State<PlayerSheet> {
               key: ValueKey(track.id),
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  track.title,
-                  style: type(22, weight: FontWeight.w700),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                title,
+                KeyedSubtree(
+                  key: const ValueKey('sheet-byline'),
+                  child: artist,
                 ),
-                ArtistByline(track, studio),
               ],
             ),
           );
@@ -699,6 +705,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
               ),
               VolumeButton(studio: studio, id: 'sheet'),
               RoundTool(
+                key: const ValueKey('sheet-like'),
                 label: liked ? '取消喜欢' : '喜欢这首歌',
                 icon: liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
                 onTap: () => studio.toggleFavorite(track),
@@ -759,7 +766,15 @@ class _PlayerSheetState extends State<PlayerSheet> {
             widget.canFloat,
             widget.scene,
             queue: !touch
-                ? null
+                ? Builder(
+                    builder: (button) => RoundTool(
+                      key: const ValueKey('sheet-queue'),
+                      label: '播放队列',
+                      icon: CupertinoIcons.music_note_list,
+                      onTap: () =>
+                          openQueuePopover(button, anchorRect(button), studio),
+                    ),
+                  )
                 : RoundTool(
                     key: const ValueKey('sheet-queue'),
                     label: mode == 2 ? '关闭队列' : '播放队列',
@@ -814,23 +829,27 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 : _DesktopPlayerSheet(
                     idle: widget.idle,
                     cover: cover(420),
-                    identity: identity,
-                    header: header,
-                    selector: ModeSelector(
-                      const ['歌词', '队列'],
-                      mode - 1,
-                      (value) => setState(() => _mode = value + 1),
+                    title: softSwap(
+                      context,
+                      alignment: Alignment.centerLeft,
+                      child: title,
                     ),
+                    artist: softSwap(
+                      context,
+                      alignment: Alignment.centerLeft,
+                      child: artist,
+                    ),
+                    header: header,
                     tools: tools,
                     score: TrackLyrics(
                       key: ValueKey(track.id),
                       studio: studio,
                       track: track,
                       centered: true,
-                      compact: box.maxWidth < 680,
+                      density: box.maxWidth < 680
+                          ? LyricDensity.compact
+                          : LyricDensity.standard,
                     ),
-                    queue: queue,
-                    showQueue: mode == 2,
                     progress: progress,
                     transport: transport,
                     resize: widget.resize,
@@ -1325,20 +1344,32 @@ class TrackLyrics extends StatefulWidget {
     required this.studio,
     required this.track,
     this.onBackToCover,
-    this.spacious = false,
-    this.compact = false,
+    this.density = LyricDensity.standard,
     this.centered = false,
   });
   final StudioController studio;
   final StudioTrack track;
   final VoidCallback? onBackToCover;
-  final bool spacious, compact, centered;
+  final LyricDensity density;
+  final bool centered;
   @override
   State<TrackLyrics> createState() => _LyricsState();
 }
 
 class _LyricsState extends State<TrackLyrics> {
-  late Future<String> _text = widget.studio.lyricsFor(widget.track);
+  late Future<List<LyricLine>> _lines = load();
+  Future<List<LyricLine>> load({bool retry = false}) =>
+      widget.studio.lyricsFor(widget.track, retry: retry).then(parseLyrics);
+
+  @override
+  void didUpdateWidget(TrackLyrics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.track.id != oldWidget.track.id ||
+        widget.studio != oldWidget.studio) {
+      _lines = load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => GestureDetector(
     key: const ValueKey('lyrics-pane'),
@@ -1347,7 +1378,7 @@ class _LyricsState extends State<TrackLyrics> {
     child: Semantics(
       label: widget.onBackToCover == null ? null : '显示封面',
       child: FutureBuilder(
-        future: _text,
+        future: _lines,
         builder: (context, result) {
           if (result.connectionState != ConnectionState.done) {
             return softSwap(
@@ -1368,19 +1399,15 @@ class _LyricsState extends State<TrackLyrics> {
                   text: '歌词读取失败',
                   action: '重试',
                   onTap: () {
-                    final retry = widget.studio.lyricsFor(
-                      widget.track,
-                      retry: true,
-                    );
                     setState(() {
-                      _text = retry;
+                      _lines = load(retry: true);
                     });
                   },
                 ),
               ),
             );
           }
-          final lines = parseLyrics(result.data ?? '');
+          final lines = result.requireData;
           if (lines.isEmpty) {
             return softSwap(
               context,
@@ -1401,8 +1428,7 @@ class _LyricsState extends State<TrackLyrics> {
               lines: lines,
               studio: widget.studio,
               textHitOnly: widget.onBackToCover != null,
-              spacious: widget.spacious,
-              compact: widget.compact,
+              density: widget.density,
               centered: widget.centered,
             ),
           );

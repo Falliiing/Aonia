@@ -4,27 +4,17 @@ class _DesktopPlayerSheet extends StatelessWidget {
   const _DesktopPlayerSheet({
     required this.idle,
     required this.cover,
-    required this.identity,
+    required this.title,
+    required this.artist,
     required this.header,
-    required this.selector,
     required this.tools,
     required this.score,
-    required this.queue,
-    required this.showQueue,
     required this.progress,
     required this.transport,
     this.resize,
   });
-  final bool idle, showQueue;
-  final Widget cover,
-      identity,
-      header,
-      selector,
-      tools,
-      score,
-      queue,
-      progress,
-      transport;
+  final bool idle;
+  final Widget cover, title, artist, header, tools, score, progress, transport;
   final Widget? resize;
 
   @override
@@ -35,7 +25,13 @@ class _DesktopPlayerSheet extends StatelessWidget {
       final margin = spread ? 28.0 : 18.0;
       final headerHeight = 75.0;
       final railHeight = 116 + MediaQuery.textScalerOf(context).scale(14);
-      final metaHeight = MediaQuery.textScalerOf(context).scale(48) + 10;
+      final scaler = MediaQuery.textScalerOf(context);
+      final titleHeight = scaler.scale(22) * 1.25 + 2;
+      final bylineHeight = math.max(
+        scaler.scale(13) * 1.25 + 8,
+        idle ? 28.0 : 44.0,
+      );
+      final metaHeight = titleHeight + bylineHeight;
       final column = spread
           ? (width * .37).clamp(210.0, 355.0)
           : width - 2 * margin;
@@ -73,19 +69,20 @@ class _DesktopPlayerSheet extends StatelessWidget {
         edge,
         edge,
       );
-      final meta = spread
-          ? Rect.fromLTWH(art.left, art.bottom + 8, column, metaHeight)
-          : Rect.fromLTRB(art.right + 14, art.top, width - margin, art.bottom);
+      final metaLeft = spread ? margin : art.right + 12;
+      final metaRight = spread ? margin + column : width - margin;
+      final metaTop = spread ? art.bottom + 6 : art.top;
+      const toolsWidth = 128.0;
+      final bylineTop = metaTop + titleHeight;
       final pageLeft = spread ? margin + column + 20 : margin;
-      final tabTop = spread ? headerHeight : art.bottom + 3;
+      final readingTop = spread
+          ? (idle ? 20.0 : headerHeight)
+          : math.max(art.bottom, bylineTop + bylineHeight) + 6;
       final reading = Rect.fromLTRB(
         pageLeft,
-        idle ? (spread ? 20 : art.bottom + 15) : tabTop + 48,
+        readingTop,
         width - margin,
-        math.max(
-          idle ? 0 : tabTop + 48,
-          height - (spread || idle ? 18 : railHeight),
-        ),
+        math.max(readingTop, height - (spread || idle ? 18 : railHeight)),
       );
       final rail = Rect.fromLTWH(
         margin,
@@ -125,50 +122,40 @@ class _DesktopPlayerSheet extends StatelessWidget {
           ),
         ),
       );
-      final readingQueue = showQueue && !idle;
       return Stack(
         clipBehavior: Clip.hardEdge,
         children: [
           cell('desk-art', art, RepaintBoundary(child: cover)),
           cell(
-            'desk-identity',
-            meta,
-            Align(alignment: Alignment.centerLeft, child: identity),
+            'desk-title',
+            Rect.fromLTRB(metaLeft, metaTop, metaRight, bylineTop),
+            Align(alignment: Alignment.centerLeft, child: title),
           ),
           cell(
-            'desk-reading',
-            reading,
-            Stack(
-              fit: StackFit.expand,
-              children: [
-                show(score, !readingQueue, away: const Offset(-.025, 0)),
-                if (showQueue)
-                  show(queue, readingQueue, away: const Offset(.025, 0)),
-              ],
+            'desk-byline',
+            Rect.fromLTRB(
+              metaLeft,
+              bylineTop,
+              math.max(metaLeft, metaRight - (idle ? 0 : toolsWidth + 4)),
+              bylineTop + bylineHeight,
             ),
+            Align(alignment: Alignment.centerLeft, child: artist),
           ),
+          cell(
+            'desk-tools',
+            Rect.fromLTWH(
+              metaRight - toolsWidth,
+              bylineTop + (bylineHeight - 44) / 2,
+              toolsWidth,
+              44,
+            ),
+            show(tools, !idle),
+          ),
+          cell('desk-reading', reading, score),
           cell(
             'desk-header',
             Rect.fromLTWH(0, 0, width, headerHeight),
             show(header, !idle, away: const Offset(0, -.2)),
-          ),
-          cell(
-            'desk-tabs',
-            Rect.fromLTRB(pageLeft, tabTop, width - margin, tabTop + 46),
-            show(
-              Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(fit: BoxFit.scaleDown, child: selector),
-                    ),
-                  ),
-                  tools,
-                ],
-              ),
-              !idle,
-            ),
           ),
           cell(
             'desk-rail',

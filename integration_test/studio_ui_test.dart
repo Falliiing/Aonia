@@ -19,9 +19,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(keyed('open-player'));
     await tester.pumpAndSettle();
-    final touch = keyed('sheet-queue').evaluate().isNotEmpty;
-    if (touch || keyed('lyric-1').evaluate().isEmpty) {
-      await tester.tap(keyed(touch ? 'sheet-cover' : 'segment-歌词'));
+    if (keyed('sheet-cover').evaluate().isNotEmpty) {
+      await tester.tap(keyed('sheet-cover'));
       await tester.pumpAndSettle();
     }
     await tester.ensureVisible(keyed('lyric-1'));

@@ -445,8 +445,16 @@ void main() {
     tester.view.physicalSize = const Size(844, 390);
     await tester.pumpAndSettle();
     final score = tester.widget<SyncedLyrics>(find.byType(SyncedLyrics));
-    expect(score.compact, isTrue);
-    expect(score.spacious, isFalse);
+    expect(score.density, LyricDensity.landscape);
+    expect(score.centered, isTrue);
+    expect(tester.getSize(keyed('landscape-cover')).width, greaterThan(200));
+    expect(tester.getSize(keyed('landscape-byline')).height, lessThan(34));
+    final line = find.text('灯火');
+    expect(tester.widget<Text>(line).textAlign, TextAlign.center);
+    expect(
+      tester.getCenter(line).dx,
+      closeTo(tester.getCenter(keyed('lyrics-lines')).dx, 1),
+    );
     expect(tester.getSize(keyed('lyrics-lines')).width, greaterThan(844 * .52));
     expect(
       tester.getSize(keyed('exit-fullscreen')).shortestSide,
