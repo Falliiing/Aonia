@@ -4,6 +4,11 @@ import 'local_music_library.dart';
 
 enum PlaybackPhase { stopped, playing, paused, completed }
 
+abstract interface class PlaybackPositionProbe {
+  Future<Duration?> decoderPosition();
+  Future<void> resetDecoder();
+}
+
 abstract interface class AudioOutput {
   Stream<PlaybackPhase> get phase;
   Stream<Duration> get position;

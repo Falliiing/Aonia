@@ -13,6 +13,7 @@ import 'package:aonia/ui/design.dart';
 import 'package:aonia/ui/full_player.dart';
 import 'package:aonia/ui/recognition_page.dart';
 import 'package:aonia/ui/recent_plays.dart';
+import 'package:aonia/ui/lyric_view.dart';
 import 'package:aonia/ui/record_widgets.dart';
 import 'package:aonia/ui/social_profile.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -380,7 +381,7 @@ void main() {
         TestStudio()
           ..featureCall = (endpoint, args) async {
             expect(endpoint, NeteaseEndpoint.audioMatch);
-            expect(args, {'duration': 3, 'audioFP': 'QUJDRA=='});
+            expect(args, {'duration': 15, 'audioFP': 'QUJDRA=='});
             matches++;
             return ok({
               'data': {
@@ -433,11 +434,25 @@ void main() {
     );
     unawaited(openFullPlayer(host, studio));
     await tester.pumpAndSettle();
-    expect(tester.getSize(keyed('portrait-song-header')).height, lessThan(90));
+    expect(
+      tester.getSize(keyed('portrait-song-header')).height,
+      inInclusiveRange(90, 106),
+    );
     expect(
       tester.getSize(keyed('lyrics-lines')).height,
       greaterThan(844 * .55),
     );
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pumpAndSettle();
+    final score = tester.widget<SyncedLyrics>(find.byType(SyncedLyrics));
+    expect(score.compact, isTrue);
+    expect(score.spacious, isFalse);
+    expect(tester.getSize(keyed('lyrics-lines')).width, greaterThan(844 * .52));
+    expect(
+      tester.getSize(keyed('exit-fullscreen')).shortestSide,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.takeException(), isNull);
     await tester.tap(keyed('exit-fullscreen'));
     await tester.pumpAndSettle();
   });

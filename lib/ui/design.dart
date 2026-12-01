@@ -51,6 +51,20 @@ class StudioPalette {
   Color get accent =>
       rgb == null ? (dark ? tint.dark : tint.light) : Color(0xff000000 | rgb!);
   Color get accentWash => Color.lerp(surface, accent, dark ? .19 : .12)!;
+  Color get lyricInk {
+    if (high) return ink;
+    final background = paper.computeLuminance();
+    for (final mix in [0.0, .25, .5, .75]) {
+      final color = Color.lerp(accent, ink, mix)!;
+      final light = color.computeLuminance();
+      final ratio = light > background
+          ? (light + .05) / (background + .05)
+          : (background + .05) / (light + .05);
+      if (ratio >= 4.5) return color;
+    }
+    return ink;
+  }
+
   Color get error => dark ? const Color(0xffff8e89) : const Color(0xffb72825);
   LinearGradient get background => LinearGradient(
     begin: Alignment.centerLeft,

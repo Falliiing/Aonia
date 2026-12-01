@@ -22,7 +22,6 @@ import 'water_scene.dart';
 import 'full_player.dart';
 import 'artist_page.dart';
 import 'floating_player.dart';
-import 'floating_layout.dart';
 import 'player_presence.dart';
 import 'queue_modes.dart';
 import 'record_widgets.dart';
@@ -30,6 +29,8 @@ import 'recognition_page.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
 import 'social_profile.dart' show ProfilePage;
+
+part 'desktop_player_sheet.dart';
 
 Future<void> openPlayer(
   BuildContext context,
@@ -600,12 +601,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
           final touch =
               defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS;
-          final wide =
-              !touch &&
-              box.maxWidth >= 680 &&
-              box.maxHeight >= 442 &&
-              MediaQuery.textScalerOf(context).scale(1) <= 1.55;
-          final mode = wide && _mode == 0 ? 1 : _mode;
+          final mode = !touch && _mode == 0 ? 1 : _mode;
           Widget cover(double size) => RecordArt(
             track,
             backend: studio.backend,
@@ -613,10 +609,25 @@ class _PlayerSheetState extends State<PlayerSheet> {
             size: size,
             radius: 26,
           );
-          final selector = ModeSelector(
-            wide ? const ['歌词', '队列'] : const ['唱片', '歌词', '队列'],
-            wide ? mode - 1 : mode,
-            (value) => setState(() => _mode = wide ? value + 1 : value),
+          final queue = Column(
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: QueueModeButton(studio),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: studio.queue.length,
+                  itemBuilder: (context, index) => TrackRow(
+                    track: studio.queue[index],
+                    order: index,
+                    studio: studio,
+                    playlist: studio.queue,
+                    onlineArt: true,
+                  ),
+                ),
+              ),
+            ],
           );
           final pane = softSwap(
             context,
@@ -629,26 +640,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                   track: track,
                   onBackToCover: touch ? () => setState(() => _mode = 0) : null,
                 ),
-                2 => Column(
-                  children: [
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: QueueModeButton(studio),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: studio.queue.length,
-                        itemBuilder: (context, index) => TrackRow(
-                          track: studio.queue[index],
-                          order: index,
-                          studio: studio,
-                          playlist: studio.queue,
-                          onlineArt: true,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                2 => queue,
                 _ => GestureDetector(
                   key: const ValueKey('sheet-cover'),
                   behavior: HitTestBehavior.opaque,
@@ -671,54 +663,55 @@ class _PlayerSheetState extends State<PlayerSheet> {
               },
             ),
           );
+          final identity = softSwap(
+            context,
+            alignment: Alignment.centerLeft,
+            child: Column(
+              key: ValueKey(track.id),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  track.title,
+                  style: type(22, weight: FontWeight.w700),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                ArtistByline(track, studio),
+              ],
+            ),
+          );
+          final tools = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              reveal(
+                context,
+                RoundTool(
+                  key: const ValueKey('player-comments'),
+                  label: '歌曲评论',
+                  icon: CupertinoIcons.text_bubble,
+                  color: palette(context).accent,
+                  onTap: () => openSocial(
+                    context,
+                    SongCommentsPage(studio: studio, song: track),
+                  ),
+                ),
+                axis: Axis.horizontal,
+              ),
+              VolumeButton(studio: studio, id: 'sheet'),
+              RoundTool(
+                label: liked ? '取消喜欢' : '喜欢这首歌',
+                icon: liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                onTap: () => studio.toggleFavorite(track),
+                color: palette(context).accent,
+              ),
+            ],
+          );
           final metadata = Padding(
-            padding: wide
-                ? EdgeInsets.zero
-                : const EdgeInsets.fromLTRB(24, 4, 16, 0),
+            padding: const EdgeInsets.fromLTRB(24, 4, 16, 0),
             child: Row(
               children: [
-                Expanded(
-                  child: softSwap(
-                    context,
-                    alignment: Alignment.centerLeft,
-                    child: Column(
-                      key: ValueKey(track.id),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          track.title,
-                          style: type(22, weight: FontWeight.w700),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        ArtistByline(track, studio),
-                      ],
-                    ),
-                  ),
-                ),
-                reveal(
-                  context,
-                  RoundTool(
-                    key: const ValueKey('player-comments'),
-                    label: '歌曲评论',
-                    icon: CupertinoIcons.text_bubble,
-                    color: palette(context).accent,
-                    onTap: () => openSocial(
-                      context,
-                      SongCommentsPage(studio: studio, song: track),
-                    ),
-                  ),
-                  axis: Axis.horizontal,
-                ),
-                VolumeButton(studio: studio, id: 'sheet'),
-                RoundTool(
-                  label: liked ? '取消喜欢' : '喜欢这首歌',
-                  icon: liked
-                      ? CupertinoIcons.heart_fill
-                      : CupertinoIcons.heart,
-                  onTap: () => studio.toggleFavorite(track),
-                  color: palette(context).accent,
-                ),
+                Expanded(child: identity),
+                tools,
               ],
             ),
           );
@@ -759,111 +752,46 @@ class _PlayerSheetState extends State<PlayerSheet> {
               ),
             ],
           );
+          final header = _SheetHeader(
+            '正在播放',
+            studio,
+            widget.handle,
+            widget.canFloat,
+            widget.scene,
+            queue: !touch
+                ? null
+                : RoundTool(
+                    key: const ValueKey('sheet-queue'),
+                    label: mode == 2 ? '关闭队列' : '播放队列',
+                    selected: mode == 2,
+                    icon: CupertinoIcons.music_note_list,
+                    color: mode == 2 ? palette(context).accent : null,
+                    onTap: () => setState(() {
+                      if (mode == 2) {
+                        _mode = _beforeQueue;
+                      } else {
+                        _beforeQueue = mode;
+                        _mode = 2;
+                      }
+                    }),
+                  ),
+          );
           final content = Column(
             children: [
-              _SheetHeader(
-                '正在播放',
-                studio,
-                widget.handle,
-                widget.canFloat,
-                widget.scene,
-                queue: !touch
-                    ? null
-                    : RoundTool(
-                        key: const ValueKey('sheet-queue'),
-                        label: mode == 2 ? '关闭队列' : '播放队列',
-                        selected: mode == 2,
-                        icon: CupertinoIcons.music_note_list,
-                        color: mode == 2 ? palette(context).accent : null,
-                        onTap: () => setState(() {
-                          if (mode == 2) {
-                            _mode = _beforeQueue;
-                          } else {
-                            _beforeQueue = mode;
-                            _mode = 2;
-                          }
-                        }),
-                      ),
+              header,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 7),
+                  child: pane,
+                ),
               ),
-              if (wide)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(30, 0, 30, 25),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 9,
-                          child: LayoutBuilder(
-                            builder: (context, area) {
-                              final side = math.max(
-                                0.0,
-                                math.min(
-                                  area.maxWidth,
-                                  math.min(360.0, area.maxHeight - 198),
-                                ),
-                              );
-                              return Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 370,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (side > 0)
-                                        softSwap(
-                                          context,
-                                          child: KeyedSubtree(
-                                            key: ValueKey(track.id),
-                                            child: cover(side),
-                                          ),
-                                        ),
-                                      const SizedBox(height: 16),
-                                      metadata,
-                                      progress,
-                                      const SizedBox(height: 6),
-                                      transport,
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 26),
-                        Expanded(
-                          flex: 11,
-                          child: Column(
-                            children: [
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: selector,
-                              ),
-                              const SizedBox(height: 12),
-                              Expanded(child: pane),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else ...[
-                if (!touch) selector,
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 7),
-                    child: pane,
-                  ),
-                ),
-                metadata,
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                  child: progress,
-                ),
-                transport,
-                const SizedBox(height: 16),
-              ],
+              metadata,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                child: progress,
+              ),
+              transport,
+              const SizedBox(height: 16),
             ],
           );
           final needed = MediaQuery.textScalerOf(context).scale(1) > 1.5
@@ -881,62 +809,34 @@ class _PlayerSheetState extends State<PlayerSheet> {
             panel: true,
             density: palette(context).dark ? .68 : .62,
             diffusion: 32,
-            child: softSwap(
-              context,
-              expand: true,
-              lift: true,
-              child: widget.idle
-                  ? _QuietSheet(
-                      key: ValueKey('quiet-${track.id}'),
+            child: touch
+                ? foreground
+                : _DesktopPlayerSheet(
+                    idle: widget.idle,
+                    cover: cover(420),
+                    identity: identity,
+                    header: header,
+                    selector: ModeSelector(
+                      const ['歌词', '队列'],
+                      mode - 1,
+                      (value) => setState(() => _mode = value + 1),
+                    ),
+                    tools: tools,
+                    score: TrackLyrics(
+                      key: ValueKey(track.id),
                       studio: studio,
                       track: track,
-                    )
-                  : Stack(
-                      key: const ValueKey('player-controls'),
-                      fit: StackFit.expand,
-                      children: [
-                        foreground,
-                        if (widget.resize != null)
-                          Positioned(left: 8, bottom: 8, child: widget.resize!),
-                      ],
+                      centered: true,
+                      compact: box.maxWidth < 680,
                     ),
-            ),
+                    queue: queue,
+                    showQueue: mode == 2,
+                    progress: progress,
+                    transport: transport,
+                    resize: widget.resize,
+                  ),
           );
         },
-      );
-    },
-  );
-}
-
-class _QuietSheet extends StatelessWidget {
-  const _QuietSheet({super.key, required this.studio, required this.track});
-  final StudioController studio;
-  final StudioTrack track;
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: studio.lyricsFor(track),
-    builder: (context, result) {
-      final lines = parseLyrics(result.data ?? '');
-      return ValueListenableBuilder(
-        valueListenable: studio.timeline,
-        builder: (context, value, child) => FloatingLayout(
-          trackId: track.id,
-          title: track.title,
-          artist: track.credit,
-          cover: child!,
-          lines: lines,
-          active: activeLyric(lines, value.position),
-          loaded: result.connectionState == ConnectionState.done,
-          chrome: false,
-          onSeek: (index) => studio.seek(lines[index].time!),
-        ),
-        child: RecordArt(
-          track,
-          backend: studio.backend,
-          online: true,
-          size: 260,
-          radius: 16,
-        ),
       );
     },
   );
@@ -1426,11 +1326,13 @@ class TrackLyrics extends StatefulWidget {
     required this.track,
     this.onBackToCover,
     this.spacious = false,
+    this.compact = false,
+    this.centered = false,
   });
   final StudioController studio;
   final StudioTrack track;
   final VoidCallback? onBackToCover;
-  final bool spacious;
+  final bool spacious, compact, centered;
   @override
   State<TrackLyrics> createState() => _LyricsState();
 }
@@ -1500,6 +1402,8 @@ class _LyricsState extends State<TrackLyrics> {
               studio: widget.studio,
               textHitOnly: widget.onBackToCover != null,
               spacious: widget.spacious,
+              compact: widget.compact,
+              centered: widget.centered,
             ),
           );
         },

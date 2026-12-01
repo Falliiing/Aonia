@@ -8,6 +8,12 @@
 
 using Microsoft::WRL::ComPtr;
 
+namespace {
+constexpr unsigned int capture_seconds = 15;
+constexpr unsigned int fingerprint_rate = 8000;
+constexpr size_t sample_count = capture_seconds * fingerprint_rate;
+}
+
 HRESULT PlaybackCapture::Start() {
   ComPtr<IMMDeviceEnumerator> devices;
   ComPtr<IMMDevice> device;
@@ -33,8 +39,8 @@ HRESULT PlaybackCapture::Start() {
   if (FAILED(status)) return status;
   status = client_->GetService(IID_PPV_ARGS(&input_));
   if (FAILED(status)) return status;
-  pcm_.reserve(24000);
-  deadline_ = GetTickCount64() + 5800;
+  pcm_.reserve(sample_count);
+  deadline_ = GetTickCount64() + (capture_seconds + 5) * 1000;
   return client_->Start();
 }
 
@@ -50,19 +56,19 @@ double PlaybackCapture::Sample(const BYTE* data) const {
 
 HRESULT PlaybackCapture::Poll(std::wstring* encoded) {
   if (GetTickCount64() >= deadline_) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-  while (pcm_.size() < 24000) {
+  while (pcm_.size() < sample_count) {
     BYTE* data = nullptr; UINT32 frames = 0; DWORD flags = 0;
     const HRESULT read = input_->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
     if (read == AUDCLNT_S_BUFFER_EMPTY) return S_FALSE;
     if (FAILED(read)) return read;
-    for (UINT32 frame = 0; frame < frames && pcm_.size() < 24000; ++frame) {
+    for (UINT32 frame = 0; frame < frames && pcm_.size() < sample_count; ++frame) {
       double mono = 0;
       if (data && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
         const BYTE* start = data + frame * format_.nBlockAlign;
         for (WORD channel = 0; channel < format_.nChannels; ++channel) mono += Sample(start + channel * (format_.wBitsPerSample / 8));
       }
       sum_ += mono / format_.nChannels;
-      ++frames_; phase_ += 8000;
+      ++frames_; phase_ += fingerprint_rate;
       if (phase_ >= format_.nSamplesPerSec) {
         pcm_.push_back(static_cast<int16_t>(std::lround(std::clamp(sum_ / frames_, -1.0, 1.0) * 32767)));
         phase_ -= format_.nSamplesPerSec; frames_ = 0; sum_ = 0;
@@ -75,9 +81,10 @@ HRESULT PlaybackCapture::Poll(std::wstring* encoded) {
   DWORD length = 0;
   const auto* bytes = reinterpret_cast<const BYTE*>(pcm_.data());
   constexpr DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
-  if (!CryptBinaryToStringW(bytes, 48000, flags, nullptr, &length)) return E_FAIL;
+  const DWORD byte_count = static_cast<DWORD>(pcm_.size() * sizeof(int16_t));
+  if (!CryptBinaryToStringW(bytes, byte_count, flags, nullptr, &length)) return E_FAIL;
   encoded->resize(length);
-  if (!CryptBinaryToStringW(bytes, 48000, flags, encoded->data(), &length)) return E_FAIL;
+  if (!CryptBinaryToStringW(bytes, byte_count, flags, encoded->data(), &length)) return E_FAIL;
   encoded->resize(length);
   return S_OK;
 }

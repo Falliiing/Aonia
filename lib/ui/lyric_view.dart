@@ -16,10 +16,12 @@ class LyricView extends StatefulWidget {
     required this.studio,
     this.textHitOnly = false,
     this.spacious = false,
+    this.compact = false,
+    this.centered = false,
   });
   final List<LyricLine> lines;
   final StudioController studio;
-  final bool textHitOnly, spacious;
+  final bool textHitOnly, spacious, compact, centered;
   @override
   State<LyricView> createState() => _LyricViewState();
 }
@@ -63,6 +65,8 @@ class _LyricViewState extends State<LyricView> {
     active: active,
     textHitOnly: widget.textHitOnly,
     spacious: widget.spacious,
+    compact: widget.compact,
+    centered: widget.centered,
     onSeek: (index) => widget.studio.seek(widget.lines[index].time!),
   );
 }
@@ -76,11 +80,12 @@ class SyncedLyrics extends StatefulWidget {
     this.compact = false,
     this.textHitOnly = false,
     this.spacious = false,
+    this.centered = false,
   });
   final List<LyricLine> lines;
   final int active;
   final ValueChanged<int>? onSeek;
-  final bool compact, textHitOnly, spacious;
+  final bool compact, textHitOnly, spacious, centered;
   @override
   State<SyncedLyrics> createState() => _SyncedLyricsState();
 }
@@ -219,13 +224,18 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                             ),
                           );
                         },
-                        child: Text(line.text),
+                        child: Text(
+                          line.text,
+                          textAlign: widget.centered
+                              ? TextAlign.center
+                              : TextAlign.start,
+                        ),
                       );
                       final text = Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: widget.compact ? 7 : 5,
                           vertical: widget.compact
-                              ? 9
+                              ? 6
                               : widget.spacious
                               ? 20
                               : 10,
@@ -237,12 +247,19 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                           builder: (context, emphasis, child) =>
                               Transform.translate(
                                 offset: Offset(
-                                  (widget.compact ? 4 : 11) * (1 - emphasis),
+                                  (widget.centered
+                                          ? 0
+                                          : widget.compact
+                                          ? 4
+                                          : 11) *
+                                      (1 - emphasis),
                                   0,
                                 ),
                                 child: Transform.scale(
                                   scale: .82 + .18 * emphasis,
-                                  alignment: Alignment.centerLeft,
+                                  alignment: widget.centered
+                                      ? Alignment.center
+                                      : Alignment.centerLeft,
                                   child: child,
                                 ),
                               ),
@@ -257,14 +274,12 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                                       ? 35
                                       : 28,
                                   color: selected
-                                      ? (widget.compact
-                                            ? colors.ink
-                                            : colors.accent)
+                                      ? colors.lyricInk
                                       : colors.muted,
                                   weight: selected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
-                                  height: 1.4,
+                                  height: widget.compact ? 1.22 : 1.4,
                                 ).copyWith(
                                   shadows: [
                                     Shadow(

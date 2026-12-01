@@ -20,6 +20,7 @@ class RecognitionPage extends StatefulWidget {
 
 class _RecognitionPageState extends State<RecognitionPage> {
   static const channel = MethodChannel('aonia/recognition');
+  static const captureSeconds = 15;
   int generation = 0;
   String? stage, message;
   List<StudioTrack> songs = [];
@@ -58,7 +59,7 @@ class _RecognitionPageState extends State<RecognitionPage> {
       final reply = FeatureReply(
         await widget.studio.backend
             .runFeature(NeteaseEndpoint.audioMatch, {
-              'duration': 3,
+              'duration': captureSeconds,
               'audioFP': fingerprint,
             })
             .timeout(const Duration(seconds: 18)),
@@ -132,7 +133,7 @@ class _RecognitionPageState extends State<RecognitionPage> {
         const SizedBox(height: 6),
         Center(
           child: Text(
-            '采集 3 秒设备音频，仅发送指纹',
+            '采集 $captureSeconds 秒设备音频，仅发送指纹',
             style: type(13, color: palette(context).muted),
           ),
         ),

@@ -101,6 +101,7 @@ void main() {
       for (final item in [
         ('caption', const Size(326, 216)),
         ('sleeve', const Size(416, 324)),
+        ('ribbon', const Size(560, 212)),
         ('spread', const Size(760, 432)),
       ]) {
         await tester.pumpWidget(

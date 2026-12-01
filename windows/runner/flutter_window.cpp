@@ -35,8 +35,8 @@ void PositionPlayer(HWND window, DWORD parent_pid) {
   RECT frame = area;
   if (parent.window && !IsIconic(parent.window)) GetWindowRect(parent.window, &frame);
   const auto dpi = GetDpiForWindow(parent.window ? parent.window : window);
-  const LONG width = std::min<LONG>(area.right - area.left, MulDiv(416, dpi, 96));
-  const LONG height = std::min<LONG>(area.bottom - area.top, MulDiv(324, dpi, 96));
+  const LONG width = std::min<LONG>(area.right - area.left, MulDiv(560, dpi, 96));
+  const LONG height = std::min<LONG>(area.bottom - area.top, MulDiv(212, dpi, 96));
   const LONG left = std::clamp((frame.left + frame.right - width) / 2, area.left, area.right - width);
   const LONG top = std::clamp((frame.top + frame.bottom - height) / 2, area.top, area.bottom - height);
   SetWindowPos(window, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE);

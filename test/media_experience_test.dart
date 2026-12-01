@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:aonia/api/netease.dart';
 import 'package:aonia/features/social.dart';
+import 'package:aonia/library/local_player.dart';
 import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/lyrics.dart';
 import 'package:aonia/studio/recent_history.dart';
@@ -25,7 +26,65 @@ class _Frames implements SystemTransport {
   void publish(MediaFrame frame) => frames.add(frame);
 }
 
+class _StalledAudio extends TestAudio implements PlaybackPositionProbe {
+  var resets = 0;
+  var time = const Duration(seconds: 17);
+  @override
+  Future<void> resetDecoder() async {
+    resets++;
+  }
+
+  @override
+  Future<Duration?> decoderPosition() async {
+    if (resets != 0) time += const Duration(milliseconds: 350);
+    return time;
+  }
+}
+
+class _StalledStudio extends TestStudio {
+  final decoder = _StalledAudio();
+  @override
+  _StalledAudio get output => decoder;
+}
+
 void main() {
+  testWidgets(
+    'a stalled Android notification resume rebuilds the decoder once; pause cancels the probe',
+    (tester) async {
+      final backend = _StalledStudio();
+      final studio = StudioController(backend);
+      final handler = AndroidTransport(
+        probeInterval: const Duration(milliseconds: 100),
+      )..studio = studio;
+      final bridge = SystemPlayback(studio, handler);
+      addTearDown(() {
+        bridge.dispose();
+        studio.dispose();
+      });
+      final track = fixtureTracks.first;
+      await studio.play(track, fixtureTracks);
+      await handler.pause();
+      backend.output.positions.add(const Duration(seconds: 17));
+      await handler.play();
+      await handler.pause();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(backend.output.resets, 0);
+      expect(
+        (await handler.getChildren(AudioService.browsableRootId)).single.id,
+        track.id,
+      );
+      expect((await handler.getMediaItem(track.id))?.id, track.id);
+      await handler.playFromMediaId(AudioService.recentRootId);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(backend.output.resets, 1);
+      expect(backend.played, [track.id, track.id]);
+      expect(backend.output.calls, contains('seek:17000'));
+      expect(studio.queue, fixtureTracks);
+      expect(handler.playbackState.value.playing, isTrue);
+    },
+  );
   test('known stock cover never wins over a genuine URL, ID or outer profile field', () {
     const stock =
         'https://p1.music.126.net/a/109951162868128395.jpg?param=128y128';

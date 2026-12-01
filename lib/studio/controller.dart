@@ -229,11 +229,31 @@ class StudioController extends ChangeNotifier {
         resumeAt: _restored ? timeline.value.position : null,
       );
     } else if (wantPlay) {
-      await backend.output.resume();
+      final position = timeline.value.position;
+      try {
+        await backend.output.resume();
+      } on Exception {
+        await _select(track, queue, resumeAt: position, resetDecoder: true);
+        return;
+      }
       _onPhase(PlaybackPhase.playing);
     } else {
       await backend.output.pause();
       _onPhase(PlaybackPhase.paused);
+    }
+  });
+  Future<void> recoverSystemOutput(
+    StudioTrack track,
+    Duration position,
+    bool Function() stillRequested,
+  ) => _command(() async {
+    if (!stillRequested() || current != track || !playing) return;
+    try {
+      await _select(track, queue, resumeAt: position, resetDecoder: true);
+    } catch (_) {
+      await backend.output.pause();
+      _onPhase(PlaybackPhase.paused);
+      rethrow;
     }
   });
   bool liked(StudioTrack track) => cloudFavoriteIds.contains(track.id);
@@ -380,14 +400,18 @@ class StudioController extends ChangeNotifier {
     List<StudioTrack> context, {
     bool? fm,
     Duration? resumeAt,
+    bool resetDecoder = false,
   }) async {
     _switching = true;
     final account = accountRevision;
-    final continuation =
-        _restored && current?.id == track.id && resumeAt != null;
+    final continuation = current?.id == track.id && resumeAt != null;
     final previous = timeline.value;
     timeline.value = (position: Duration.zero, total: track.duration);
     try {
+      final output = backend.output;
+      if (resetDecoder && output is PlaybackPositionProbe) {
+        await (output as PlaybackPositionProbe).resetDecoder();
+      }
       await backend.play(track);
       if (_closed) return;
       _restored = false;

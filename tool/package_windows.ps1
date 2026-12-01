@@ -10,6 +10,12 @@ if (-not $BundlePath) {
   $BundlePath = Join-Path $projectRoot 'build/windows/x64/runner/Release'
 }
 $bundle = (Resolve-Path -LiteralPath $BundlePath).Path
+$compatibleRoots = @('aonia.exe', 'aonia_updater.exe', 'audioplayers_windows_plugin.dll', 'file_selector_windows_plugin.dll', 'flutter_windows.dll', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'native_assets.json')
+foreach ($item in Get-ChildItem -LiteralPath $bundle -Force) {
+  if (($item.PSIsContainer -and $item.Name -ne 'data') -or (!$item.PSIsContainer -and $item.Name -notin $compatibleRoots)) {
+    throw "Incompatible with installed Aonia updaters: $($item.Name). Use a clean staging directory and place supporting files under data/."
+  }
+}
 $runtime = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 if (-not $RedistPath -and $env:VCToolsRedistDir) {
   $RedistPath = Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT'
@@ -27,7 +33,7 @@ foreach ($dll in $runtime) {
     Copy-Item -LiteralPath (Join-Path $RedistPath $dll) -Destination $bundle
   }
 }
-foreach ($required in @('aonia.exe', 'aonia_updater.exe', 'flutter_windows.dll', 'data/app.so', 'data/flutter_assets')) {
+foreach ($required in @('aonia.exe', 'aonia_updater.exe', 'flutter_windows.dll', 'data/app.so', 'data/flutter_assets', 'data/licenses/WebView2/LICENSE.txt', 'data/licenses/WebView2/NOTICE.txt')) {
   if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) {
     throw "Windows build is missing $required in $bundle"
   }

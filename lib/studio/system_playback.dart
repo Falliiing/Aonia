@@ -161,8 +161,12 @@ class WindowsTransport implements SystemTransport {
 }
 
 class AndroidTransport extends BaseAudioHandler implements SystemTransport {
+  AndroidTransport({this.probeInterval = const Duration(milliseconds: 2200)});
+  final Duration probeInterval;
   late StudioController studio;
   bool engaged = false;
+  int _request = 0;
+  bool _requestedPlay = false;
   @override
   void publish(MediaFrame frame) {
     if (frame.playing) engaged = true;
@@ -222,10 +226,13 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
   @override
   Future<void> play() async {
     final track = studio.current;
-    if (track == null || studio.playing) return;
+    if (track == null) return;
+    final request = ++_request;
+    _requestedPlay = true;
+    final position = studio.timeline.value.position;
     final old = playbackState.value;
-    if (!engaged) {
-      mediaItem.add(_recentItem(track));
+    if (!studio.playing) {
+      if (!engaged) mediaItem.add(_recentItem(track));
       playbackState.add(
         old.copyWith(
           processingState: AudioProcessingState.loading,
@@ -234,8 +241,58 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
       );
     }
     await studio.setSystemPlaying(true);
-    if (!studio.playing && !engaged) {
+    if (request != _request) return;
+    if (!studio.playing) {
       playbackState.add(old.copyWith(playing: false));
+    } else if (studio.backend.output case final PlaybackPositionProbe output) {
+      unawaited(_confirm(request, track, position, output));
+    }
+  }
+
+  Future<void> _confirm(
+    int request,
+    StudioTrack track,
+    Duration saved,
+    PlaybackPositionProbe output,
+  ) async {
+    bool current() =>
+        _request == request &&
+        _requestedPlay &&
+        studio.current == track &&
+        studio.playing &&
+        !studio.switchingTrack;
+    Future<Duration?> read() async {
+      try {
+        return await output.decoderPosition().timeout(
+          const Duration(milliseconds: 650),
+        );
+      } on Exception {
+        return null;
+      }
+    }
+
+    for (var attempt = 0; attempt < 2 && current(); attempt++) {
+      final before = await read();
+      await Future<void>.delayed(probeInterval);
+      if (!current()) return;
+      final after = await read();
+      if (!current() || after != null && after > (before ?? Duration.zero)) {
+        return;
+      }
+      if (attempt == 0) {
+        await studio.recoverSystemOutput(
+          track,
+          before != null && before > Duration.zero ? before : saved,
+          current,
+        );
+      } else {
+        await pause();
+        if (_request == request + 1 &&
+            !_requestedPlay &&
+            studio.current == track) {
+          studio.notifyUser('系统音频输出未恢复，请检查输出设备后重试');
+        }
+      }
     }
   }
 
@@ -254,9 +311,27 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
     Map<String, dynamic>? options,
   ]) async {
     final track = studio.current;
-    if (parentMediaId != AudioService.recentRootId || track == null) return [];
+    if (track == null ||
+        parentMediaId != AudioService.recentRootId &&
+            parentMediaId != AudioService.browsableRootId) {
+      return [];
+    }
     final item = mediaItem.valueOrNull;
     return [if (item?.id == track.id) item! else _recentItem(track)];
+  }
+
+  @override
+  Future<MediaItem?> getMediaItem(String mediaId) async {
+    final track = studio.current;
+    return track != null && track.id == mediaId ? _recentItem(track) : null;
+  }
+
+  @override
+  Future<void> playFromSearch(
+    String query, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    if (query.trim().isEmpty || query == studio.current?.title) await play();
   }
 
   @override
@@ -264,16 +339,37 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
     String mediaId, [
     Map<String, dynamic>? extras,
   ]) async {
-    if (mediaId == studio.current?.id) await play();
+    if (mediaId == studio.current?.id || mediaId == AudioService.recentRootId) {
+      await play();
+    }
   }
 
   @override
   Future<void> playMediaItem(MediaItem mediaItem) =>
       playFromMediaId(mediaItem.id);
   @override
-  Future<void> pause() => studio.setSystemPlaying(false);
+  Future<void> pause() async {
+    ++_request;
+    _requestedPlay = false;
+    await studio.setSystemPlaying(false);
+    if (!studio.playing && playbackState.value.playing) {
+      playbackState.add(
+        playbackState.value.copyWith(
+          playing: false,
+          processingState: engaged
+              ? AudioProcessingState.ready
+              : AudioProcessingState.idle,
+        ),
+      );
+    }
+  }
+
   @override
-  Future<void> seek(Duration position) => studio.seek(position);
+  Future<void> seek(Duration position) {
+    ++_request;
+    return studio.seek(position);
+  }
+
   @override
   Future<void> skipToPrevious() => studio.skip(-1);
   @override

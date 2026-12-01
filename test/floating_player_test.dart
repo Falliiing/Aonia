@@ -274,6 +274,25 @@ void main() {
     },
   );
 
+  testWidgets(
+    'short wide window pairs a stable sleeve with a lyric and its credit',
+    (tester) async {
+      const size = Size(560, 212);
+      await showLayout(tester, size: size);
+      await tester.pumpAndSettle();
+      final cover = tester.getRect(keyed('floating-cover'));
+      final lyric = tester.getRect(keyed('float-lyrics-cell'));
+      final meta = tester.getRect(keyed('float-meta-cell'));
+      expect(lyric.left, greaterThan(cover.right));
+      expect(lyric.left, meta.left);
+      expect(lyric.width, greaterThan(size.width * .55));
+      expect(lyric.top, greaterThan(meta.bottom));
+      await showLayout(tester, size: size, active: 1);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(keyed('floating-cover')), cover);
+    },
+  );
+
   testWidgets('empty lyrics and large text fit a minimum window', (
     tester,
   ) async {

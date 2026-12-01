@@ -571,12 +571,22 @@ class TransportControls extends StatelessWidget {
     super.key,
     required this.studio,
     this.compact = false,
+    this.fullscreen = false,
   });
   final StudioController studio;
-  final bool compact;
+  final bool compact, fullscreen;
   @override
   Widget build(BuildContext context) {
-    final size = compact ? 32.0 : 44.0, icon = compact ? 16.0 : 21.0;
+    final size = fullscreen
+            ? 48.0
+            : compact
+            ? 32.0
+            : 44.0,
+        icon = fullscreen
+            ? 24.0
+            : compact
+            ? 16.0
+            : 21.0;
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Row(
@@ -589,15 +599,19 @@ class TransportControls extends StatelessWidget {
             icon: CupertinoIcons.backward_end_fill,
             onTap: studio.queue.length < 2 ? null : () => studio.skip(-1),
           ),
+          if (fullscreen) const SizedBox(width: 8),
           RoundTool(
             label: studio.playing ? '暂停播放' : '继续播放',
             size: size,
             iconSize: icon + 3,
+            fill: fullscreen ? palette(context).accentWash : null,
+            color: fullscreen ? palette(context).lyricInk : null,
             icon: studio.playing
                 ? CupertinoIcons.pause_fill
                 : CupertinoIcons.play_fill,
             onTap: () => studio.toggle(studio.current!, studio.queue),
           ),
+          if (fullscreen) const SizedBox(width: 8),
           RoundTool(
             label: '下一首',
             size: size,

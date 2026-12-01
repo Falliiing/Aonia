@@ -355,6 +355,8 @@ class UpdateTransfer extends ChangeNotifier {
           ? failure.message
           : failure is PlatformException
           ? failure.message
+          : failure is FormatException
+          ? '安装包结构与当前更新器不兼容，请重新检查最新版本'
           : failure is FileSystemException
           ? '无法准备更新，请检查安装目录写入权限及磁盘空间'
           : '未能启动安装，可再次尝试';

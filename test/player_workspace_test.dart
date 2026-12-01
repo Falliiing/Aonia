@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:aonia/api/netease.dart';
 import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/track.dart';
@@ -52,22 +54,33 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1900));
       expect(keyed('sheet-play'), findsOneWidget);
+      final art = keyed('desk-art');
+      final cover = tester.element(art);
+      final awake = tester.getRect(art);
       await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 160));
+      final middle = tester.getRect(art);
       await tester.pumpAndSettle();
-      expect(keyed('player-controls'), findsNothing);
-      expect(keyed('quiet-cloud:101'), findsOneWidget);
+      final resting = tester.getRect(art);
+      expect(tester.element(art), same(cover));
+      expect(
+        middle.top,
+        inExclusiveRange(
+          math.min(awake.top, resting.top),
+          math.max(awake.top, resting.top),
+        ),
+      );
+      expect(keyed('sheet-play').hitTestable(), findsNothing);
       backend.output.positions.add(const Duration(seconds: 21));
       await tester.pumpAndSettle();
       expect(
-        find.descendant(
-          of: keyed('quiet-cloud:101'),
-          matching: find.text('灯火'),
-        ),
+        find.descendant(of: keyed('desk-reading'), matching: find.text('灯火')),
         findsOneWidget,
       );
       await mouse.moveTo(bounds().center);
       await tester.pumpAndSettle();
-      expect(keyed('sheet-play'), findsOneWidget);
+      expect(tester.getRect(art), awake);
+      expect(keyed('sheet-play').hitTestable(), findsOneWidget);
       await mouse.removePointer();
       await tester.pumpWidget(const SizedBox.shrink());
     },

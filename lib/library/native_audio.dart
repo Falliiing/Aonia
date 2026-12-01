@@ -43,7 +43,8 @@ abstract interface class NetworkAudioOutput {
   Future<void> playUrl(Uri address);
 }
 
-class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
+class NativeAudioOutput
+    implements AudioOutput, NetworkAudioOutput, PlaybackPositionProbe {
   NativeAudioOutput() {
     if (Platform.isWindows || Platform.isAndroid) {
       _engine.positionUpdater = PlaybackClock(
@@ -79,6 +80,10 @@ class NativeAudioOutput implements AudioOutput, NetworkAudioOutput {
   Future<void> pause() => _engine.pause();
   @override
   Future<void> resume() => _engine.resume();
+  @override
+  Future<Duration?> decoderPosition() => _engine.getCurrentPosition();
+  @override
+  Future<void> resetDecoder() => _engine.release();
   @override
   Future<void> seek(Duration position) => _engine.seek(position);
   @override

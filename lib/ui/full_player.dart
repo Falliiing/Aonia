@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 
 import '../studio/controller.dart';
 import '../studio/track.dart';
@@ -94,6 +96,8 @@ class _FullPlayer extends StatelessWidget {
                           key: const ValueKey('exit-fullscreen'),
                           label: '退出全屏',
                           icon: CupertinoIcons.fullscreen_exit,
+                          iconSize: 26,
+                          size: 48,
                           onTap: () => Navigator.pop(context),
                         ),
                       ],
@@ -102,8 +106,19 @@ class _FullPlayer extends StatelessWidget {
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, box) {
+                        final mobile =
+                            defaultTargetPlatform == TargetPlatform.android ||
+                            defaultTargetPlatform == TargetPlatform.iOS;
                         final wide =
-                            box.maxWidth > box.maxHeight && box.maxWidth >= 650;
+                            MediaQuery.orientationOf(context) ==
+                                Orientation.landscape &&
+                            (mobile || box.maxWidth >= 650);
+                        final low =
+                            wide &&
+                            (box.maxHeight < 410 ||
+                                mobile &&
+                                    MediaQuery.sizeOf(context).shortestSide <
+                                        600);
                         final cover = LayoutBuilder(
                           builder: (context, area) {
                             final size = math.max(
@@ -156,23 +171,37 @@ class _FullPlayer extends StatelessWidget {
                         );
                         final lyrics = TrackLyrics(
                           key: ValueKey(track.id),
-                          spacious: wide,
+                          spacious: wide && !low,
+                          compact: low,
                           studio: studio,
                           track: track,
                         );
                         return Padding(
                           padding: EdgeInsets.fromLTRB(
-                            wide ? 42 : 10,
+                            low
+                                ? 18
+                                : wide
+                                ? 42
+                                : 10,
                             0,
-                            wide ? 42 : 10,
+                            low
+                                ? 16
+                                : wide
+                                ? 42
+                                : 10,
                             8,
                           ),
                           child: wide
                               ? Row(
                                   children: [
-                                    Expanded(child: cover),
-                                    const SizedBox(width: 38),
-                                    Expanded(child: lyrics),
+                                    Expanded(
+                                      flex: low ? 4 : 1,
+                                      child: low
+                                          ? _LandscapeDeck(studio, track)
+                                          : cover,
+                                    ),
+                                    SizedBox(width: low ? 22 : 38),
+                                    Expanded(flex: low ? 6 : 1, child: lyrics),
                                   ],
                                 )
                               : Column(
@@ -193,10 +222,12 @@ class _FullPlayer extends StatelessWidget {
                                             track,
                                             backend: studio.backend,
                                             online: true,
-                                            size: 52,
-                                            radius: 14,
+                                            size: box.maxHeight >= 560
+                                                ? 82
+                                                : 64,
+                                            radius: 18,
                                           ),
-                                          const SizedBox(width: 12),
+                                          const SizedBox(width: 16),
                                           Expanded(
                                             child: Column(
                                               crossAxisAlignment:
@@ -208,11 +239,15 @@ class _FullPlayer extends StatelessWidget {
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   style: type(
-                                                    18,
+                                                    23,
                                                     weight: FontWeight.w700,
                                                   ),
                                                 ),
-                                                ArtistByline(track, studio),
+                                                ArtistByline(
+                                                  track,
+                                                  studio,
+                                                  size: 16,
+                                                ),
                                               ],
                                             ),
                                           ),
@@ -227,7 +262,7 @@ class _FullPlayer extends StatelessWidget {
                                     ),
                                     TransportControls(
                                       studio: studio,
-                                      compact: true,
+                                      fullscreen: true,
                                     ),
                                   ],
                                 ),
@@ -242,6 +277,89 @@ class _FullPlayer extends StatelessWidget {
         },
       ),
     ),
+  );
+}
+
+class _LandscapeDeck extends StatelessWidget {
+  const _LandscapeDeck(this.studio, this.track);
+  final StudioController studio;
+  final StudioTrack track;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: LayoutBuilder(
+          builder: (context, space) {
+            final scaler = MediaQuery.textScalerOf(context);
+            final stacked = space.maxHeight >= scaler.scale(60) + 77;
+            final edge = math.max(
+              1.0,
+              math.min(
+                stacked ? space.maxHeight - scaler.scale(60) : space.maxHeight,
+                stacked
+                    ? math.min(200.0, space.maxWidth)
+                    : space.maxWidth * .31,
+              ),
+            );
+            final art = TiltCover(track: track, studio: studio, size: edge);
+            final identity = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: stacked
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              children: [
+                Text(
+                  track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: type(21, weight: FontWeight.w700),
+                ),
+                ArtistByline(track, studio, size: 14),
+              ],
+            );
+            return Center(
+              child: stacked
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        art,
+                        const SizedBox(height: 7),
+                        Flexible(child: identity),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        art,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: math.max(
+                                  20,
+                                  space.maxWidth - edge - 10,
+                                ),
+                              ),
+                              child: identity,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            );
+          },
+        ),
+      ),
+      PlayerProgress(
+        studio: studio,
+        controlKey: 'full-progress',
+        key: ValueKey(track.id),
+      ),
+      TransportControls(studio: studio, fullscreen: true),
+    ],
   );
 }
 

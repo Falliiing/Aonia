@@ -7,19 +7,29 @@ import 'design.dart';
 import 'floating_motion.dart';
 import 'lyric_view.dart';
 
-enum _Composition { caption, sleeve, spread }
+enum _Composition { caption, sleeve, ribbon, spread }
 
 class _FloatingFrame {
   _FloatingFrame(Size size, TextScaler scale, bool chrome, bool idle) {
     final width = size.width, height = size.height;
-    final spread = width >= 560 && height >= 235 && width >= scale.scale(330);
-    final caption = !spread && (height < 275 || width < 360);
-    mode = spread
+    final ribbon =
+        width >= 390 &&
+        width / height >= 1.95 &&
+        height < 300 &&
+        width >= scale.scale(290);
+    final spread =
+        !ribbon && width >= 525 && height >= 235 && width >= scale.scale(330);
+    final caption = !ribbon && !spread && (height < 275 || width < 360);
+    mode = ribbon
+        ? _Composition.ribbon
+        : spread
         ? _Composition.spread
         : caption
         ? _Composition.caption
         : _Composition.sleeve;
-    final margin = spread
+    final margin = ribbon
+        ? (width * .038).clamp(16.0, 29.0)
+        : spread
         ? (width * .055).clamp(26.0, 50.0)
         : (width * .075).clamp(19.0, 38.0);
     final top = chrome && !idle
@@ -29,12 +39,32 @@ class _FloatingFrame {
     final space = math.max(8.0, height - top - foot);
     transport = Rect.fromCenter(
       center: Offset(
-        spread ? margin + (width * .34).clamp(162.0, 340.0) / 2 : width / 2,
+        spread
+            ? margin + (width * .34).clamp(162.0, 340.0) / 2
+            : ribbon
+            ? width * .67
+            : width / 2,
         height - 34,
       ),
       width: 162,
       height: 46,
     );
+    if (ribbon) {
+      final edge = math.min(space, (height * .64).clamp(62.0, 144.0));
+      final left = margin + edge + (width * .042).clamp(17, 32);
+      final copyHeight = math.min(space, scale.scale(98));
+      final start = top + (space - copyHeight) / 2;
+      cover = Rect.fromLTWH(margin, top + (space - edge) / 2, edge, edge);
+      final metaHeight = math.min(copyHeight * .35, scale.scale(25));
+      metaBox = Rect.fromLTRB(left, start, width - margin, start + metaHeight);
+      lyrics = Rect.fromLTRB(
+        left,
+        metaBox.bottom + 5,
+        width - margin,
+        start + copyHeight,
+      );
+      return;
+    }
     if (caption) {
       final edge = (space * .49).clamp(20.0, 72.0);
       final lyricHeight = math.min(space * .40, scale.scale(62));
@@ -131,7 +161,8 @@ class FloatingLayout extends StatelessWidget {
         idle,
       );
       final wide = frame.mode == _Composition.spread,
-          caption = frame.mode == _Composition.caption;
+          caption = frame.mode == _Composition.caption,
+          ribbon = frame.mode == _Composition.ribbon;
       final twoLines =
           frame.mode == _Composition.sleeve &&
           lines.length > 1 &&
@@ -140,8 +171,8 @@ class FloatingLayout extends StatelessWidget {
           AnimatedPositioned.fromRect(
             key: ValueKey(id),
             rect: rect,
-            duration: motionTime(context, 210),
-            curve: cleanEase,
+            duration: motionTime(context, 320),
+            curve: stateEase,
             child: child,
           );
       final colors = palette(context);
@@ -159,56 +190,86 @@ class FloatingLayout extends StatelessWidget {
               child: FloatingSleeve(
                 cover: cover,
                 edge: frame.cover.width,
-                vinyl: !caption,
+                vinyl: !caption && !ribbon,
               ),
             ),
           ),
           cell(
             'float-meta-cell',
             frame.metaBox,
-            Column(
-              children: [
-                Expanded(
-                  flex: wide || caption ? 6 : 1,
-                  child: Align(
-                    alignment: wide || caption
-                        ? Alignment.centerLeft
-                        : Alignment.center,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: wide || caption
-                          ? TextAlign.start
-                          : TextAlign.center,
-                      style: type(
-                        wide
-                            ? 23
-                            : caption
-                            ? 17
-                            : 16,
-                        color: wide || caption ? colors.ink : colors.muted,
-                        weight: wide ? FontWeight.w700 : FontWeight.w600,
+            ribbon
+                ? Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: type(
+                            15,
+                            color: colors.ink,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                if (wide || caption)
-                  Expanded(
-                    flex: 4,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.start,
-                        style: type(14, color: colors.muted),
+                      if (artist.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: type(13, color: colors.muted),
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : Column(
+                    children: [
+                      Expanded(
+                        flex: wide || caption ? 6 : 1,
+                        child: Align(
+                          alignment: wide || caption
+                              ? Alignment.centerLeft
+                              : Alignment.center,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: wide || caption
+                                ? TextAlign.start
+                                : TextAlign.center,
+                            style: type(
+                              wide
+                                  ? 23
+                                  : caption
+                                  ? 17
+                                  : 16,
+                              color: wide || caption
+                                  ? colors.ink
+                                  : colors.muted,
+                              weight: wide ? FontWeight.w700 : FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (wide || caption)
+                        Expanded(
+                          flex: 4,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.start,
+                              style: type(14, color: colors.muted),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
           ),
           cell(
             'float-lyrics-cell',
@@ -222,6 +283,7 @@ class FloatingLayout extends StatelessWidget {
                       lines: lines,
                       active: active,
                       compact: true,
+                      centered: true,
                       onSeek: onSeek,
                     )
                   : Align(
@@ -234,26 +296,32 @@ class FloatingLayout extends StatelessWidget {
                         child: Padding(
                           key: ValueKey((trackId, display, current, twoLines)),
                           padding: EdgeInsets.symmetric(
-                            horizontal: caption ? 0 : 5,
+                            horizontal: caption || ribbon ? 0 : 5,
                           ),
                           child: Column(
-                            crossAxisAlignment: caption
+                            crossAxisAlignment: caption || ribbon
                                 ? CrossAxisAlignment.stretch
                                 : CrossAxisAlignment.center,
-                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisAlignment: ribbon
+                                ? MainAxisAlignment.start
+                                : MainAxisAlignment.center,
                             children: [
                               Flexible(
                                 flex: twoLines ? 5 : 1,
                                 child: Text(
                                   current,
-                                  textAlign: caption
+                                  textAlign: caption || ribbon
                                       ? TextAlign.start
                                       : TextAlign.center,
                                   maxLines: twoLines ? 1 : 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: type(
-                                    caption ? 21 : 20,
-                                    color: colors.ink,
+                                    ribbon
+                                        ? 25
+                                        : caption
+                                        ? 21
+                                        : 20,
+                                    color: colors.lyricInk,
                                     height: 1.23,
                                     weight: FontWeight.w700,
                                   ),

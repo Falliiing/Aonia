@@ -27,6 +27,10 @@ import kotlin.concurrent.thread
 
 @android.annotation.TargetApi(29)
 class PlaybackCaptureService : Service() {
+    private companion object {
+        const val CAPTURE_SECONDS = 15
+        const val FINGERPRINT_RATE = 8000
+    }
     private val main = Handler(Looper.getMainLooper())
     private var receiver: ResultReceiver? = null
     private var projection: MediaProjection? = null
@@ -68,9 +72,9 @@ class PlaybackCaptureService : Service() {
         val input = AudioRecord.Builder().setAudioPlaybackCaptureConfig(config).setAudioFormat(format).setBufferSizeInBytes(maxOf(8192, bufferSize * 2)).build()
         try {
             input.startRecording()
-            val result = ByteBuffer.allocate(48000).order(ByteOrder.LITTLE_ENDIAN)
+            val result = ByteBuffer.allocate(CAPTURE_SECONDS * FINGERPRINT_RATE * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
             val chunk = ShortArray(2048)
-            val until = SystemClock.elapsedRealtime() + 6500
+            val until = SystemClock.elapsedRealtime() + (CAPTURE_SECONDS + 5) * 1000L
             var count = 0
             var sum = 0
             while (running && result.hasRemaining() && SystemClock.elapsedRealtime() < until) {
@@ -79,7 +83,7 @@ class PlaybackCaptureService : Service() {
                 if (read == 0) { Thread.sleep(12); continue }
                 for (index in 0 until read) {
                     sum += chunk[index].toInt()
-                    if (++count == 6) { result.putShort((sum / count).toShort()); count = 0; sum = 0; if (!result.hasRemaining()) break }
+                    if (++count == rate / FINGERPRINT_RATE) { result.putShort((sum / count).toShort()); count = 0; sum = 0; if (!result.hasRemaining()) break }
                 }
             }
             check(!result.hasRemaining())
