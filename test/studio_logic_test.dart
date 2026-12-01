@@ -292,14 +292,13 @@ void main() {
     test('entitlement fallback never replaces an active stream during an explicit switch', () async {
       final track = fixtureTracks.first;
       final controller = StudioController(studio);
-      void stream(String level, {bool trial = false, String? effect}) {
+      void stream(String level, {bool trial = false}) {
         reply['body'] = {
           'code': 200,
           'data': [
             {
               'url': 'https://m1.music.126.net/track',
               'level': level,
-              'immerseType': ?effect,
               if (trial) 'freeTrialInfo': {'end': 30},
             },
           ],
@@ -314,21 +313,17 @@ void main() {
       stream('exhigh');
       await controller.changeQuality('lossless');
       expect(controller.notice, contains('未获所选音源'));
-      stream('sky', trial: true, effect: 'c51');
-      await controller.changeEffect('c51');
+      stream('lossless', trial: true);
+      await controller.changeQuality('lossless');
       expect(controller.notice, contains('试听'));
-      stream('sky', effect: 'aac');
-      await controller.changeEffect('c51');
       expect(output.urls, hasLength(1));
       expect(output.calls, before);
       expect(controller.streamLevel, 'standard');
       expect(controller.quality, 'standard');
-      expect(controller.effect, 'normal');
-      stream('sky', effect: 'c51');
-      await controller.changeEffect('c51');
+      stream('lossless');
+      await controller.changeQuality('lossless');
       expect(output.urls, hasLength(2));
-      expect(controller.streamLevel, 'sky');
-      expect(controller.streamEffect, 'c51');
+      expect(controller.streamLevel, 'lossless');
       expect(controller.timeline.value.position.inSeconds, 12);
       expect(controller.playing, isFalse);
       controller.dispose();

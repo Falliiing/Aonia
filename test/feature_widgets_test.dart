@@ -23,7 +23,17 @@ void main() {
   Future<void> openServices(WidgetTester tester) async {
     expect(keyed('features'), findsNothing);
     await tap(tester, keyed('app-settings'));
-    await tester.scrollUntilVisible(keyed('features'), 240);
+    await tester.scrollUntilVisible(
+      keyed('features'),
+      240,
+      scrollable: find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
     await tap(tester, keyed('features'));
   }
 

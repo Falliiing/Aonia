@@ -10,6 +10,7 @@ import 'glass_popover.dart';
 import 'playlist_tools.dart';
 import 'social_widgets.dart';
 import 'song_wiki_page.dart';
+import 'share_song.dart';
 
 typedef RowRemoval = ({String label, Future<void> Function() run});
 
@@ -22,9 +23,6 @@ Future<void> songTools(
   bool playbackOptions = false,
   RowRemoval? removal,
 }) async {
-  final effect = studio.streamLevel == null
-      ? studio.effect
-      : studio.streamEffect;
   final action = await glassPopover<String>(
     context,
     anchor,
@@ -44,11 +42,6 @@ Future<void> songTools(
             () => Navigator.pop(context, 'wiki'),
           ),
           MenuLine(
-            '播放音效 · ${effectNames[effect] ?? '沉浸环绕声'}',
-            CupertinoIcons.slider_horizontal_3,
-            () => Navigator.pop(context, 'effect'),
-          ),
-          MenuLine(
             '播放音质 · ${qualityLabel(studio.streamLevel ?? studio.quality)}${studio.trial ? '（试听）' : ''}',
             CupertinoIcons.waveform,
             () => Navigator.pop(context, 'quality'),
@@ -58,6 +51,11 @@ Future<void> songTools(
           '添加到歌单',
           CupertinoIcons.music_note_list,
           () => Navigator.pop(context, 'add'),
+        ),
+        MenuLine(
+          '分享给私信好友',
+          CupertinoIcons.paperplane,
+          () => Navigator.pop(context, 'share'),
         ),
         MenuLine(
           '复制歌曲链接',
@@ -82,6 +80,8 @@ Future<void> songTools(
   if (!context.mounted || action == null) return;
   try {
     switch (action) {
+      case 'share':
+        await shareSong(context, studio, track);
       case 'wiki':
         await openSocial(
           context,
@@ -110,24 +110,6 @@ Future<void> songTools(
           ),
         );
         if (level != null) await studio.changeQuality(level);
-      case 'effect':
-        final picked = await glassPopover<String>(
-          context,
-          anchor,
-          title: '播放音效',
-          builder: (context) => Column(
-            children: [
-              for (final entry in effectNames.entries)
-                MenuLine(
-                  entry.value,
-                  CupertinoIcons.waveform,
-                  () => Navigator.pop(context, entry.key),
-                  selected: effect == entry.key,
-                ),
-            ],
-          ),
-        );
-        if (picked != null) await studio.changeEffect(picked);
       case 'add':
         await addToPlaylist(context, studio, track, anchor);
       case 'copy':

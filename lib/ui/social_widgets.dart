@@ -98,6 +98,7 @@ class SocialFeed<T> extends StatefulWidget {
     this.sliver = false,
     this.start = 0,
     this.bottom = 28,
+    this.order,
   });
   final Future<SocialPage<T>> Function(int page, String cursor) load;
   final String Function(T item) identity;
@@ -106,6 +107,7 @@ class SocialFeed<T> extends StatefulWidget {
   final double bottom;
   final String empty;
   final Widget? header;
+  final List<T> Function(List<T>)? order;
   final bool sliver;
   @override
   State<SocialFeed<T>> createState() => _SocialFeedState<T>();
@@ -163,6 +165,7 @@ class _SocialFeedState<T> extends State<SocialFeed<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = widget.order?.call(_items) ?? _items;
     final list = SliverPadding(
       padding: EdgeInsets.fromLTRB(
         pageInset(MediaQuery.sizeOf(context).width),
@@ -175,13 +178,13 @@ class _SocialFeedState<T> extends State<SocialFeed<T>> {
         itemBuilder: (context, index) {
           if (index == 0) return widget.header ?? const SizedBox.shrink();
           if (index <= _items.length) {
-            final item = _items[index - 1];
+            final item = visible[index - 1];
             return softSwap(
               context,
               alignment: Alignment.centerLeft,
               child: KeyedSubtree(
                 key: ValueKey(widget.identity(item)),
-                child: widget.row(item, _items),
+                child: widget.row(item, visible),
               ),
             );
           }

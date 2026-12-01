@@ -166,6 +166,7 @@ class _ArtistPageState extends State<ArtistPage> {
   @override
   Widget build(BuildContext context) => FeatureFrame(
     name: '音乐人主页',
+    player: widget.studio,
     child: ListView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
       children: [
@@ -206,7 +207,11 @@ class _ArtistPageState extends State<ArtistPage> {
                             context,
                             ProfilePage(
                               studio: widget.studio,
-                              peer: SocialUser(uid, name),
+                              peer: SocialUser(
+                                uid,
+                                name,
+                                artistId: widget.credit.artistId,
+                              ),
                             ),
                           ),
                         ),

@@ -156,6 +156,7 @@ class _FullPlayer extends StatelessWidget {
                         );
                         final lyrics = TrackLyrics(
                           key: ValueKey(track.id),
+                          spacious: wide,
                           studio: studio,
                           track: track,
                         );
@@ -176,8 +177,58 @@ class _FullPlayer extends StatelessWidget {
                                 )
                               : Column(
                                   children: [
-                                    Expanded(flex: 6, child: cover),
-                                    Expanded(flex: 4, child: lyrics),
+                                    Padding(
+                                      key: const ValueKey(
+                                        'portrait-song-header',
+                                      ),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        8,
+                                        8,
+                                        6,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          RecordArt(
+                                            track,
+                                            backend: studio.backend,
+                                            online: true,
+                                            size: 52,
+                                            radius: 14,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  track.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: type(
+                                                    18,
+                                                    weight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                ArtistByline(track, studio),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Expanded(child: lyrics),
+                                    PlayerProgress(
+                                      key: ValueKey(track.id),
+                                      studio: studio,
+                                      controlKey: 'full-progress',
+                                    ),
+                                    TransportControls(
+                                      studio: studio,
+                                      compact: true,
+                                    ),
                                   ],
                                 ),
                         );

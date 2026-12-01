@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 #include "account_protection.h"
+#include "recognition.h"
 
 #include <optional>
 #include <algorithm>
@@ -54,9 +55,13 @@ LRESULT PlayerResizeEdge(HWND window, LPARAM location) {
 }
 
 LRESULT CALLBACK PlayerViewProc(HWND view, UINT message, WPARAM wparam, LPARAM lparam,
-                                UINT_PTR subclass, DWORD_PTR) {
-  if (message == WM_NCHITTEST && PlayerResizeEdge(GetParent(view), lparam) != HTCLIENT) {
-    return HTTRANSPARENT;
+                                UINT_PTR subclass, DWORD_PTR floating) {
+  if (message == WM_NCHITTEST) {
+    const HWND parent = GetParent(view);
+    const LRESULT edge = PlayerResizeEdge(parent, lparam);
+    if (floating && edge != HTCLIENT) return HTTRANSPARENT;
+    if (!floating && !IsZoomed(parent) && (GetWindowLongPtr(parent, GWL_STYLE) & WS_THICKFRAME) &&
+        (edge == HTTOP || edge == HTTOPLEFT || edge == HTTOPRIGHT)) return HTTRANSPARENT;
   }
   if (message == WM_NCDESTROY) RemoveWindowSubclass(view, PlayerViewProc, subclass);
   return DefSubclassProc(view, message, wparam, lparam);
@@ -114,12 +119,14 @@ bool FlutterWindow::OnCreate() {
   }
   if (!player_parent_) {
     RegisterPlugins(flutter_controller_->engine());
+    tray_ = std::make_unique<TrayIcon>(GetHandle());
     taskbar_player_ = std::make_unique<TaskbarPlayer>(GetHandle(), flutter_controller_->engine()->messenger());
     account_channel_ = AccountProtection(flutter_controller_->engine()->messenger());
+    recognition_channel_ = RecognitionChannel(GetHandle(), flutter_controller_->engine()->messenger());
   }
   const HWND view = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(view);
-  if (player_parent_) SetWindowSubclass(view, PlayerViewProc, 1, 0);
+  SetWindowSubclass(view, PlayerViewProc, 1, player_parent_ != 0);
   window_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "aonia/window",
       &flutter::StandardMethodCodec::GetInstance());
@@ -145,8 +152,11 @@ bool FlutterWindow::OnCreate() {
     } else if (name == "allowDock" && player_parent_) {
       AllowSetForegroundWindow(player_parent_);
     } else if (name == "raise") {
-      if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
-      SetForegroundWindow(window);
+      if (tray_) tray_->Restore();
+      else {
+        if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
+        SetForegroundWindow(window);
+      }
     } else if ((name == "drag" || (name == "resize" && player_parent_)) && !fullscreen_) {
       ReleaseCapture();
       POINT cursor;
@@ -154,6 +164,8 @@ bool FlutterWindow::OnCreate() {
       PostMessage(window, WM_NCLBUTTONDOWN, name == "resize" ? HTBOTTOMLEFT : HTCAPTION, MAKELPARAM(cursor.x, cursor.y));
     } else if (name == "close") {
       PostMessage(window, WM_CLOSE, 0, 0);
+    } else if (name == "quit" && tray_) {
+      tray_->Quit();
     } else if (name == "fullscreen" && call.arguments()) {
       const auto value = std::get_if<bool>(call.arguments());
       if (value && *value != fullscreen_) {
@@ -192,6 +204,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  tray_.reset();
+  if (recognition_channel_) recognition_channel_->SetMethodCallHandler(nullptr);
+  recognition_channel_.reset();
   taskbar_player_.reset();
   account_channel_.reset();
   window_channel_.reset();
@@ -206,6 +221,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (tray_ && tray_->Handle(message, wparam, lparam)) return 0;
   if (taskbar_player_ && taskbar_player_->Handle(message, wparam, lparam)) return 0;
   if (player_parent_) {
     if (message == WM_NCCALCSIZE) return 0;
@@ -228,7 +244,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       const UINT dpi = GetDpiForWindow(hwnd);
       const int resize_edge = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) +
                               GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-      params->rgrc[0].top = top + (IsZoomed(hwnd) ? resize_edge : MulDiv(4, dpi, 96));
+      params->rgrc[0].top = top + (IsZoomed(hwnd) ? resize_edge : 0);
     }
     return 0;
   }

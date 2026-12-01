@@ -176,22 +176,13 @@ void main() {
       await tapKey(tester, 'online-playlist-46');
       expect(keyed('track-cloud:103'), findsOneWidget);
       await tapKey(tester, 'nav-3');
-      await tapKey(tester, 'podcast-9');
-      await tapKey(tester, 'track-cloud:66');
-      await tapKey(tester, 'nav-4');
       await tapKey(tester, 'track-cloud:102');
-      await tapKey(tester, 'nav-5');
+      await tapKey(tester, 'nav-4');
       await tapKey(tester, 'track-cloud:17');
-      expect(backend.played, [
-        'cloud:101',
-        'cloud:66',
-        'cloud:102',
-        'cloud:17',
-      ]);
+      expect(backend.played, ['cloud:101', 'cloud:102', 'cloud:17']);
       await tapKey(tester, 'search');
       expect(keyed('search-input'), findsOneWidget);
-      await tapKey(tester, 'segment-用户');
-      expect(keyed('people-input-open'), findsOneWidget);
+      expect(keyed('segment-用户'), findsNothing);
       await tapKey(tester, 'desktop-inbox');
       expect(keyed('segment-朋友圈'), findsOneWidget);
       await tapKey(tester, 'sidebar-account');

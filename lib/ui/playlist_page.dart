@@ -13,6 +13,7 @@ import 'glass_popover.dart';
 import 'playlist_tools.dart';
 import 'record_widgets.dart';
 import 'search_control.dart';
+import 'sort_menu.dart';
 import 'social_widgets.dart';
 
 enum _SongOrder {
@@ -48,7 +49,7 @@ class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
   final selected = <String>{};
   String query = '', message = '';
   _SongOrder order = _SongOrder.original;
-  bool editing = false, busy = false;
+  bool editing = false, busy = false, descending = false;
 
   @override
   void initState() {
@@ -92,10 +93,14 @@ class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
         };
         return diff == 0
             ? indices[left.id]!.compareTo(indices[right.id]!)
+            : descending
+            ? -diff
             : diff;
       });
     }
-    return result;
+    return descending && order == _SongOrder.original
+        ? result.reversed.toList()
+        : result;
   }
 
   void toggle(String id) => setState(() {
@@ -271,6 +276,7 @@ class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
       final side = pageInset(MediaQuery.sizeOf(context).width);
       return FeatureFrame(
         name: '歌单',
+        player: widget.onBack == null ? studio : null,
         showHeading: widget.showHeading,
         onBack: widget.onBack,
         child: FutureBuilder<SocialUser?>(
@@ -391,27 +397,28 @@ class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
                           Builder(
                             builder: (button) => RoundTool(
                               key: const ValueKey('playlist-sort'),
-                              label: '排序：${order.label}',
-                              icon: CupertinoIcons.sort_down,
+                              label:
+                                  '排序：${order.label}，${descending ? '倒序' : '正序'}',
+                              icon: descending
+                                  ? CupertinoIcons.sort_down
+                                  : CupertinoIcons.sort_up,
                               onTap: () async {
-                                final choice = await glassPopover<_SongOrder>(
+                                final choice = await chooseSort(
                                   context,
                                   anchorRect(button),
                                   title: '曲目排序',
-                                  builder: (context) => Column(
-                                    children: [
-                                      for (final value in _SongOrder.values)
-                                        MenuLine(
-                                          value.label,
-                                          CupertinoIcons.list_bullet,
-                                          () => Navigator.pop(context, value),
-                                          selected: order == value,
-                                        ),
-                                    ],
-                                  ),
+                                  field: order,
+                                  descending: descending,
+                                  labels: {
+                                    for (final item in _SongOrder.values)
+                                      item: item.label,
+                                  },
                                 );
                                 if (choice != null && mounted) {
-                                  setState(() => order = choice);
+                                  setState(() {
+                                    order = choice.$1;
+                                    descending = choice.$2;
+                                  });
                                 }
                               },
                             ),

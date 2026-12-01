@@ -1,7 +1,13 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:file_selector/file_selector.dart';
+
+import 'dart:typed_data';
 
 import '../features/social.dart';
 import '../studio/controller.dart';
+import '../studio/profile_covers.dart';
+import '../studio/track.dart';
+import 'artist_page.dart';
 import 'design.dart';
 import 'search_control.dart';
 import 'cover_shelf.dart';
@@ -41,6 +47,10 @@ class _ProfilePageState extends State<ProfilePage> {
   int revision = 0, section = 0, noteRevision = 0;
   Future<Membership?>? membership;
   Future<String?>? pendant, total, background;
+  Future<Uint8List?>? deviceCover;
+  bool editingCover = false;
+  bool followingBusy = false;
+  bool? followed;
   Future<T?> optional<T>(Future<T?> request) async {
     try {
       return await request;
@@ -55,11 +65,16 @@ class _ProfilePageState extends State<ProfilePage> {
     if (target == null || !mounted || generation != revision) return null;
     final account = await api.profile(target.id);
     if (mounted && generation == revision) {
+      followed = account.followed;
+      deviceCover = widget.peer == null
+          ? optional(widget.studio.profileCovers.read(account.id))
+          : null;
       membership = optional(api.membership(account.id));
       final details = optional(api.decoration(account.id));
       pendant = details.then((value) => value?.pendant);
       background = details.then(
-        (value) => value?.background ?? account.cover ?? target.cover,
+        (value) =>
+            preferredCover([value?.background, account.cover, target.cover]),
       );
       total = widget.peer == null ? api.listeningTotal() : null;
       total?.ignore();
@@ -72,6 +87,7 @@ class _ProfilePageState extends State<ProfilePage> {
       revision++;
       total = null;
       background = null;
+      deviceCover = null;
       membership = null;
       pendant = null;
       future = _load();
@@ -88,6 +104,80 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
     if (mounted) reload();
+  }
+
+  Future<void> editCover(BuildContext button, String uid) async {
+    if (editingCover || widget.peer != null) return;
+    final studio = widget.studio,
+        stamp = studio.accountRevision,
+        version = revision,
+        anchor = anchorRect(button);
+    bool active() =>
+        mounted &&
+        stamp == studio.accountRevision &&
+        version == revision &&
+        widget.peer == null;
+    editingCover = true;
+    try {
+      final existing = await deviceCover;
+      if (!active() || !button.mounted) return;
+      final choose = await glassPopover<bool>(
+        button,
+        anchor,
+        title: '本机主页背景',
+        builder: (panel) => Column(
+          children: [
+            MenuLine(
+              '选择背景原图',
+              CupertinoIcons.photo,
+              () => Navigator.pop(panel, true),
+            ),
+            MenuLine(
+              '恢复默认背景',
+              CupertinoIcons.cloud,
+              existing == null ? null : () => Navigator.pop(panel, false),
+              selected: existing == null,
+            ),
+          ],
+        ),
+      );
+      if (!active() || choose == null) return;
+      Uint8List? replacement;
+      if (choose) {
+        final file = await openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: '图片',
+              extensions: ['jpg', 'jpeg', 'png', 'webp'],
+              mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+              uniformTypeIdentifiers: [
+                'public.jpeg',
+                'public.png',
+                'org.webmproject.webp',
+              ],
+            ),
+          ],
+        );
+        if (file == null || !active()) return;
+        if (await file.length() > ProfileCovers.maxBytes) {
+          throw const FormatException('请选择 20 MB 以内的图片');
+        }
+        replacement = await file.readAsBytes();
+      }
+      if (!active() || (await studio.viewer)?.id != uid || !active()) return;
+      await studio.profileCovers.set(uid, replacement);
+      if (active()) {
+        setState(() => deviceCover = optional(studio.profileCovers.read(uid)));
+      }
+    } catch (error) {
+      if (active()) {
+        studio.notifyUser(
+          error is FormatException ? error.message : '未能设置背景，原背景已保留',
+        );
+      }
+    } finally {
+      editingCover = false;
+    }
   }
 
   Widget messagePeer() => ActionPill(
@@ -142,6 +232,10 @@ class _ProfilePageState extends State<ProfilePage> {
                 ProfileCard(
                   user: user,
                   background: background,
+                  deviceCover: deviceCover,
+                  onEditCover: user != null && widget.peer == null
+                      ? (button) => editCover(button, user.id)
+                      : null,
                   onConnections: user == null
                       ? null
                       : (followers) => openSocial(
@@ -181,9 +275,88 @@ class _ProfilePageState extends State<ProfilePage> {
                       ? login
                       : () => openSocial(
                           context,
-                          ListeningArchive(studio: widget.studio),
+                          ListeningArchive(
+                            studio: widget.studio,
+                            owner: user.id,
+                          ),
                         ),
                 ),
+                if (user != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        if (widget.peer != null)
+                          FutureBuilder<SocialUser?>(
+                            future: widget.studio.viewer,
+                            builder: (context, snapshot) {
+                              final viewer = snapshot.data;
+                              if (viewer == null || viewer.id == user.id) {
+                                return const SizedBox.shrink();
+                              }
+                              return ActionPill(
+                                followed == true ? '已关注' : '关注',
+                                key: const ValueKey('profile-follow'),
+                                icon: followed == true
+                                    ? CupertinoIcons
+                                          .person_crop_circle_badge_checkmark
+                                    : CupertinoIcons.person_badge_plus,
+                                onTap: followingBusy
+                                    ? null
+                                    : () async {
+                                        final next = followed != true;
+                                        if (!next &&
+                                            !await confirmFeature(
+                                              context,
+                                              '取消关注${user.name}？',
+                                              submit: '取消关注',
+                                            )) {
+                                          return;
+                                        }
+                                        if (!mounted || followingBusy) return;
+                                        setState(() => followingBusy = true);
+                                        try {
+                                          await api.follow(user.id, next);
+                                          if (mounted) {
+                                            setState(() => followed = next);
+                                          }
+                                        } catch (error) {
+                                          widget.studio.notifyUser(
+                                            socialError(error),
+                                          );
+                                        } finally {
+                                          if (mounted) {
+                                            setState(
+                                              () => followingBusy = false,
+                                            );
+                                          }
+                                        }
+                                      },
+                              );
+                            },
+                          ),
+                        if ((user.artistId ?? widget.peer?.artistId)
+                            case final artist?)
+                          ActionPill(
+                            '音乐人主页',
+                            key: const ValueKey('profile-artist'),
+                            icon: CupertinoIcons.music_mic,
+                            onTap: () => openSocial(
+                              context,
+                              ArtistPage(
+                                studio: widget.studio,
+                                credit: ArtistCredit(
+                                  user.name,
+                                  artistId: artist,
+                                  userId: user.id,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 19),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -341,7 +514,11 @@ class _ProfilePageState extends State<ProfilePage> {
               child: content,
             ),
           )
-        : FeatureFrame(name: widget.peer?.name ?? '我的主页', child: content);
+        : FeatureFrame(
+            name: widget.peer?.name ?? '我的主页',
+            player: widget.studio,
+            child: content,
+          );
   }
 }
 
@@ -445,82 +622,5 @@ class _ProfilePlaylistsState extends State<_ProfilePlaylists> {
         );
       },
     ),
-  );
-}
-
-class FindPeoplePage extends StatefulWidget {
-  const FindPeoplePage({super.key, required this.studio, this.openSignal = 0});
-  final StudioController studio;
-  final int openSignal;
-  @override
-  State<FindPeoplePage> createState() => _FindPeoplePageState();
-}
-
-class _FindPeoplePageState extends State<FindPeoplePage> {
-  final input = TextEditingController();
-  String query = '';
-  int revision = 0;
-  late final api = SocialApi(widget.studio.backend.runFeature);
-  void submit() {
-    FocusScope.of(context).unfocus();
-    setState(() {
-      query = input.text.trim();
-      revision++;
-    });
-  }
-
-  @override
-  void dispose() {
-    input.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
-        child: SearchControl(
-          id: 'people-input',
-          hint: '昵称或用户 ID',
-          openSignal: widget.openSignal,
-          controller: input,
-          onChanged: (text) {
-            if (text.isEmpty && query.isNotEmpty) setState(() => query = '');
-          },
-          onSubmitted: (_) => submit(),
-        ),
-      ),
-      Expanded(
-        child: softSwap(
-          context,
-          expand: true,
-          child: query.isEmpty
-              ? const SizedBox.shrink()
-              : SocialFeed<SocialUser>(
-                  key: ValueKey(revision),
-                  load: (offset, _) async {
-                    final id = socialId(query);
-                    if (id != null && offset == 0) {
-                      return SocialPage([await api.profile(id)]);
-                    }
-                    return api.findUsers(query, offset);
-                  },
-                  identity: (user) => user.id,
-                  empty: '没有找到用户',
-                  row: (user, items) => StudioRow(
-                    key: ValueKey('person-${user.id}'),
-                    leading: SocialImage(user.avatar),
-                    title: user.name,
-                    detail: user.signature,
-                    onTap: () => openSocial(
-                      context,
-                      ProfilePage(studio: widget.studio, peer: user),
-                    ),
-                  ),
-                ),
-        ),
-      ),
-    ],
   );
 }

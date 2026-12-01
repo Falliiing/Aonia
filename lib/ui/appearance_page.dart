@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:file_selector/file_selector.dart';
 
 import '../studio/controller.dart';
 import 'appearance.dart';
@@ -28,8 +29,8 @@ class AppearancePage extends StatelessWidget {
               borderRadius: BorderRadius.circular(27),
               gradient: LinearGradient(
                 colors: [
-                  model.tint.light,
-                  model.tint.dark,
+                  model.accent(false),
+                  model.accent(true),
                   palette(context).fill,
                 ],
               ),
@@ -51,7 +52,7 @@ class AppearancePage extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Text(
-                      '${model.tint.label} · ${model.finish.label}',
+                      '${model.rgb == null ? model.tint.label : '自定义'} · ${model.finish.label}',
                       style: type(16, weight: FontWeight.w600),
                     ),
                   ],
@@ -81,8 +82,9 @@ class AppearancePage extends StatelessWidget {
                 SpringTap(
                   key: ValueKey('tint-${tint.name}'),
                   label: tint.label,
-                  selected: model.tint == tint,
-                  onTap: () => model.change(model.brightness, tint),
+                  selected: model.rgb == null && model.tint == tint,
+                  onTap: () =>
+                      model.change(model.brightness, tint, preset: true),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -103,7 +105,7 @@ class AppearancePage extends StatelessWidget {
                           ),
                           child: softSwap(
                             context,
-                            child: model.tint == tint
+                            child: model.rgb == null && model.tint == tint
                                 ? Icon(
                                     CupertinoIcons.checkmark,
                                     color: palette(context).paper,
@@ -119,6 +121,8 @@ class AppearancePage extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 26),
+          _CustomAppearance(model),
           const SizedBox(height: 26),
           Text('玻璃浓度', style: type(22, weight: FontWeight.w700)),
           const SizedBox(height: 14),
@@ -140,6 +144,24 @@ class AppearancePage extends StatelessWidget {
           ],
           if (studio case final controller?) ...[
             const SizedBox(height: 24),
+            ListenableBuilder(
+              listenable: controller.together,
+              builder: (context, _) => StudioRow(
+                title: '一起听',
+                detail: '开启后，启动时恢复房间',
+                leading: const Icon(CupertinoIcons.headphones),
+                trailing: CupertinoSwitch(
+                  value: controller.together.enabled,
+                  onChanged: (value) async {
+                    try {
+                      await controller.together.setEnabled(value);
+                    } catch (_) {
+                      controller.notifyUser('未能保存一起听设置');
+                    }
+                  },
+                ),
+              ),
+            ),
             StudioRow(
               title: '账号管理',
               leading: const Icon(CupertinoIcons.person_crop_circle),
@@ -176,6 +198,134 @@ class AppearancePage extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _CustomAppearance extends StatefulWidget {
+  const _CustomAppearance(this.model);
+  final Appearance model;
+  @override
+  State<_CustomAppearance> createState() => _CustomAppearanceState();
+}
+
+class _CustomAppearanceState extends State<_CustomAppearance> {
+  late final color = TextEditingController(
+    text: widget.model.rgb == null
+        ? ''
+        : '#${widget.model.rgb!.toRadixString(16).padLeft(6, '0').toUpperCase()}',
+  );
+  String? error;
+  bool loading = false;
+  @override
+  void dispose() {
+    color.dispose();
+    super.dispose();
+  }
+
+  void apply() {
+    final next = Appearance.parseRgb(color.text);
+    setState(() => error = next == null ? '颜色格式：#3B82F6 或 59,130,246' : null);
+    if (next != null) widget.model.setRgb(next);
+  }
+
+  Future<void> pick() async {
+    if (loading) return;
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'TTF / OTF',
+            extensions: ['ttf', 'otf'],
+            mimeTypes: ['font/ttf', 'font/otf', 'application/octet-stream'],
+            uniformTypeIdentifiers: [
+              'public.truetype-font',
+              'public.opentype-font',
+            ],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      if (await file.length() > 48 * 1024 * 1024) throw const FormatException();
+      final bytes = await file.readAsBytes();
+      if (mounted) await widget.model.importFont(bytes, file.name);
+    } catch (_) {
+      if (mounted) setState(() => error = '未能导入字体，请选择小于 48 MB 的 TTF 或 OTF 文件');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = widget.model;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: GlassInput(
+                key: const ValueKey('theme-rgb'),
+                controller: color,
+                placeholder: '#RRGGBB 或 R,G,B',
+                decoration: fieldDecoration(context),
+                onSubmitted: (_) => apply(),
+              ),
+            ),
+            RoundTool(
+              label: '应用颜色',
+              icon: CupertinoIcons.checkmark,
+              onTap: apply,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        StudioRow(
+          title: '界面字体',
+          detail: model.fontName ?? '系统默认',
+          leading: const Icon(CupertinoIcons.textformat),
+          onTap: loading ? null : pick,
+          trailing: model.fontId == null
+              ? null
+              : RoundTool(
+                  label: '恢复系统字体',
+                  icon: CupertinoIcons.arrow_counterclockwise,
+                  onTap: model.resetFont,
+                ),
+        ),
+        StudioRow(
+          title: '字号',
+          detail: '${(model.fontScale * 100).round()}%',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RoundTool(
+                label: '缩小字号',
+                icon: CupertinoIcons.minus,
+                size: 36,
+                onTap: model.fontScale <= .8
+                    ? null
+                    : () => model.setScale(model.fontScale - .05),
+              ),
+              RoundTool(
+                label: '放大字号',
+                icon: CupertinoIcons.plus,
+                size: 36,
+                onTap: model.fontScale >= 1.5
+                    ? null
+                    : () => model.setScale(model.fontScale + .05),
+              ),
+            ],
+          ),
+        ),
+        if (error != null)
+          Text(error!, style: type(13, color: palette(context).error)),
+      ],
     );
   }
 }

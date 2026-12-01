@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:aonia/api/netease.dart';
-import 'package:aonia/ui/design.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,11 +10,10 @@ import 'widget_test.dart' show launch, keyed, tapKey;
 
 void main() {
   testWidgets(
-    'all four destinations, self notes, scoped archive, albums and annuals are connected',
+    'all four destinations, self notes and albums work without annual reports',
     (tester) async {
       final calls = <NeteaseEndpoint>[];
       final vip = Completer<Json>();
-      final year = DateTime.now().year - 1;
       final studio = TestStudio()
         ..featureCall = (endpoint, args) async {
           calls.add(endpoint);
@@ -55,20 +53,11 @@ void main() {
                 ],
               },
             }),
+            NeteaseEndpoint.userRecord => ok({'allData': []}),
             NeteaseEndpoint.album => ok({
               'songs': [
                 {'id': 91, 'name': '专辑中的歌'},
               ],
-            }),
-            NeteaseEndpoint.listenDataYearReport => ok({
-              'data': {
-                'list': [
-                  {'year': year, 'songCount': 91, 'listenDays': 48},
-                ],
-              },
-            }),
-            NeteaseEndpoint.summaryAnnual => ok({
-              'data': {'year': args['year'], 'songCount': 42},
             }),
             NeteaseEndpoint.userPlaylist => ok({'playlist': []}),
             NeteaseEndpoint.userEvent => ok({
@@ -97,7 +86,7 @@ void main() {
         );
       }
       await tapKey(tester, 'nav-1');
-      expect(keyed('search-input-open'), findsOneWidget);
+      expect(keyed('search-input'), findsOneWidget);
       expect(keyed('close-sheet'), findsNothing);
       expect(calls, isEmpty);
       await tapKey(tester, 'nav-3');
@@ -125,15 +114,9 @@ void main() {
       expect(find.text('专辑中的歌'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tapKey(tester, 'segment-年度听歌记录');
-      expect(find.text('91 首'), findsOneWidget);
-      await tester.tap(
-        find.byWidgetPredicate(
-          (widget) => widget is RoundTool && widget.label == '上一年',
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('42 首'), findsOneWidget);
+      expect(keyed('segment-年度听歌记录'), findsNothing);
+      expect(calls, isNot(contains(NeteaseEndpoint.listenDataYearReport)));
+      expect(calls, isNot(contains(NeteaseEndpoint.summaryAnnual)));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tapKey(tester, 'nav-2');

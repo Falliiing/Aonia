@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:ui' show ImageFilter;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../studio/controller.dart';
 import '../studio/lyrics.dart';
@@ -10,10 +15,11 @@ class LyricView extends StatefulWidget {
     required this.lines,
     required this.studio,
     this.textHitOnly = false,
+    this.spacious = false,
   });
   final List<LyricLine> lines;
   final StudioController studio;
-  final bool textHitOnly;
+  final bool textHitOnly, spacious;
   @override
   State<LyricView> createState() => _LyricViewState();
 }
@@ -56,6 +62,7 @@ class _LyricViewState extends State<LyricView> {
     lines: widget.lines,
     active: active,
     textHitOnly: widget.textHitOnly,
+    spacious: widget.spacious,
     onSeek: (index) => widget.studio.seek(widget.lines[index].time!),
   );
 }
@@ -68,11 +75,12 @@ class SyncedLyrics extends StatefulWidget {
     this.onSeek,
     this.compact = false,
     this.textHitOnly = false,
+    this.spacious = false,
   });
   final List<LyricLine> lines;
   final int active;
   final ValueChanged<int>? onSeek;
-  final bool compact, textHitOnly;
+  final bool compact, textHitOnly, spacious;
   @override
   State<SyncedLyrics> createState() => _SyncedLyricsState();
 }
@@ -85,10 +93,42 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
   );
   Size? viewport;
   int revision = 0;
+  bool browsing = false;
+  Timer? idle;
+  final pointers = <int>{};
+
+  void scheduleFollow() {
+    idle?.cancel();
+    if (!browsing ||
+        pointers.isNotEmpty ||
+        !scroll.hasClients ||
+        scroll.position.isScrollingNotifier.value) {
+      return;
+    }
+    idle = Timer(const Duration(seconds: 2), follow);
+  }
+
+  void browse() {
+    if (!scroll.hasClients || scroll.position.maxScrollExtent <= 0) {
+      return;
+    }
+    if (!browsing) {
+      revision++;
+      setState(() => browsing = true);
+    }
+    scheduleFollow();
+  }
+
+  void follow() {
+    idle?.cancel();
+    if (!mounted || !browsing) return;
+    setState(() => browsing = false);
+    centerLine();
+  }
 
   void centerLine({bool animate = true}) {
     final serial = ++revision, index = widget.active;
-    if (index < 0 || index >= anchors.length) return;
+    if (browsing || index < 0 || index >= anchors.length) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || serial != revision || !scroll.hasClients) return;
       final target = anchors[index].currentContext?.findRenderObject();
@@ -96,8 +136,10 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
       scroll.position.ensureVisible(
         target,
         alignment: .43,
-        duration: animate ? motionTime(context, 290) : Duration.zero,
-        curve: cleanEase,
+        duration: animate
+            ? motionTime(context, widget.spacious ? 530 : 390)
+            : Duration.zero,
+        curve: const Cubic(.22, .72, .19, 1),
       );
     });
   }
@@ -115,6 +157,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
 
   @override
   void dispose() {
+    idle?.cancel();
     scroll.dispose();
     super.dispose();
   }
@@ -144,17 +187,48 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                   child: Builder(
                     builder: (context) {
                       final selected = widget.active == index;
+                      final distance =
+                          colors.high || browsing || widget.active < 0
+                          ? 0.0
+                          : (widget.active - index)
+                                .abs()
+                                .clamp(0, 5)
+                                .toDouble();
                       final canSeek =
                           line.time != null && widget.onSeek != null;
                       void seek() {
                         if (canSeek) widget.onSeek!(index);
                       }
 
-                      final words = Text(line.text);
+                      final words = TweenAnimationBuilder<double>(
+                        tween: Tween(end: distance),
+                        curve: cleanEase,
+                        duration: motionTime(context, 350),
+                        builder: (_, depth, child) {
+                          final sigma =
+                              depth * depth * (widget.compact ? .19 : .28);
+                          return Opacity(
+                            opacity: 1 - .93 * (depth / 5),
+                            child: ImageFiltered(
+                              enabled: sigma > .01,
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: sigma,
+                                sigmaY: sigma,
+                              ),
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: Text(line.text),
+                      );
                       final text = Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: widget.compact ? 7 : 5,
-                          vertical: widget.compact ? 9 : 10,
+                          vertical: widget.compact
+                              ? 9
+                              : widget.spacious
+                              ? 20
+                              : 10,
                         ),
                         child: TweenAnimationBuilder<double>(
                           duration: motionTime(context, 240),
@@ -175,18 +249,34 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                           child: AnimatedDefaultTextStyle(
                             duration: motionTime(context, 220),
                             curve: stateEase,
-                            style: type(
-                              widget.compact ? 23 : 25,
-                              color: selected
-                                  ? (widget.compact
-                                        ? colors.ink
-                                        : colors.accent)
-                                  : colors.muted,
-                              weight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              height: 1.4,
-                            ),
+                            style:
+                                type(
+                                  widget.compact
+                                      ? 23
+                                      : widget.spacious
+                                      ? 35
+                                      : 28,
+                                  color: selected
+                                      ? (widget.compact
+                                            ? colors.ink
+                                            : colors.accent)
+                                      : colors.muted,
+                                  weight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  height: 1.4,
+                                ).copyWith(
+                                  shadows: [
+                                    Shadow(
+                                      color: colors.accent.withValues(
+                                        alpha: selected && !colors.high
+                                            ? .32
+                                            : 0,
+                                      ),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
                             child: widget.textHitOnly
                                 ? Align(
                                     alignment: Alignment.centerLeft,
@@ -224,27 +314,75 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
             ],
           ),
         );
-        final score = ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: scrollView,
+        final behavior = ScrollConfiguration.of(context);
+        final score = Listener(
+          onPointerDown: (event) {
+            pointers.add(event.pointer);
+            idle?.cancel();
+          },
+          onPointerUp: (event) {
+            pointers.remove(event.pointer);
+            scheduleFollow();
+          },
+          onPointerCancel: (event) {
+            pointers.remove(event.pointer);
+            scheduleFollow();
+          },
+          onPointerSignal: (event) {
+            if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+              browse();
+            }
+          },
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (event) {
+              if (event.depth == 0 &&
+                  browsing &&
+                  event is ScrollEndNotification) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) scheduleFollow();
+                });
+              }
+              if (event.depth == 0 &&
+                  (event is ScrollStartNotification &&
+                          event.dragDetails != null ||
+                      event is UserScrollNotification &&
+                          event.direction != ScrollDirection.idle)) {
+                browse();
+              }
+              return false;
+            },
+            child: ScrollConfiguration(
+              behavior: behavior.copyWith(
+                scrollbars: false,
+                dragDevices: {...behavior.dragDevices, PointerDeviceKind.mouse},
+              ),
+              child: scrollView,
+            ),
+          ),
         );
-        if (!widget.compact || colors.high) return score;
-        return ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0x00ffffff),
-              Color(0xf2ffffff),
-              white,
-              white,
-              Color(0xf2ffffff),
-              Color(0x00ffffff),
-            ],
-            stops: [0, .10, .22, .78, .90, 1],
-          ).createShader(bounds),
-          child: score,
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            score,
+            Positioned(
+              right: 6,
+              bottom: 4,
+              child: reveal(
+                context,
+                browsing && widget.active >= 0
+                    ? RoundTool(
+                        key: const ValueKey('lyrics-follow'),
+                        label: '回到当前歌词',
+                        icon: CupertinoIcons.scope,
+                        size: 40,
+                        fill: colors.surface,
+                        color: colors.accent,
+                        onTap: follow,
+                      )
+                    : null,
+              ),
+            ),
+          ],
         );
       },
     );

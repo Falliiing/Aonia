@@ -122,7 +122,7 @@ class _WindowChromeState extends State<WindowChrome>
                         : CupertinoIcons.square,
                     'maximize',
                   ),
-                  ('关闭窗口', CupertinoIcons.xmark, 'close'),
+                  ('关闭到托盘', CupertinoIcons.xmark, 'close'),
                 ])
                   RoundTool(
                     hint: false,

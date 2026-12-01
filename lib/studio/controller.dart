@@ -8,6 +8,9 @@ import '../features/social.dart';
 import 'backend.dart';
 import 'playback_memory.dart';
 import 'recent_history.dart';
+import 'profile_covers.dart';
+import 'thread_reads.dart';
+import 'together.dart';
 import 'stream_options.dart';
 import 'track.dart';
 
@@ -20,6 +23,7 @@ class StudioController extends ChangeNotifier {
     : memory = memory ?? (backend is NativeStudio ? backend.memory : null) {
     final native = backend;
     if (native is NativeStudio) native.onSignedOut = _signedOut;
+    addListener(together.playbackChanged);
     _events.addAll([
       backend.output.phase.listen(_onPhase, onError: _streamError),
       backend.output.position.listen((value) {
@@ -52,6 +56,9 @@ class StudioController extends ChangeNotifier {
 
   final PlaybackMemory? memory;
   late final recentHistory = RecentHistory(memory?.store.file.parent);
+  late final profileCovers = ProfileCovers(memory?.store.file.parent);
+  late final threadReads = ThreadReads(memory?.store.file.parent);
+  late final together = Together(this);
   QueueMode mode = QueueMode.sequential;
   bool privateFm = false, _restored = false;
   int _source = 0, _checkpoint = -1;
@@ -69,7 +76,6 @@ class StudioController extends ChangeNotifier {
         mode,
         privateFm,
         quality: quality,
-        effect: effect,
       );
     } on Exception {
       if (!_closed && notice != '播放记录未能保存') _say('播放记录未能保存');
@@ -129,6 +135,7 @@ class StudioController extends ChangeNotifier {
     _likesOwner = null;
     cloudFavoriteIds.clear();
     unawaited(_syncLikes());
+    unawaited(together.start());
     refreshLibrary();
     _changed();
   }
@@ -140,49 +147,29 @@ class StudioController extends ChangeNotifier {
   String get quality => backend is QualityPlayback
       ? (backend as QualityPlayback).quality
       : 'standard';
-  String get effect => backend is QualityPlayback
-      ? (backend as QualityPlayback).effect
-      : 'normal';
   String? get streamLevel => backend is QualityPlayback
       ? (backend as QualityPlayback).streamLevel
       : null;
-  String? get streamEffect => backend is QualityPlayback
-      ? (backend as QualityPlayback).streamEffect
-      : null;
   bool get trial =>
       backend is QualityPlayback && (backend as QualityPlayback).trial;
-  Future<void> changeQuality(String level) => _changeStream(level, 'normal');
-  Future<void> changeEffect(String type) => _changeStream(quality, type);
-  Future<void> _changeStream(String level, String type) => _command(() async {
+  Future<void> changeQuality(String level) => _command(() async {
     final player = backend;
-    if (player is! QualityPlayback ||
-        !qualityNames.containsKey(level) ||
-        !effectNames.containsKey(type)) {
+    if (player is! QualityPlayback || !qualityNames.containsKey(level)) {
       throw const StudioError('不支持此音源');
     }
     final output = player as QualityPlayback;
-    if (output.quality == level &&
-        output.effect == type &&
-        !trial &&
-        streamLevel == (type == 'normal' ? level : 'sky') &&
-        (type == 'normal' || streamEffect == type)) {
+    if (output.quality == level && !trial && streamLevel == level) {
       return;
     }
     final track = current, position = timeline.value.position, resume = playing;
     if (track != null && !_restored) {
-      await output.playAtQuality(
-        track,
-        level,
-        effect: type,
-        requireMatch: true,
-      );
+      await output.playAtQuality(track, level, requireMatch: true);
       if (_closed) return;
       await backend.output.seek(position);
       if (!resume) await backend.output.pause();
       phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
     }
     output.quality = level;
-    output.effect = type;
     _changed();
     unawaited(flush());
   });
@@ -317,7 +304,6 @@ class StudioController extends ChangeNotifier {
     if (!ready && state != null) {
       if (backend case final QualityPlayback player) {
         player.quality = state.quality;
-        player.effect = state.effect;
       }
       mode = state.mode;
       privateFm = state.fm;
@@ -329,7 +315,11 @@ class StudioController extends ChangeNotifier {
         timeline.value = (position: state.position, total: current!.duration);
       }
     }
+    final firstLoad = !ready;
     ready = true;
+    if (firstLoad) {
+      unawaited(together.start());
+    }
     unawaited(_syncLikes());
     _changed();
   }
@@ -392,6 +382,9 @@ class StudioController extends ChangeNotifier {
     Duration? resumeAt,
   }) async {
     _switching = true;
+    final account = accountRevision;
+    final continuation =
+        _restored && current?.id == track.id && resumeAt != null;
     final previous = timeline.value;
     timeline.value = (position: Duration.zero, total: track.duration);
     try {
@@ -405,6 +398,12 @@ class StudioController extends ChangeNotifier {
         _history.clear();
       }
       current = track;
+      if (trial) {
+        if (backend case NativeStudio(trialDuration: final duration?)) {
+          timeline.value = (position: timeline.value.position, total: duration);
+        }
+        _say('当前账号没有这首歌的完整播放权限，正在播放试听片段');
+      }
       final latest = fm == null && privateFm ? queue : context;
       queue = List.unmodifiable(
         latest.any((item) => item.id == track.id) ? latest : [track],
@@ -412,12 +411,14 @@ class StudioController extends ChangeNotifier {
       phase = PlaybackPhase.playing;
       if (resumeAt != null &&
           resumeAt > Duration.zero &&
-          resumeAt < track.duration) {
+          resumeAt < timeline.value.total &&
+          !trial) {
         await backend.output.seek(resumeAt);
         if (_closed) return;
         timeline.value = (position: resumeAt, total: track.duration);
       }
       _checkpoint = timeline.value.position.inSeconds ~/ 5;
+      if (!continuation) unawaited(_recordPlay(track.remoteId, account));
     } catch (_) {
       if (!_closed) timeline.value = previous;
       rethrow;
@@ -427,6 +428,45 @@ class StudioController extends ChangeNotifier {
       unawaited(flush());
     }
   }
+
+  Future<void> _recordPlay(String song, int account) async {
+    try {
+      final user = await viewer;
+      if (user != null && account == accountRevision && !_closed) {
+        await recentHistory.played(user.id, song);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> adoptRoomQueue(
+    List<StudioTrack> tracks,
+    bool Function() active, {
+    String? select,
+  }) => _command(() async {
+    if (!active() || tracks.isEmpty) return;
+    final next =
+        tracks
+            .where((item) => item.remoteId == (select ?? current?.remoteId))
+            .firstOrNull ??
+        tracks.first;
+    final changed = current?.id != next.id;
+    if (changed && playing) await backend.output.pause();
+    if (!active()) return;
+    ++_source;
+    privateFm = false;
+    _bag.clear();
+    _history.clear();
+    _reserve.clear();
+    queue = List.unmodifiable(tracks);
+    if (changed) {
+      current = next;
+      _restored = true;
+      phase = PlaybackPhase.paused;
+      timeline.value = (position: Duration.zero, total: current!.duration);
+    }
+    _changed();
+    unawaited(flush());
+  });
 
   Future<void> play(
     StudioTrack track,
@@ -597,12 +637,15 @@ class StudioController extends ChangeNotifier {
     );
     if (!_restored) await backend.output.seek(value);
     if (!_closed) timeline.value = (position: value, total: total);
+    together.playbackChanged(seek: true);
     await flush();
   });
   @override
   void dispose() {
     final saved = flush();
     _closed = true;
+    removeListener(together.playbackChanged);
+    together.dispose();
     for (final subscription in _events) {
       unawaited(subscription.cancel());
     }

@@ -29,7 +29,6 @@ class PlaybackMemory {
       QueueMode mode,
       bool fm,
       String quality,
-      String effect,
     })?
   >
   read() async {
@@ -71,9 +70,6 @@ class PlaybackMemory {
         quality: qualityNames.containsKey(record['quality'])
             ? record['quality'] as String
             : 'standard',
-        effect: effectNames.containsKey(record['effect'])
-            ? record['effect'] as String
-            : 'normal',
       );
     } on FormatException {
       return null;
@@ -89,7 +85,6 @@ class PlaybackMemory {
     QueueMode mode,
     bool fm, {
     String quality = 'standard',
-    String effect = 'normal',
   }) {
     final index = queue.indexWhere((track) => track.id == current?.id);
     final start = (index - limit ~/ 2).clamp(
@@ -105,7 +100,6 @@ class PlaybackMemory {
           'mode': mode.name,
           'fm': fm,
           'quality': quality,
-          'effect': effect,
           'tracks': queue
               .skip(start)
               .take(limit)

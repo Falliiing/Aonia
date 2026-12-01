@@ -99,7 +99,7 @@ Future<void> applyWindowsUpdate(File zip, String version) async {
         'Updater could not verify the installation',
       );
     }
-    await const MethodChannel('aonia/window').invokeMethod<void>('close');
+    await const MethodChannel('aonia/window').invokeMethod<void>('quit');
     handedOff = true;
   } finally {
     if (!handedOff && stage.parent.path == root.path) {

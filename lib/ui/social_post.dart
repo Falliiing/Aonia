@@ -11,9 +11,6 @@ import 'record_widgets.dart';
 import 'sheets.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
-import 'social_compose.dart';
-import 'social_emoji.dart';
-import 'glass_popover.dart';
 
 String socialDate(int timestamp) {
   if (timestamp <= 0 || timestamp > 8640000000000000) return '';
@@ -28,15 +25,18 @@ class PostRow extends StatelessWidget {
     required this.studio,
     this.onAuthor,
     this.detail = false,
-    this.newReplies = 0,
   });
   final StudioController studio;
   final bool detail;
-  final int newReplies;
   final SocialPost post;
   final VoidCallback? onAuthor;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StreamBuilder<void>(
+    stream: post.changes,
+    builder: (context, _) => buildCard(context),
+  );
+
+  Widget buildCard(BuildContext context) {
     final colors = palette(context);
     final avatar = SocialImage(post.author.avatar, size: 42);
     final card = Padding(
@@ -81,10 +81,7 @@ class PostRow extends StatelessWidget {
               if (post.text.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    displayEmoji(post.text),
-                    style: type(16, height: 1.45),
-                  ),
+                  child: Text(post.text, style: type(16, height: 1.45)),
                 ),
               if (post.song case final StudioTrack song)
                 Padding(
@@ -117,10 +114,10 @@ class PostRow extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(11),
                       child: Text(
-                        [if (post.song == null) post.shared, post.repost]
-                            .where((part) => part.isNotEmpty)
-                            .map(displayEmoji)
-                            .join('\n'),
+                        [
+                          if (post.song == null) post.shared,
+                          post.repost,
+                        ].where((part) => part.isNotEmpty).join('\n'),
                         style: type(14, color: colors.muted),
                       ),
                     ),
@@ -168,15 +165,49 @@ class PostRow extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 13),
                 child: Row(
                   children: [
-                    Icon(
-                      post.liked
-                          ? CupertinoIcons.heart_fill
-                          : CupertinoIcons.heart,
-                      color: post.liked ? colors.accent : colors.muted,
-                      size: 16,
+                    SpringTap(
+                      key: ValueKey('post-like-${post.id}'),
+                      label: '${post.liked ? '取消点赞' : '点赞'}，${post.likes}',
+                      selected: post.liked,
+                      onTap: () async {
+                        try {
+                          await post.toggleLike(
+                            SocialApi(studio.backend.runFeature),
+                          );
+                        } catch (error) {
+                          studio.notifyUser(socialError(error));
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            softSwap(
+                              context,
+                              child: Icon(
+                                post.liked
+                                    ? CupertinoIcons.heart_fill
+                                    : CupertinoIcons.heart,
+                                key: ValueKey(post.liked),
+                                color: post.liked
+                                    ? colors.accent
+                                    : colors.muted,
+                                size: 17,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '${post.likes}',
+                              style: mono(13, color: colors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 5),
-                    Text('${post.likes}', style: mono(13, color: colors.muted)),
                     const SizedBox(width: 18),
                     Icon(
                       CupertinoIcons.chat_bubble,
@@ -185,7 +216,7 @@ class PostRow extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      '${post.comments + newReplies}',
+                      '${post.comments}',
                       style: mono(13, color: colors.muted),
                     ),
                     if (!detail) ...[
@@ -236,71 +267,24 @@ class PostRow extends StatelessWidget {
   }
 }
 
-class _EventPage extends StatefulWidget {
+class _EventPage extends StatelessWidget {
   const _EventPage({required this.post, required this.studio, this.onAuthor});
   final SocialPost post;
   final StudioController studio;
   final VoidCallback? onAuthor;
   @override
-  State<_EventPage> createState() => _EventPageState();
-}
-
-class _EventPageState extends State<_EventPage> {
-  int sent = 0;
-  SocialPost get post => widget.post;
-  StudioController get studio => widget.studio;
-  Future<void> reply(Rect anchor, [SocialComment? parent]) async {
-    if (await composeSocial(
-          context,
-          studio,
-          anchor,
-          post: post,
-          parent: parent,
-        ) &&
-        mounted) {
-      setState(() => sent++);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) => FeatureFrame(
     name: '动态详情',
-    trailing: Builder(
-      builder: (button) => RoundTool(
-        key: const ValueKey('event-reply'),
-        label: '回复动态',
-        icon: CupertinoIcons.bubble_left,
-        onTap: () => reply(anchorRect(button)),
-      ),
-    ),
-    child: SocialFeed<SocialComment>(
-      key: ValueKey(sent),
-      header: Column(
+    child: CommentDiscussion.event(
+      studio: studio,
+      post: post,
+      header: (context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PostRow(
-            post,
-            studio: studio,
-            detail: true,
-            onAuthor: widget.onAuthor,
-            newReplies: sent,
-          ),
+          PostRow(post, studio: studio, detail: true, onAuthor: onAuthor),
           const SizedBox(height: 10),
-          SectionTitle('回复 · ${post.comments + sent}'),
+          SectionTitle('回复 · ${post.comments}'),
         ],
-      ),
-      load: (offset, before) => post.threadId == null
-          ? Future.value(const SocialPage([]))
-          : SocialApi(studio.backend.runFeature)
-                .eventComments(post.threadId!, offset, before),
-      identity: (item) => item.id,
-      empty: '还没有回复',
-      row: (item, _) => Builder(
-        builder: (row) => CommentTile(
-          item: item,
-          studio: studio,
-          onReply: () => reply(anchorRect(row), item),
-        ),
       ),
     ),
   );

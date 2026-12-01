@@ -41,15 +41,14 @@ void main() {
       expect(calls, [Endpoint.loginStatus]);
       await back(tester);
       await tapKey(tester, 'search');
-      await tapKey(tester, 'segment-用户');
-      await tapKey(tester, 'people-input-open');
-      await tester.enterText(keyed('people-input'), '21');
+      expect(keyed('segment-用户'), findsNothing);
+      await tester.enterText(keyed('search-input'), '21');
       await tester.pump();
       expect(calls.where((ep) => ep == Endpoint.userDetail), isEmpty);
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       expect(keyed('person-21'), findsOneWidget);
-      expect(calls.last, Endpoint.userDetail);
+      expect(calls, contains(Endpoint.userDetail));
     },
   );
 
@@ -156,6 +155,11 @@ void main() {
             case Endpoint.userPlaylist:
               return ok({'playlist': []});
             case Endpoint.cloudsearch:
+              if (args['type'] == 100) {
+                return ok({
+                  'result': {'artists': []},
+                });
+              }
               expect(args['type'], 1002);
               return ok({
                 'result': {
@@ -178,9 +182,8 @@ void main() {
         };
       await launch(tester, studio);
       await tapKey(tester, 'search');
-      await tapKey(tester, 'segment-用户');
-      await tapKey(tester, 'people-input-open');
-      await tester.enterText(keyed('people-input'), '潮');
+      expect(keyed('segment-用户'), findsNothing);
+      await tester.enterText(keyed('search-input'), '潮');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       await tapKey(tester, 'person-21');

@@ -6,6 +6,7 @@ import 'package:aonia/features/social.dart';
 import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/lyrics.dart';
 import 'package:aonia/studio/recent_history.dart';
+import 'package:aonia/studio/playback_memory.dart';
 import 'package:aonia/studio/system_playback.dart';
 import 'package:aonia/ui/lyric_view.dart';
 import 'package:aonia/ui/profile_card.dart';
@@ -76,6 +77,56 @@ void main() {
     final replay = HeardTrack(rows.first.track, 101);
     expect(await restored.visible('10', [replay, ...rows]), [replay, rows[1]]);
   });
+
+  test(
+    'Android resumption serves the saved song, and unplug is pause-only',
+    () async {
+      final root = await Directory.systemTemp.createTemp('aonia-resume-');
+      final backend = TestStudio(), memory = PlaybackMemory(root);
+      final track = fixtureTracks[1], position = const Duration(seconds: 17);
+      await memory.write(
+        fixtureTracks,
+        track,
+        position,
+        QueueMode.sequential,
+        false,
+      );
+      final studio = StudioController(backend, memory: memory);
+      final handler = AndroidTransport()..studio = studio;
+      final noisy = StreamController<void>.broadcast(sync: true);
+      await studio.initialize();
+      final bridge = SystemPlayback(studio, handler, noisyRoutes: noisy.stream);
+      addTearDown(() async {
+        bridge.dispose();
+        await noisy.close();
+        await studio.flush();
+        studio.dispose();
+        await root.delete(recursive: true);
+      });
+      expect(handler.mediaItem.value, isNull);
+      final recent = (await handler.getChildren(AudioService.recentRootId))
+          .single;
+      expect(recent.id, track.id);
+      await handler.playFromMediaId('unknown');
+      expect(backend.played, isEmpty);
+      await handler.playFromMediaId(recent.id);
+      expect(backend.played, [track.id]);
+      expect(backend.output.calls, contains('seek:17000'));
+      expect(handler.playbackState.value.playing, isTrue);
+      noisy.add(null);
+      noisy.add(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        backend.output.calls.where((entry) => entry == 'pause'),
+        hasLength(1),
+      );
+      expect(handler.playbackState.value.playing, isFalse);
+      await handler.playMediaItem(recent);
+      expect(backend.played, [track.id]);
+      expect(backend.output.calls.last, 'resume');
+      expect(handler.playbackState.value.playing, isTrue);
+    },
+  );
 
   test(
     'system media shares transport and ignores late art from the previous song',
@@ -213,7 +264,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tapKey(tester, 'nav-4');
+      await tapKey(tester, 'nav-3');
       await menu();
       expect(find.text('从此歌单移除'), findsNothing);
       await choose('删除播放记录');

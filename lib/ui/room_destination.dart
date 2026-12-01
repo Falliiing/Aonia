@@ -25,5 +25,5 @@ enum RoomDestination {
   final NavItem item;
   String get label => item.$3;
   static const mobile = [recommend, search, inbox, profile];
-  static const desktop = [recommend, fm, charts, podcasts, recent, cloud];
+  static const desktop = [recommend, fm, charts, recent, cloud];
 }

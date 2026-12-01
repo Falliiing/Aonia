@@ -239,7 +239,12 @@ class _RecommendationPageState extends State<RecommendationPage> {
               return SliverMainAxisGroup(
                 slivers: [
                   SliverToBoxAdapter(
-                    child: SectionTitle(data?.daily == true ? '每日推荐' : '推荐新歌'),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: SectionTitle(
+                        data?.daily == true ? '每日推荐' : '推荐新歌',
+                      ),
+                    ),
                   ),
                   if (data == null || count == 0)
                     SliverToBoxAdapter(

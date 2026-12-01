@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES CXX)
 
+include(FetchContent)
+FetchContent_Declare(aonia_webview_sdk
+  URL https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg
+  URL_HASH SHA256=ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74)
+FetchContent_MakeAvailable(aonia_webview_sdk)
+install(FILES "${aonia_webview_sdk_SOURCE_DIR}/LICENSE.txt" "${aonia_webview_sdk_SOURCE_DIR}/NOTICE.txt"
+  DESTINATION "licenses/WebView2" COMPONENT Runtime)
+
 add_executable(aonia_updater WIN32 update_helper.cpp)
 target_compile_features(aonia_updater PRIVATE cxx_std_17)
 target_compile_options(aonia_updater PRIVATE /utf-8 /EHsc /MT)
@@ -13,7 +21,10 @@ target_link_libraries(aonia_updater PRIVATE version.lib shell32.lib)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
+  "recognition.cpp"
+  "playback_capture.cpp"
   "taskbar_player.cpp"
+  "tray_icon.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -40,6 +51,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
+target_include_directories(${BINARY_NAME} SYSTEM PRIVATE "${aonia_webview_sdk_SOURCE_DIR}/build/native/include")
+target_link_libraries(${BINARY_NAME} PRIVATE "${aonia_webview_sdk_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib" shlwapi.lib version.lib oleaut32.lib)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "crypt32.lib" "comctl32.lib" "shell32.lib" "gdiplus.lib" "ole32.lib" "uuid.lib")
 target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

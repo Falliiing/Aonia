@@ -33,6 +33,7 @@ import 'ui/water_scene.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid) androidPlayback().ignore();
   runApp(const AoniaApp());
 }
 
@@ -97,16 +98,19 @@ class _AoniaAppState extends State<AoniaApp> {
           theme: CupertinoThemeData(
             brightness: appearance.brightness,
             primaryColor: CupertinoDynamicColor.withBrightness(
-              color: appearance.tint.light,
-              darkColor: appearance.tint.dark,
+              color: appearance.accent(false),
+              darkColor: appearance.accent(true),
             ),
             textTheme: CupertinoTextThemeData(
               textStyle: type(16, color: CupertinoColors.label),
             ),
           ),
-          builder: (context, child) => DefaultTextStyle(
-            style: type(16, color: palette(context).ink),
-            child: WindowChrome(child: child!),
+          builder: (context, child) => ThemeTypography(
+            appearance,
+            child: DefaultTextStyle(
+              style: type(16, color: palette(context).ink),
+              child: WindowChrome(child: child!),
+            ),
           ),
           home: _ListeningRoom(connect: widget.connect, releases: releases),
         ),
@@ -267,9 +271,9 @@ class _ListeningRoomState extends State<_ListeningRoom>
                     curve: cleanEase,
                     builder: (context, morph, _) {
                       final railWidth = sidebarWidth(size.width);
-                      final railHeight = (size.height * .39).clamp(
-                        186.0,
-                        260.0,
+                      final railHeight = (size.height * .34).clamp(
+                        164.0,
+                        222.0,
                       );
                       final brandInCaption = BrandInCaption.of(context);
                       final brandSpace = brandInCaption ? 0.0 : 44.0;

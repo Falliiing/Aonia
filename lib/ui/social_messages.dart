@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
+import '../features/service.dart';
 import '../studio/controller.dart';
 import 'design.dart';
 import 'feature_account.dart';
@@ -11,9 +12,10 @@ import 'frosted.dart';
 import 'social_profile.dart';
 import 'social_post.dart';
 import 'social_compose.dart';
-import 'social_emoji.dart';
+import '../studio/track.dart';
 import 'glass_popover.dart';
 import 'social_widgets.dart';
+import 'together_page.dart';
 
 class MessagesPage extends StatefulWidget {
   const MessagesPage({
@@ -63,10 +65,41 @@ class _MessagesPageState extends State<MessagesPage> {
                 children: [
                   if (widget.showHeading)
                     Text('消息', style: type(30, weight: FontWeight.w700)),
-                  ModeSelector(
-                    const ['私信', '朋友圈'],
-                    mode,
-                    (value) => setState(() => mode = value),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: ModeSelector(
+                          const ['私信', '朋友圈'],
+                          mode,
+                          (value) => setState(() => mode = value),
+                        ),
+                      ),
+                      ListenableBuilder(
+                        listenable: widget.studio.together,
+                        builder: (context, _) => reveal(
+                          context,
+                          mode == 0
+                              ? RoundTool(
+                                  key: const ValueKey('open-together'),
+                                  label: widget.studio.together.enabled
+                                      ? '一起听'
+                                      : '一起听（未开启）',
+                                  icon: CupertinoIcons.headphones,
+                                  size: 36,
+                                  iconSize: 18,
+                                  color: widget.studio.together.enabled
+                                      ? palette(context).accent
+                                      : palette(context).muted,
+                                  onTap: () => openSocial(
+                                    context,
+                                    TogetherPage(widget.studio),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -184,16 +217,18 @@ class _InboxPageState extends State<InboxPage> {
       bottom: widget.embedded
           ? dockClearance(widget.studio.current != null)
           : 28,
-      load: (offset, _) =>
-          SocialApi(widget.studio.backend.runFeature)
-              .inbox(widget.viewer.id, offset),
+      load: (offset, _) async => widget.studio.threadReads.apply(
+        widget.viewer.id,
+        await SocialApi(widget.studio.backend.runFeature)
+            .inbox(widget.viewer.id, offset),
+      ),
       identity: (item) => item.peer.id,
       empty: '暂无私信',
       row: (item, items) => StudioRow(
         key: ValueKey('thread-${item.peer.id}'),
         leading: SocialImage(item.peer.avatar),
         title: item.peer.name,
-        detail: displayEmoji(item.preview),
+        detail: item.preview,
         trailing: item.unread > 0
             ? Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -214,6 +249,8 @@ class _InboxPageState extends State<InboxPage> {
               studio: widget.studio,
               peer: item.peer,
               viewer: widget.viewer,
+              onRead: () =>
+                  widget.studio.threadReads.mark(widget.viewer.id, item),
             ),
           );
           if (mounted) setState(() => revision++);
@@ -230,10 +267,12 @@ class ConversationPage extends StatefulWidget {
     required this.studio,
     required this.peer,
     this.viewer,
+    this.onRead,
   });
   final StudioController studio;
   final SocialUser peer;
   final SocialUser? viewer;
+  final Future<void> Function()? onRead;
   @override
   State<ConversationPage> createState() => _ConversationPageState();
 }
@@ -251,6 +290,7 @@ class _ConversationPageState extends State<ConversationPage> {
       retryRefresh = false;
   String? readError, sendError;
   String? arriving;
+  StudioTrack? attachment;
   @override
   void initState() {
     super.initState();
@@ -271,6 +311,8 @@ class _ConversationPageState extends State<ConversationPage> {
       if (guest) return;
       final page = await api.history(widget.peer.id, refresh ? 0 : next!);
       if (!mounted) return;
+      if (initial || refresh || next == 0) await widget.onRead?.call();
+      if (!mounted) return;
       setState(() {
         if (refresh) {
           final sent = timeline
@@ -281,6 +323,7 @@ class _ConversationPageState extends State<ConversationPage> {
           )) {
             final index = sent.indexWhere(
               (local) =>
+                  local.song?.id == item.song?.id &&
                   local.text == item.text &&
                   (local.time - item.time).abs() < 120000,
             );
@@ -312,8 +355,8 @@ class _ConversationPageState extends State<ConversationPage> {
   }
 
   Future<void> send() async {
-    final text = draft.text.trim();
-    if (text.isEmpty ||
+    final text = draft.text.trim(), song = attachment;
+    if ((text.isEmpty && song == null) ||
         viewer == null ||
         viewer!.id == widget.peer.id ||
         sending ||
@@ -325,12 +368,26 @@ class _ConversationPageState extends State<ConversationPage> {
       sendError = null;
     });
     try {
-      await api.send(widget.peer.id, text);
+      final revision = widget.studio.accountRevision;
+      if ((await api.me())?.id != viewer!.id ||
+          revision != widget.studio.accountRevision) {
+        throw const FeatureFailure('账号已切换，请重新打开对话');
+      }
+      if (!mounted) return;
+      if (song != null) {
+        await api.sendSong(widget.peer.id, song, text: text);
+      } else {
+        await api.send(widget.peer.id, text);
+      }
       if (!mounted) return;
       final now = DateTime.now().millisecondsSinceEpoch;
       setState(() {
         arriving = 'sent:${DateTime.now().microsecondsSinceEpoch}';
-        timeline.insert(0, SocialMessage(arriving!, viewer!.id, text, now));
+        timeline.insert(
+          0,
+          SocialMessage(arriving!, viewer!.id, text, now, song: song),
+        );
+        attachment = null;
         draft.clear();
       });
       if (scroll.hasClients) {
@@ -494,9 +551,45 @@ class _ConversationPageState extends State<ConversationPage> {
                                           : palette(context).surface,
                                       borderRadius: BorderRadius.circular(23),
                                     ),
-                                    child: CopyText(
-                                      displayEmoji(message.text),
-                                      style: type(15),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (message.song case final song?)
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 284,
+                                            ),
+                                            child: StudioRow(
+                                              key: ValueKey(
+                                                'message-song-${message.id}',
+                                              ),
+                                              title: song.title,
+                                              detail: song.credit,
+                                              leading: SocialImage(
+                                                song.art,
+                                                size: 44,
+                                                radius: 11,
+                                                person: false,
+                                              ),
+                                              trailing: Icon(
+                                                CupertinoIcons.play_fill,
+                                                size: 15,
+                                                color: palette(context).accent,
+                                              ),
+                                              onTap: () => widget.studio.play(
+                                                song,
+                                                [song],
+                                              ),
+                                            ),
+                                          ),
+                                        if (message.text.isNotEmpty)
+                                          CopyText(
+                                            message.text,
+                                            style: type(15),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 );
@@ -542,6 +635,29 @@ class _ConversationPageState extends State<ConversationPage> {
                   ),
                   reveal(
                     context,
+                    attachment == null
+                        ? null
+                        : StudioRow(
+                            title: attachment!.title,
+                            detail: attachment!.credit,
+                            leading: SocialImage(
+                              attachment!.art,
+                              size: 36,
+                              person: false,
+                              radius: 8,
+                            ),
+                            trailing: RoundTool(
+                              label: '移除歌曲',
+                              size: 34,
+                              icon: CupertinoIcons.xmark,
+                              onTap: sending
+                                  ? null
+                                  : () => setState(() => attachment = null),
+                            ),
+                          ),
+                  ),
+                  reveal(
+                    context,
                     viewer == null || peer.id == viewer!.id
                         ? null
                         : Padding(
@@ -566,10 +682,25 @@ class _ConversationPageState extends State<ConversationPage> {
                                         decoration: null,
                                       ),
                                     ),
-                                    EmojiButton(
-                                      draft: draft,
-                                      enabled: !sending,
-                                      changed: () => setState(() {}),
+                                    RoundTool(
+                                      key: const ValueKey('message-pick-song'),
+                                      label: '附上歌曲',
+                                      size: 38,
+                                      icon: CupertinoIcons.music_note_2,
+                                      onTap: loading || sending
+                                          ? null
+                                          : () async {
+                                              final song =
+                                                  await chooseSocialSong(
+                                                    context,
+                                                    widget.studio,
+                                                  );
+                                              if (mounted && song != null) {
+                                                setState(
+                                                  () => attachment = song,
+                                                );
+                                              }
+                                            },
                                     ),
                                     RoundTool(
                                       key: const ValueKey('message-send'),
@@ -579,7 +710,8 @@ class _ConversationPageState extends State<ConversationPage> {
                                       onTap:
                                           sending ||
                                               loading ||
-                                              draft.text.trim().isEmpty
+                                              (draft.text.trim().isEmpty &&
+                                                  attachment == null)
                                           ? null
                                           : send,
                                     ),

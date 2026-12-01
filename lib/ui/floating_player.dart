@@ -178,6 +178,9 @@ class FloatingBridge {
       'tint': appearance?.tint.name,
       'finish': appearance?.finish.name,
       'brightness': appearance?.brightness?.name,
+      'rgb': appearance?.rgb,
+      'fontId': appearance?.fontId,
+      'fontScale': appearance?.fontScale,
       'active': _lastIndex,
       'loaded': _loaded,
       if (document || newTrack)
@@ -273,6 +276,16 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp>
     final next = data.merge(message);
     if (identical(next, data)) return;
     if (message['type'] == 'state') {
+      look.rgb = message['rgb'] as int?;
+      look.fontScale =
+          (message['fontScale'] as num?)?.toDouble().clamp(.8, 1.5) ?? 1;
+      final id = message['fontId'] as String?;
+      if (id != look.fontId) {
+        look.fontId = id;
+        Appearance.loadFont(id).then((_) {
+          if (mounted && look.fontId == id) setState(() {});
+        }, onError: (Object _) {});
+      }
       look.brightness = Brightness.values
           .where((mode) => mode.name == next.brightness)
           .firstOrNull;
@@ -334,6 +347,7 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp>
     child: CupertinoApp(
       debugShowCheckedModeBanner: false,
       title: 'Aonia Player',
+      builder: (context, child) => ThemeTypography(look, child: child!),
       theme: CupertinoThemeData(brightness: look.brightness),
       home: FloatingStage(
         data: data,
@@ -394,7 +408,23 @@ class FloatingStage extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             ColoredBox(color: colors.paper),
-            RepaintBoundary(child: art(144)),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(
+                      colors.surface,
+                      colors.accent,
+                      colors.dark ? .15 : .07,
+                    )!,
+                    colors.paper,
+                    Color.lerp(colors.surface, colors.accent, .045)!,
+                  ],
+                ),
+              ),
+            ),
             LiquidSurface(
               radius: _windowCorner.toDouble(),
               panel: true,
@@ -402,8 +432,8 @@ class FloatingStage extends StatelessWidget {
               windowArtwork: source == null
                   ? null
                   : ResizeImage.resizeIfNeeded(144, null, source),
-              density: colors.dark ? .72 : .67,
-              diffusion: 34,
+              density: colors.dark ? .22 : .16,
+              diffusion: 0,
               child: PlayerPresence(
                 enabled: true,
                 initiallyIdle: true,

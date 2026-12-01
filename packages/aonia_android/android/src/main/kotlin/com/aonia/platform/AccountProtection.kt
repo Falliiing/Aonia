@@ -1,4 +1,4 @@
-package com.aonia.aonia
+package com.aonia.platform
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -10,9 +10,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal fun registerAccountProtection(messenger: BinaryMessenger) {
+internal fun registerAccountProtection(messenger: BinaryMessenger): MethodChannel {
     val alias = "Aonia.account.v1"
-    MethodChannel(messenger, "aonia/account-protection").setMethodCallHandler { call, result ->
+    val channel = MethodChannel(messenger, "aonia/account-protection")
+    channel.setMethodCallHandler { call, result ->
         if (call.method !in setOf("seal", "open")) { result.notImplemented(); return@setMethodCallHandler }
         try {
             val bytes = call.arguments as ByteArray
@@ -38,4 +39,5 @@ internal fun registerAccountProtection(messenger: BinaryMessenger) {
             }
         } catch (_: Exception) { result.error("protection", "Android account protection unavailable", null) }
     }
+    return channel
 }

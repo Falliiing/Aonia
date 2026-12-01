@@ -16,27 +16,26 @@ Map _payload(dynamic value) {
 
 const _stockCoverId = '109951162868128395';
 
-String? profileBackground(Map data) => cloudImage(
-  [
-    for (final image in [
-      data['backgroundUrl'],
-      data['backgroundImgUrl'],
-      data['backgroundImageUrl'],
-    ])
-      if (officialImage(image) case final String url)
-        if (Uri.parse(url).pathSegments.lastOrNull?.split('.').first !=
-            _stockCoverId)
-          url,
-  ],
-  [
-    for (final id in [
-      data['backgroundImgIdStr'],
-      data['backgroundImgId_str'],
-      data['backgroundImgId'],
-    ])
-      if ('$id' != _stockCoverId) id,
-  ],
-);
+String? preferredCover(Iterable<String?> candidates) {
+  for (final image in candidates.whereType<String>()) {
+    if (Uri.parse(image).pathSegments.lastOrNull?.split('.').first !=
+        _stockCoverId) {
+      return image;
+    }
+  }
+  return null;
+}
+
+String? profileBackground(Map data) => preferredCover([
+  for (final key in ['backgroundUrl', 'backgroundImgUrl', 'backgroundImageUrl'])
+    officialImage(data[key]),
+  for (final key in [
+    'backgroundImgIdStr',
+    'backgroundImgId_str',
+    'backgroundImgId',
+  ])
+    cloudImage([], [data[key]]),
+]);
 
 String? _pendant(Map profile) {
   for (final item in [
@@ -100,7 +99,7 @@ class Membership {
 }
 
 class SocialPost {
-  const SocialPost(
+  SocialPost(
     this.id,
     this.author,
     this.time,
@@ -119,8 +118,30 @@ class SocialPost {
   final int time;
   final List<String> pictures;
   final StudioTrack? song;
-  final int likes, comments;
-  final bool liked;
+  int likes, comments;
+  bool liked, liking = false;
+  final _changes = StreamController<void>.broadcast(sync: true);
+  Stream<void> get changes => _changes.stream;
+  Future<void> toggleLike(SocialApi api) async {
+    if (liking) return;
+    final next = !liked;
+    liking = true;
+    _changes.add(null);
+    try {
+      await api.likePost(this, next);
+      liked = next;
+      likes = (likes + (next ? 1 : -1)).clamp(0, 1 << 52);
+    } finally {
+      liking = false;
+      _changes.add(null);
+    }
+  }
+
+  void replied() {
+    comments++;
+    _changes.add(null);
+  }
+
   final String? threadId;
   static SocialPost? parse(dynamic raw) {
     final item = _map(raw),
@@ -200,9 +221,11 @@ class SocialPost {
 }
 
 class HeardTrack {
-  const HeardTrack(this.track, this.time);
+  const HeardTrack(this.track, this.time, [this.count, this.deviceCount = 0]);
   final StudioTrack track;
   final int time;
+  final int? count;
+  final int deviceCount;
 }
 
 class HeardAlbum {
@@ -330,40 +353,6 @@ String? _reportedTime(dynamic raw, [int depth = 0]) {
   return null;
 }
 
-class ListeningYear {
-  const ListeningYear(
-    this.year,
-    this.duration,
-    this.songs,
-    this.days,
-    this.topSong,
-  );
-  final int year;
-  final String? duration;
-  final int? songs, days;
-  final String topSong;
-  bool get hasStats =>
-      duration != null || songs != null || days != null || topSong.isNotEmpty;
-  static ListeningYear? parse(dynamic raw, {int? fallbackYear}) {
-    final item = _map(raw),
-        year = _count(
-          item['year'] ??
-              item['reportYear'] ??
-              (raw is Map ? fallbackYear : raw),
-        );
-    if (year == null || year < 2000 || year > 2100) return null;
-    return ListeningYear(
-      year,
-      _reportedTime(item),
-      _count(
-        item['listenSongCount'] ?? item['songCount'] ?? item['totalSongCount'],
-      ),
-      _count(item['listenDays'] ?? item['totalDays']),
-      _text(_map(item['topSong'])['name'] ?? item['topSongName']),
-    );
-  }
-}
-
 extension ProfileActivity on SocialApi {
   Future<Membership?> membership(String uid) async {
     final data = _map(
@@ -381,7 +370,10 @@ extension ProfileActivity on SocialApi {
     final profile = _map(data['profile'] ?? data['userProfile']);
     if (socialId(profile['userId'] ?? data['userId']) != uid) return null;
     return (
-      background: profileBackground(profile) ?? profileBackground(data),
+      background: preferredCover([
+        profileBackground(profile),
+        profileBackground(data),
+      ]),
       pendant: _pendant(profile) ?? _pendant(data),
     );
   }
@@ -439,7 +431,38 @@ extension ProfileActivity on SocialApi {
     return [
       for (final row in _list(data['list']).whereType<Map>())
         if (StudioTrack.fromCloud(row['data']) case final StudioTrack track)
-          HeardTrack(track, _integer(row['playTime'])),
+          HeardTrack(
+            track,
+            _integer(row['playTime']),
+            _count(row['playCount']),
+          ),
+    ];
+  }
+
+  Future<List<HeardTrack>> countedFootprints(String uid) async {
+    final recent = await footprints();
+    if (recent.every((row) => row.count != null)) return recent;
+    final counts = <String, int>{};
+    try {
+      final result = await _body(NeteaseEndpoint.userRecord, {
+        'uid': uid,
+        'type': 0,
+      });
+      for (final entry in _list(result['allData']).whereType<Map>()) {
+        final id = socialId(_map(entry['song'])['id']),
+            count = _count(entry['playCount']);
+        if (id != null && count != null) counts[id] = count;
+      }
+    } on Exception {
+      return recent;
+    }
+    return [
+      for (final row in recent)
+        HeardTrack(
+          row.track,
+          row.time,
+          row.count ?? counts[row.track.remoteId],
+        ),
     ];
   }
 
@@ -460,39 +483,4 @@ extension ProfileActivity on SocialApi {
           .map(StudioTrack.fromCloud)
           .whereType<StudioTrack>()
           .toList();
-
-  Future<List<ListeningYear>> years() async {
-    final raw = (await _body(NeteaseEndpoint.listenDataYearReport, {}))['data'],
-        data = _map(raw);
-    final rows = raw is List
-        ? raw
-        : [
-            if (data['year'] != null) data,
-            ..._list(
-              data['list'] ??
-                  data['yearReportList'] ??
-                  data['reports'] ??
-                  data['years'],
-            ),
-          ];
-    final seen = <int>{};
-    return rows
-        .map((row) => ListeningYear.parse(row))
-        .whereType<ListeningYear>()
-        .where((row) => seen.add(row.year))
-        .toList()
-      ..sort((left, right) => right.year.compareTo(left.year));
-  }
-
-  Future<ListeningYear?> yearDetail(int year) async {
-    final body = await _body(NeteaseEndpoint.summaryAnnual, {'year': year});
-    final data = _map(body['data'] ?? body['userdata']);
-    final report = ListeningYear.parse(
-      data['summary'] ?? data,
-      fallbackYear: year,
-    );
-    return report != null && report.year == year && report.hasStats
-        ? report
-        : null;
-  }
 }

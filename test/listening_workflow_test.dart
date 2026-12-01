@@ -7,7 +7,6 @@ import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/design.dart';
 import 'package:aonia/ui/search_control.dart';
-import 'package:aonia/ui/social_emoji.dart';
 import 'package:aonia/ui/song_wiki_page.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
@@ -80,19 +79,6 @@ void main() {
     },
   );
 
-  test(
-    'bracketed emoji are presentation-only and insertion honors selection',
-    () {
-      expect(displayEmoji('晚安[晕]🎵[未收录][爱心]'), '晚安😵🎵[未收录]❤️');
-      final input = TextEditingController(text: '左右末')
-        ..selection = const TextSelection(baseOffset: 1, extentOffset: 2);
-      insertEmoji(input, '😄');
-      expect(input.text, '左😄末');
-      expect(input.selection.extentOffset, 3);
-      input.dispose();
-    },
-  );
-
   testWidgets(
     'search trigger springs open, clears and can be reopened with Enter',
     (tester) async {
@@ -159,7 +145,6 @@ void main() {
       await tapKey(tester, 'note-remove-song');
       expect(tester.widget<ActionPill>(keyed('social-send')).onTap, isNull);
       await tapKey(tester, 'note-pick-song');
-      await tapKey(tester, 'note-song-search-open');
       await tester.enterText(keyed('note-song-search'), '岛屿');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
@@ -167,13 +152,11 @@ void main() {
       await tapKey(tester, 'note-pick-song');
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(EmojiButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('😵'));
-      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('网易云表情'), findsNothing);
+      await tester.enterText(keyed('social-draft'), '[晕]');
       expect(
         tester.widget<GlassInput>(keyed('social-draft')).controller!.text,
-        '😵',
+        '[晕]',
       );
       await tapKey(tester, 'social-send');
       expect(keyed('note-remove-song'), findsOneWidget);
@@ -182,7 +165,7 @@ void main() {
       expect(keyed('social-draft'), findsNothing);
       expect(
         writes,
-        List.filled(2, {'type': 'song', 'id': '102', 'msg': '😵'}),
+        List.filled(2, {'type': 'song', 'id': '102', 'msg': '[晕]'}),
       );
     },
   );

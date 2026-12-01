@@ -10,6 +10,7 @@
 
 #include "win32_window.h"
 #include "taskbar_player.h"
+#include "tray_icon.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -38,8 +39,10 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> account_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> recognition_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
   std::unique_ptr<TaskbarPlayer> taskbar_player_;
+  std::unique_ptr<TrayIcon> tray_;
   WINDOWPLACEMENT placement_{sizeof(WINDOWPLACEMENT)};
   bool fullscreen_ = false;
   LONG_PTR stored_style_ = 0;

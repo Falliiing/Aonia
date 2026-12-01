@@ -26,6 +26,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+## Audio fingerprinting
+
+The on-device audio fingerprint runtime (`assets/recognition/afp.js` and `afp.wasm.js`) is distributed with the upstream `public/audio_match_demo` at the revision above. The upstream demo credits [mos9527/ncm-afp](https://github.com/mos9527/ncm-afp). Aonia captures three seconds on request; only the fingerprint is sent to NetEase.
+
+Windows uses the Microsoft Edge WebView2 loader. Its SDK license and notices are included in `licenses/WebView2` in the Windows distribution.
+
 ## Record sleeve photography
 
 - `assets/art/tidal.jpg`: [Bahama Banks, Tongue of the Ocean, Bahamas](https://images.nasa.gov/details/sts054-152-102), NASA / Johnson Space Center, STS-54.

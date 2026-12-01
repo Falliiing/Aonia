@@ -9,7 +9,7 @@
 
 <p align="center"><a href="docs/previews/navigation.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/previews/navigation-still.png"><source type="image/webp" srcset="docs/previews/navigation.webp"><img src="docs/previews/navigation.gif" width="520" alt="液态玻璃导航栏的拖动、边缘形变与回弹效果"></picture></a></p>
 
-窄屏布局将推荐、搜索、私信和主页置于底部导航。桌面布局将导航移至侧边，并提供私人 FM、排行榜、播客、最近播放、音乐云盘及个人歌单入口。
+窄屏布局将推荐、搜索、私信和主页置于底部导航。桌面侧栏可以直接打开私人 FM、排行榜、最近播放、音乐云盘和个人歌单。
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/previews/discover-dark.png"><img src="docs/previews/discover.png" width="920" alt="桌面推荐页：左侧是玻璃导航，右侧是私人 FM 和推荐歌曲"></picture>
 

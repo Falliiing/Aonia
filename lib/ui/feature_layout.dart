@@ -3,6 +3,9 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'design.dart';
 import 'frosted.dart';
 import 'water_scene.dart';
+import '../studio/controller.dart';
+import 'record_widgets.dart' show MiniPlayer;
+import 'sheets.dart' show openPlayer;
 
 Route<void> featureRoute(BuildContext context, Widget view) => quiet(context)
     ? PageRouteBuilder<void>(
@@ -20,10 +23,12 @@ class FeatureFrame extends StatelessWidget {
     this.trailing,
     this.onBack,
     this.showHeading = true,
+    this.player,
   });
   final String name;
   final Widget child;
   final Widget? trailing;
+  final StudioController? player;
   final VoidCallback? onBack;
   final bool showHeading;
   @override
@@ -66,6 +71,25 @@ class FeatureFrame extends StatelessWidget {
                     ),
                   ),
                 Expanded(child: child),
+                if (player case final controller?)
+                  ListenableBuilder(
+                    listenable: controller,
+                    builder: (context, _) => reveal(
+                      context,
+                      controller.current == null ||
+                              MediaQuery.viewInsetsOf(context).bottom > 0
+                          ? null
+                          : Padding(
+                              key: const ValueKey('detail-miniplayer'),
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                              child: MiniPlayer(
+                                studio: controller,
+                                scene: SceneScope.maybeOf(context),
+                                onOpen: () => openPlayer(context, controller),
+                              ),
+                            ),
+                    ),
+                  ),
               ],
             ),
           ),

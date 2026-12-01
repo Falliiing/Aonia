@@ -131,7 +131,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('登录后查看私人 FM'), findsOneWidget);
       expect(find.text('个人心动'), findsWidgets);
-      expect(keyed('nav-5'), findsOneWidget);
+      expect(keyed('nav-4'), findsOneWidget);
+      expect(keyed('nav-5'), findsNothing);
       await tapKey(tester, 'search');
       expect(keyed('search-input'), findsOneWidget);
       tester.view.physicalSize = const Size(390, 844);
@@ -210,7 +211,7 @@ void main() {
   );
 
   testWidgets(
-    'timeline stays thin on hover and press; only a drag reveals the lens',
+    'timeline lens springs from hover to pressed, stretches on drag and recedes on exit',
     (tester) async {
       final backend = TestStudio();
       await launch(tester, backend, size: const Size(1180, 780));
@@ -231,14 +232,17 @@ void main() {
       await tester.pump();
       expect(painter().presence, 0);
       await tester.pump(const Duration(milliseconds: 40));
-      expect(painter().presence, 0);
+      expect(painter().presence, inExclusiveRange(0, .85));
+      await tester.pumpAndSettle();
+      expect(painter().presence, closeTo(.62, .02));
       await mouse.down(point);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(painter().presence, 0);
+      await tester.pumpAndSettle();
+      expect(painter().presence, closeTo(1, .02));
       await mouse.moveBy(const Offset(22, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 40));
-      expect(painter().presence, inExclusiveRange(0, 1));
+      expect(painter().presence, greaterThan(.85));
       await mouse.moveBy(const Offset(42, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 65));
@@ -249,6 +253,9 @@ void main() {
       expect(painter().presence, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
       expect(backend.output.calls.last, startsWith('seek:'));
+      expect(painter().presence, closeTo(.62, .02));
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
       expect(painter().presence, 0);
       expect(painter().strain, 0);
       await mouse.removePointer();

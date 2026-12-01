@@ -27,13 +27,19 @@ abstract interface class SystemTransport {
 }
 
 class SystemPlayback {
-  SystemPlayback(this.studio, this.transport) {
+  SystemPlayback(this.studio, this.transport, {Stream<void>? noisyRoutes}) {
+    routeChanges = noisyRoutes?.listen((_) {
+      if (studio.playing || studio.switchingTrack) {
+        unawaited(studio.setSystemPlaying(false));
+      }
+    });
     studio.addListener(sync);
     studio.timeline.addListener(sync);
     sync();
   }
   final StudioController studio;
   final SystemTransport transport;
+  StreamSubscription<void>? routeChanges;
   final elapsed = Stopwatch()..start();
   MediaFrame? last;
   String? trackId;
@@ -103,6 +109,7 @@ class SystemPlayback {
 
   void dispose() {
     closed = true;
+    unawaited(routeChanges?.cancel());
     studio.removeListener(sync);
     studio.timeline.removeListener(sync);
     elapsed.stop();
@@ -197,7 +204,12 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
           controls.length,
           (index) => index,
         ),
-        systemActions: {if (frame.total > Duration.zero) MediaAction.seek},
+        systemActions: {
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.playPause,
+          if (frame.total > Duration.zero) MediaAction.seek,
+        },
         processingState: frame.finished
             ? AudioProcessingState.completed
             : AudioProcessingState.ready,
@@ -208,7 +220,56 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
   }
 
   @override
-  Future<void> play() => studio.setSystemPlaying(true);
+  Future<void> play() async {
+    final track = studio.current;
+    if (track == null || studio.playing) return;
+    final old = playbackState.value;
+    if (!engaged) {
+      mediaItem.add(_recentItem(track));
+      playbackState.add(
+        old.copyWith(
+          processingState: AudioProcessingState.loading,
+          playing: true,
+        ),
+      );
+    }
+    await studio.setSystemPlaying(true);
+    if (!studio.playing && !engaged) {
+      playbackState.add(old.copyWith(playing: false));
+    }
+  }
+
+  MediaItem _recentItem(StudioTrack track) => MediaItem(
+    id: track.id,
+    title: track.title,
+    artist: track.credit,
+    album: track.album,
+    duration: track.duration,
+    artUri: track.art == null ? null : Uri.tryParse(track.art!),
+  );
+
+  @override
+  Future<List<MediaItem>> getChildren(
+    String parentMediaId, [
+    Map<String, dynamic>? options,
+  ]) async {
+    final track = studio.current;
+    if (parentMediaId != AudioService.recentRootId || track == null) return [];
+    final item = mediaItem.valueOrNull;
+    return [if (item?.id == track.id) item! else _recentItem(track)];
+  }
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    if (mediaId == studio.current?.id) await play();
+  }
+
+  @override
+  Future<void> playMediaItem(MediaItem mediaItem) =>
+      playFromMediaId(mediaItem.id);
   @override
   Future<void> pause() => studio.setSystemPlaying(false);
   @override
@@ -235,6 +296,7 @@ Future<StudioController> androidPlayback() =>
 Future<StudioController> _startAndroid() async {
   final studio = StudioController(await openStudio());
   try {
+    await studio.initialize();
     final transport = await AudioService.init<AndroidTransport>(
       builder: () => AndroidTransport()..studio = studio,
       config: const AudioServiceConfig(
@@ -246,8 +308,14 @@ Future<StudioController> _startAndroid() async {
         artDownscaleHeight: 512,
       ),
     );
-    SystemPlayback(studio, transport);
-    await studio.initialize();
+    SystemPlayback(
+      studio,
+      transport,
+      noisyRoutes: const EventChannel('aonia/audio-route')
+          .receiveBroadcastStream()
+          .where((event) => event == 'noisy')
+          .map<void>((_) {}),
+    );
     return studio;
   } catch (_) {
     studio.dispose();

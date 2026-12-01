@@ -110,6 +110,7 @@ class TrackRow extends StatelessWidget {
     this.fm = false,
     this.numbered = false,
     this.removal,
+    this.statistic,
   });
   final StudioTrack track;
   final int order;
@@ -117,6 +118,7 @@ class TrackRow extends StatelessWidget {
   final List<StudioTrack> playlist;
   final bool compact, onlineArt, fm, numbered;
   final RowRemoval? removal;
+  final String? statistic;
   @override
   Widget build(BuildContext context) {
     final colors = palette(context), active = track.id == studio.current?.id;
@@ -242,6 +244,12 @@ class TrackRow extends StatelessWidget {
                               ),
                               const SizedBox(height: 3),
                               ArtistByline(track, studio),
+                              if (statistic != null)
+                                Text(
+                                  statistic!,
+                                  maxLines: 1,
+                                  style: mono(11, color: colors.muted),
+                                ),
                             ],
                           ),
                         ),
@@ -468,7 +476,9 @@ class MiniPlayer extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              current.title,
+                              studio.trial
+                                  ? '试听 · ${current.title}'
+                                  : current.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: type(15, weight: FontWeight.w700),
@@ -490,7 +500,10 @@ class MiniPlayer extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TransportControls(studio: studio, compact: true),
+                      Transform.translate(
+                        offset: const Offset(0, 4),
+                        child: TransportControls(studio: studio, compact: true),
+                      ),
                       PlayerProgress(
                         key: ValueKey(current.id),
                         studio: studio,

@@ -274,6 +274,8 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
+  constexpr DWORD border_color_attribute = 34, no_border_color = 0xfffffffe;
+  DwmSetWindowAttribute(window, border_color_attribute, &no_border_color, sizeof(no_border_color));
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,

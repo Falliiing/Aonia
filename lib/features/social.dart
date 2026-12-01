@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import '../api/netease.dart';
@@ -28,11 +29,15 @@ class SocialUser {
     this.avatarBadge,
     this.level,
     this.membership,
+    this.artistId,
+    this.followed = false,
   });
   final String id, name, signature;
   final String? avatar, cover, pendant, avatarBadge;
   final int? follows, followers, level;
   final Membership? membership;
+  final String? artistId;
+  final bool followed;
   static SocialUser? parse(dynamic raw, {Map detail = const {}}) {
     final user = _map(raw), id = socialId(user['userId'] ?? user['id']);
     if (id == null) return null;
@@ -44,12 +49,20 @@ class SocialUser {
         [user['avatarUrl']],
         [user['avatarImgIdStr'], user['avatarImgId_str'], user['avatarImgId']],
       ),
-      cover: profileBackground(user) ?? profileBackground(detail),
+      cover: preferredCover([
+        profileBackground(user),
+        profileBackground(detail),
+      ]),
       signature: _text(user['signature']),
       follows: _count(user['follows']),
       followers: _count(user['followeds']),
       level: _count(detail['level'] ?? user['level']),
       membership: Membership.fromProfile(user),
+      artistId:
+          socialId(user['artistId']) ??
+          socialId(detail['artistId']) ??
+          socialId(_map(detail['artist'])['id']),
+      followed: user['followed'] == true || user['followed'] == 1,
       pendant: _pendant(user) ?? _pendant(detail),
       avatarBadge: officialImage(_map(user['avatarDetail'])['identityIconUrl']),
     );
@@ -113,10 +126,11 @@ class SocialComment {
     this.time, {
     this.liked = false,
     this.quotes = const [],
+    this.replies = 0,
   });
   final String id, content;
   final SocialUser? author;
-  final int count, time;
+  final int count, time, replies;
   final bool liked;
   final List<String> quotes;
   static SocialComment? parse(dynamic raw) {
@@ -132,6 +146,10 @@ class SocialComment {
             _integer(item['likedCount']),
             _integer(item['time']),
             liked: item['liked'] == true,
+            replies:
+                _count(item['replyCount']) ??
+                _count(_map(item['showFloorComment'])['replyCount']) ??
+                0,
             quotes: [
               for (final parent in _list(item['beReplied']).whereType<Map>())
                 '${SocialUser.parse(parent['user'])?.name ?? '用户'}：${_text(parent['content']).isEmpty ? '原评论已删除' : _text(parent['content'])}',
@@ -160,31 +178,39 @@ String messagePreview(dynamic raw) {
 }
 
 class SocialMessage {
-  const SocialMessage(this.id, this.sender, this.text, this.time);
+  const SocialMessage(this.id, this.sender, this.text, this.time, {this.song});
   final String id, sender, text;
   final int time;
+  final StudioTrack? song;
   static SocialMessage? parse(dynamic raw) {
     final item = _map(raw),
         sender = socialId(
           _map(item['fromUser'])['userId'] ?? item['fromUserId'],
         );
     if (sender == null || item['msg'] == null) return null;
-    final time = _integer(item['time']), text = messagePreview(item['msg']);
+    final payload = _payload(item['msg']),
+        song = StudioTrack.fromCloud(payload['song']);
+    final time = _integer(item['time']),
+        text = song == null
+            ? messagePreview(item['msg'])
+            : _text(payload['msg'] ?? payload['text']);
     return SocialMessage(
       socialId(item['id'] ?? item['msgId'] ?? item['msg_id']) ??
-          '$sender:$time:$text',
+          '$sender:$time:$text${song == null ? '' : ':${song.id}'}',
       sender,
       text,
       time,
+      song: song,
     );
   }
 }
 
 class SocialThread {
-  const SocialThread(this.peer, this.preview, this.unread);
+  const SocialThread(this.peer, this.preview, this.unread, [this.stamp = '']);
   final SocialUser peer;
   final String preview;
   final int unread;
+  final String stamp;
 }
 
 class SocialPage<T> {
@@ -226,6 +252,11 @@ class SocialApi {
     return user;
   }
 
+  Future<void> follow(String uid, bool value) async {
+    if (socialId(uid) == null) throw const FeatureFailure('无效的用户');
+    await _body(NeteaseEndpoint.follow, {'id': uid, 't': value ? 1 : 0});
+  }
+
   Future<SocialPage<SocialUser>> findUsers(String term, int offset) async {
     if (term.trim().isEmpty) return const SocialPage([]);
     final data = _map(
@@ -246,6 +277,34 @@ class SocialApi {
                   ? next < _integer(data['userprofileCount'])
                   : raw.length == pageSize)
           ? next
+          : null,
+    );
+  }
+
+  Future<SocialPage<ArtistCredit>> findArtists(String term, int offset) async {
+    if (term.trim().isEmpty) return const SocialPage([]);
+    final result = _map(
+      (await _body(NeteaseEndpoint.cloudsearch, {
+        'keywords': term.trim(),
+        'type': 100,
+        'limit': pageSize,
+        'offset': offset,
+      }))['result'],
+    );
+    final rows = _list(result['artists']);
+    final end = offset + rows.length;
+    return SocialPage(
+      rows
+          .map(ArtistCredit.parse)
+          .whereType<ArtistCredit>()
+          .where((artist) => artist.artistId != null)
+          .toList(),
+      next:
+          rows.isNotEmpty &&
+              (result['artistCount'] != null
+                  ? end < _integer(result['artistCount'])
+                  : rows.length == pageSize)
+          ? end
           : null,
     );
   }
@@ -314,13 +373,60 @@ class SocialApi {
     );
   }
 
-  Future<void> likeComment(String song, String comment, bool liked) async {
+  Future<void> likeComment(
+    String resource,
+    String comment,
+    bool liked, {
+    String? thread,
+  }) async {
     await _body(NeteaseEndpoint.commentLike, {
-      'type': 0,
-      'id': song,
+      'type': thread == null ? 0 : 6,
+      'id': resource,
+      'threadId': ?thread,
       'cid': comment,
       't': liked ? 1 : 0,
     });
+  }
+
+  Future<void> likePost(SocialPost post, bool liked) async {
+    await _body(NeteaseEndpoint.resourceLike, {
+      'type': 6,
+      'id': post.id,
+      'threadId': post.threadId,
+      't': liked ? 1 : 0,
+    });
+  }
+
+  Future<SocialPage<SocialComment>> floor(
+    String song,
+    String parent,
+    String cursor,
+  ) async {
+    final data = _map(
+      (await _body(NeteaseEndpoint.commentFloor, {
+        'type': 0,
+        'id': song,
+        'parentCommentId': parent,
+        'time': cursor.isEmpty ? -1 : cursor,
+        'limit': pageSize,
+      }))['data'],
+    );
+    final raw = _list(data['comments']);
+    final stamp = _integer(data['time'] ?? _map(raw.lastOrNull)['time']);
+    final more =
+        data['hasMore'] == true &&
+        raw.isNotEmpty &&
+        stamp > 0 &&
+        '$stamp' != cursor;
+    return SocialPage(
+      raw
+          .map(SocialComment.parse)
+          .whereType<SocialComment>()
+          .where((entry) => entry.id != parent)
+          .toList(),
+      next: more ? stamp : null,
+      cursor: '$stamp',
+    );
   }
 
   Future<void> writeComment(String song, String text, {String? parent}) async {
@@ -521,6 +627,7 @@ class SocialApi {
             peer,
             messagePreview(entry['lastMsg']),
             _integer(entry['newMsgCount']),
+            '${entry['lastMsgTime'] ?? entry['time'] ?? ''}:${entry['lastMsgId'] ?? ''}:${entry['lastMsg']}',
           ),
         );
       }
@@ -567,6 +674,21 @@ class SocialApi {
     }
     await _body(NeteaseEndpoint.sendText, {
       'user_ids': peer,
+      'msg': text.trim(),
+    });
+  }
+
+  Future<void> sendSong(
+    String peer,
+    StudioTrack song, {
+    String text = '',
+  }) async {
+    if (socialId(peer) == null || socialId(song.remoteId) == null) {
+      throw const FeatureFailure('歌曲或收件人无效');
+    }
+    await _body(NeteaseEndpoint.sendSong, {
+      'user_ids': peer,
+      'id': song.remoteId,
       'msg': text.trim(),
     });
   }

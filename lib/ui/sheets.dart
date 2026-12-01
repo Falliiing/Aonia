@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 
 import '../studio/backend.dart';
+import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import '../studio/lyrics.dart';
@@ -25,9 +26,10 @@ import 'floating_layout.dart';
 import 'player_presence.dart';
 import 'queue_modes.dart';
 import 'record_widgets.dart';
+import 'recognition_page.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
-import 'social_profile.dart' show FindPeoplePage;
+import 'social_profile.dart' show ProfilePage;
 
 Future<void> openPlayer(
   BuildContext context,
@@ -255,57 +257,86 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchPageState extends State<SearchPage> {
-  bool people = false;
-  int tabOpenSignal = 0;
-  @override
-  void initState() {
-    super.initState();
-    tabOpenSignal = widget.openSignal;
-  }
-
-  @override
-  void didUpdateWidget(SearchPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.openSignal != widget.openSignal) {
-      tabOpenSignal = widget.openSignal;
-    }
-  }
-
+  static const labels = ['歌曲', '歌手', '用户'];
+  late final api = SocialApi(widget.studio.backend.runFeature);
   final _text = TextEditingController();
-  bool _busy = false, _searched = false;
-  int _request = 0;
-  List<StudioTrack> _results = [];
-  String? _error;
+  int _request = 0, selected = 0;
+  bool picked = false;
+  String query = '';
+  final pending = <int>{};
+  final errors = <int, String>{};
+  List<StudioTrack> songs = [];
+  SocialPage<ArtistCredit> artists = const SocialPage([]);
+  SocialPage<SocialUser> people = const SocialPage([]);
+  List<int> get counts => [
+    songs.length,
+    artists.items.length,
+    people.items.length,
+  ];
   void _reset() {
     _request++;
-    _busy = false;
-    _searched = false;
-    _error = null;
-    _results = [];
+    pending.clear();
+    errors.clear();
+    query = '';
+    selected = 0;
+    picked = false;
+    songs = [];
+    artists = const SocialPage([]);
+    people = const SocialPage([]);
   }
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final term = _text.text.trim();
     if (term.isEmpty) return;
-    final serial = ++_request;
     setState(() {
-      _busy = true;
-      _error = null;
-      _searched = true;
+      _reset();
+      query = term;
+      pending.addAll([0, 1, 2]);
     });
-    try {
-      final hits = await widget.studio.backend.searchCloud(term);
-      if (mounted && serial == _request) setState(() => _results = hits);
-    } catch (error) {
-      if (mounted && serial == _request) {
-        setState(
-          () => _error = error is StudioError ? error.message : '搜索失败，请重试',
-        );
+    final serial = _request;
+    Future<void> read<T>(
+      int index,
+      Future<T> Function() load,
+      void Function(T) save,
+    ) async {
+      try {
+        final value = await load();
+        if (mounted && serial == _request) save(value);
+      } catch (error) {
+        if (mounted && serial == _request) {
+          errors[index] = error is StudioError ? error.message : '搜索失败，请重试';
+        }
+      } finally {
+        if (mounted && serial == _request) {
+          setState(() {
+            pending.remove(index);
+            if (!picked && !pending.contains(0)) {
+              final first = counts.indexWhere((count) => count > 0);
+              selected = first >= 0
+                  ? first
+                  : errors.containsKey(0)
+                  ? 0
+                  : errors.keys.firstOrNull ?? 0;
+            }
+          });
+        }
       }
-    } finally {
-      if (mounted && serial == _request) setState(() => _busy = false);
     }
+
+    await Future.wait([
+      read(
+        0,
+        () => widget.studio.backend.searchCloud(term),
+        (value) => songs = value,
+      ),
+      read(1, () => api.findArtists(term, 0), (value) => artists = value),
+      read(2, () async {
+        final id = socialId(term);
+        if (id != null) return SocialPage([await api.profile(id)]);
+        return api.findUsers(term, 0);
+      }, (value) => people = value),
+    ]);
   }
 
   @override
@@ -318,14 +349,16 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.studio,
     builder: (context, child) {
-      final records = _results;
-      final state = _busy
+      final records = songs;
+      final hasResults = counts.any((count) => count > 0);
+      final state =
+          pending.contains(selected) || !hasResults && pending.isNotEmpty
           ? 'loading'
-          : _error != null
+          : errors[selected] != null
           ? 'error'
-          : !_searched
+          : query.isEmpty
           ? 'idle'
-          : records.isEmpty
+          : counts[selected] == 0
           ? 'empty'
           : 'list';
       final side = pageInset(MediaQuery.sizeOf(context).width);
@@ -335,145 +368,195 @@ class _SearchPageState extends State<SearchPage> {
           constraints: const BoxConstraints(maxWidth: 920),
           child: Column(
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(side, 13, side, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 6,
-                    children: [
-                      if (widget.showHeading)
+              if (widget.showHeading)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(side, 13, side, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 6,
+                      children: [
                         Text('搜索', style: type(30, weight: FontWeight.w700)),
-                      ModeSelector(const ['歌曲', '用户'], people ? 1 : 0, (value) {
-                        FocusScope.of(context).unfocus();
-                        setState(() {
-                          people = value == 1;
-                          tabOpenSignal = 0;
-                        });
-                      }),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
               Expanded(
-                child: softSwap(
-                  context,
-                  expand: true,
-                  child: people
-                      ? FindPeoplePage(
-                          studio: widget.studio,
-                          openSignal: tabOpenSignal,
-                        )
-                      : Column(
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: side),
-                              child: SearchControl(
-                                id: 'search-input',
-                                hint: '搜索网易云歌曲',
-                                openSignal: tabOpenSignal,
-                                controller: _text,
-                                onChanged: (_) => setState(_reset),
-                                onSubmitted: (_) => _submit(),
-                              ),
-                            ),
-                            Expanded(
-                              child: softSwap(
-                                context,
-                                expand: true,
-                                child: KeyedSubtree(
-                                  key: ValueKey(state),
-                                  child: switch (state) {
-                                    'loading' => const Center(
-                                      child: GlassActivity(),
-                                    ),
-                                    'error' => Center(
-                                      child: EmptyShelf(
-                                        icon: CupertinoIcons.wifi_slash,
-                                        text: _error!,
-                                        action: '重试',
-                                        onTap: _submit,
-                                      ),
-                                    ),
-                                    'idle' => ListView(
-                                      padding: EdgeInsets.fromLTRB(
-                                        side,
-                                        21,
-                                        side,
-                                        dockClearance(
-                                          widget.studio.current != null,
-                                        ),
-                                      ),
-                                      children: [
-                                        StudioRow(
-                                          key: const ValueKey('open-charts'),
-                                          title: '排行榜',
-                                          leading: Icon(
-                                            CupertinoIcons.chart_bar,
-                                            color: palette(context).accent,
-                                          ),
-                                          onTap: () => openSocial(
-                                            context,
-                                            FeatureFrame(
-                                              name: '排行榜',
-                                              child: CloudChartsPage(
-                                                studio: widget.studio,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        StudioRow(
-                                          key: const ValueKey('open-favorites'),
-                                          title: '喜欢的音乐',
-                                          leading: Icon(
-                                            CupertinoIcons.heart,
-                                            color: palette(context).accent,
-                                          ),
-                                          onTap: () => openSocial(
-                                            context,
-                                            FeatureFrame(
-                                              name: '喜欢的音乐',
-                                              child: CloudLikesPage(
-                                                studio: widget.studio,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    'empty' => const Center(
-                                      child: EmptyShelf(
-                                        icon: CupertinoIcons.search,
-                                        text: '没有找到歌曲',
-                                      ),
-                                    ),
-                                    _ => ListView.builder(
-                                      padding: EdgeInsets.fromLTRB(
-                                        side,
-                                        9,
-                                        side,
-                                        dockClearance(
-                                          widget.studio.current != null,
-                                        ),
-                                      ),
-                                      itemCount: records.length,
-                                      itemBuilder: (context, index) => TrackRow(
-                                        track: records[index],
-                                        onlineArt: true,
-                                        order: index,
-                                        studio: widget.studio,
-                                        playlist: records,
-                                      ),
-                                    ),
-                                  },
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(side, 8, side, 4),
+                      child: SearchControl(
+                        id: 'search-input',
+                        hint: '搜索歌曲、歌手或用户',
+                        openSignal: widget.openSignal + 1,
+                        controller: _text,
+                        onChanged: (_) => setState(_reset),
+                        onSubmitted: (_) => _submit(),
+                      ),
+                    ),
+                    reveal(
+                      context,
+                      !hasResults
+                          ? null
+                          : Padding(
+                              padding: EdgeInsets.fromLTRB(side, 6, side, 4),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: ModeSelector(
+                                  labels,
+                                  selected,
+                                  (value) => setState(() {
+                                    picked = true;
+                                    selected = value;
+                                  }),
                                 ),
                               ),
                             ),
-                          ],
+                    ),
+                    Expanded(
+                      child: softSwap(
+                        context,
+                        expand: true,
+                        child: KeyedSubtree(
+                          key: ValueKey((_request, state, selected)),
+                          child: switch (state) {
+                            'loading' => const Center(child: GlassActivity()),
+                            'error' => Center(
+                              child: EmptyShelf(
+                                icon: CupertinoIcons.wifi_slash,
+                                text: errors[selected]!,
+                                action: '重试',
+                                onTap: _submit,
+                              ),
+                            ),
+                            'idle' => Align(
+                              alignment: Alignment.topLeft,
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(side, 12, side, 4),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    ActionPill(
+                                      '听歌识曲',
+                                      key: const ValueKey('open-recognition'),
+                                      icon: CupertinoIcons.waveform,
+                                      onTap: () => openSocial(
+                                        context,
+                                        RecognitionPage(widget.studio),
+                                      ),
+                                    ),
+                                    RoundTool(
+                                      key: const ValueKey('open-charts'),
+                                      label: '排行榜',
+                                      icon: CupertinoIcons.chart_bar,
+                                      onTap: () => openSocial(
+                                        context,
+                                        FeatureFrame(
+                                          name: '排行榜',
+                                          child: CloudChartsPage(
+                                            studio: widget.studio,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    RoundTool(
+                                      key: const ValueKey('open-favorites'),
+                                      label: '喜欢的音乐',
+                                      icon: CupertinoIcons.heart,
+                                      onTap: () => openSocial(
+                                        context,
+                                        FeatureFrame(
+                                          name: '喜欢的音乐',
+                                          child: CloudLikesPage(
+                                            studio: widget.studio,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            'empty' => Center(
+                              child: EmptyShelf(
+                                icon: CupertinoIcons.search,
+                                text: hasResults
+                                    ? '没有找到${labels[selected]}'
+                                    : '没有找到相关结果',
+                              ),
+                            ),
+                            _ when selected == 1 => SocialFeed<ArtistCredit>(
+                              load: (offset, _) async => offset == 0
+                                  ? artists
+                                  : api.findArtists(query, offset),
+                              identity: (artist) => artist.artistId!,
+                              empty: '没有找到歌手',
+                              bottom: dockClearance(
+                                widget.studio.current != null,
+                              ),
+                              row: (artist, _) => StudioRow(
+                                key: ValueKey('artist-${artist.artistId}'),
+                                leading: SocialImage(artist.avatar),
+                                title: artist.name,
+                                detail: '音乐人',
+                                onTap: () => openSocial(
+                                  context,
+                                  ArtistPage(
+                                    studio: widget.studio,
+                                    credit: artist,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            _ when selected == 2 => SocialFeed<SocialUser>(
+                              load: (offset, _) async => offset == 0
+                                  ? people
+                                  : api.findUsers(query, offset),
+                              identity: (user) => user.id,
+                              empty: '没有找到用户',
+                              bottom: dockClearance(
+                                widget.studio.current != null,
+                              ),
+                              row: (user, _) => StudioRow(
+                                key: ValueKey('person-${user.id}'),
+                                leading: SocialImage(user.avatar),
+                                title: user.name,
+                                detail: user.signature,
+                                onTap: () => openSocial(
+                                  context,
+                                  ProfilePage(
+                                    studio: widget.studio,
+                                    peer: user,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            _ => ListView.builder(
+                              padding: EdgeInsets.fromLTRB(
+                                side,
+                                9,
+                                side,
+                                dockClearance(widget.studio.current != null),
+                              ),
+                              itemCount: records.length,
+                              itemBuilder: (context, index) => TrackRow(
+                                track: records[index],
+                                onlineArt: true,
+                                order: index,
+                                studio: widget.studio,
+                                playlist: records,
+                              ),
+                            ),
+                          },
                         ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -917,7 +1000,7 @@ class _ProgressState extends State<PlayerProgress>
     with TickerProviderStateMixin {
   late final thumb = AnimationController.unbounded(vsync: this),
       strain = AnimationController.unbounded(vsync: this);
-  bool focus = false, scrubbing = false;
+  bool focus = false, scrubbing = false, hovered = false;
   void spring(AnimationController controller, double target, double bounce) {
     if (quiet(context)) {
       controller.value = target;
@@ -937,8 +1020,17 @@ class _ProgressState extends State<PlayerProgress>
     );
   }
 
-  void visibility() => spring(thumb, scrubbing ? 1 : 0, .31);
+  void visibility() => spring(
+    thumb,
+    scrubbing
+        ? 1
+        : hovered || focus
+        ? .62
+        : 0,
+    .31,
+  );
   void contact(bool down) {
+    if (scrubbing == down) return;
     setState(() => scrubbing = down);
     visibility();
     spring(strain, down ? .15 : 0, .22);
@@ -982,6 +1074,10 @@ class _ProgressState extends State<PlayerProgress>
       String label(double value) => widget.volume
           ? '${value.round()}%'
           : clockText(Duration(milliseconds: value.round()));
+      final original = widget.studio.current?.duration ?? Duration.zero;
+      final endLabel = widget.studio.trial
+          ? '试听 ${clockText(value.total)}${original > value.total ? ' · 全曲 ${clockText(original)}' : ''}'
+          : clockText(value.total);
       return Padding(
         padding: EdgeInsets.symmetric(
           horizontal: widget.volume || widget.compact ? 0 : 24,
@@ -1043,6 +1139,16 @@ class _ProgressState extends State<PlayerProgress>
                   }
 
                   return MouseRegion(
+                    onEnter: enabled
+                        ? (_) {
+                            hovered = true;
+                            visibility();
+                          }
+                        : null,
+                    onExit: (_) {
+                      hovered = false;
+                      visibility();
+                    },
                     cursor: enabled
                         ? SystemMouseCursors.click
                         : SystemMouseCursors.basic,
@@ -1053,6 +1159,8 @@ class _ProgressState extends State<PlayerProgress>
                       ),
                       behavior: HitTestBehavior.opaque,
                       excludeFromSemantics: true,
+                      onTapDown: enabled ? (_) => contact(true) : null,
+                      onTapCancel: enabled ? () => contact(false) : null,
                       onTapUp: enabled
                           ? (details) {
                               contact(false);
@@ -1101,6 +1209,7 @@ class _ProgressState extends State<PlayerProgress>
                           builder: (context, displayed, _) => Focus(
                             onFocusChange: (value) {
                               setState(() => focus = value);
+                              visibility();
                             },
                             onKeyEvent: (_, event) {
                               if (!enabled || event is KeyUpEvent) {
@@ -1173,7 +1282,7 @@ class _ProgressState extends State<PlayerProgress>
                                                     horizontal: 5,
                                                   ),
                                               child: Text(
-                                                '${label(position)} / ${clockText(value.total)}',
+                                                '${label(position)} / $endLabel',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: mono(
@@ -1205,7 +1314,13 @@ class _ProgressState extends State<PlayerProgress>
                     clockText(Duration(milliseconds: position.round())),
                     style: mono(11),
                   ),
-                  Text(clockText(value.total), style: mono(11)),
+                  Flexible(
+                    child: Text(
+                      endLabel,
+                      textAlign: TextAlign.end,
+                      style: mono(11),
+                    ),
+                  ),
                 ],
               ),
           ],
@@ -1230,7 +1345,7 @@ class GlassTrackPaint extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final middle = size.height / 2, end = size.width * fraction;
     final paint = Paint()
-      ..strokeWidth = 1.6 + 4.4 * presence.clamp(0, 1.25)
+      ..strokeWidth = 1.6 + 4.4 * ((presence - .62) / .38).clamp(0, 1.25)
       ..strokeCap = StrokeCap.round
       ..color = colors.ink.withValues(alpha: .16);
     canvas.drawLine(Offset(0, middle), Offset(size.width, middle), paint);
@@ -1310,10 +1425,12 @@ class TrackLyrics extends StatefulWidget {
     required this.studio,
     required this.track,
     this.onBackToCover,
+    this.spacious = false,
   });
   final StudioController studio;
   final StudioTrack track;
   final VoidCallback? onBackToCover;
+  final bool spacious;
   @override
   State<TrackLyrics> createState() => _LyricsState();
 }
@@ -1382,6 +1499,7 @@ class _LyricsState extends State<TrackLyrics> {
               lines: lines,
               studio: widget.studio,
               textHitOnly: widget.onBackToCover != null,
+              spacious: widget.spacious,
             ),
           );
         },

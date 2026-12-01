@@ -30,13 +30,17 @@ Future<void> launch(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MediaQuery(
-      data: MediaQueryData(
-        size: size,
-        disableAnimations: reduced,
-        textScaler: TextScaler.linear(scale),
+    MediaQuery.fromView(
+      view: tester.view,
+      child: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: reduced,
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: AoniaApp(connect: () async => studio),
+        ),
       ),
-      child: AoniaApp(connect: () async => studio),
     ),
   );
   await tester.pumpAndSettle();
@@ -278,7 +282,7 @@ void main() {
     await tester.tap(keyed('nav-1'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('排行榜'), findsOneWidget);
+    expect(tester.widget<RoundTool>(keyed('open-charts')).label, '排行榜');
     await tapKey(tester, 'nav-0');
     await tester.drag(
       find.byType(CustomScrollView).first,

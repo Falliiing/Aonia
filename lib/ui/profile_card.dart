@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -18,11 +19,15 @@ class ProfileCard extends StatelessWidget {
     this.pendant,
     this.total,
     this.background,
+    this.deviceCover,
+    this.onEditCover,
     this.onConnections,
   });
   final SocialUser? user;
   final Future<Membership?>? membership;
   final Future<String?>? pendant, total, background;
+  final Future<Uint8List?>? deviceCover;
+  final ValueChanged<BuildContext>? onEditCover;
   final ValueChanged<bool>? onConnections;
   final VoidCallback? onArchive, onLogin;
 
@@ -50,12 +55,13 @@ class ProfileCard extends StatelessWidget {
         ground,
         if (account?.avatar case final String avatar)
           ImageFiltered(
+            key: const ValueKey('profile-blurred-avatar'),
             imageFilter: ui.ImageFilter.blur(
-              sigmaX: 32,
-              sigmaY: 32,
-              tileMode: TileMode.clamp,
+              sigmaX: 24,
+              sigmaY: 24,
+              tileMode: ui.TileMode.clamp,
             ),
-            child: CloudArt(avatar, pixels: 96, placeholder: ground),
+            child: CloudArt(avatar, pixels: 320, placeholder: ground),
           ),
       ],
     );
@@ -72,23 +78,50 @@ class ProfileCard extends StatelessWidget {
             alignment: Alignment.center,
             children: [
               Positioned.fill(
-                child: FutureBuilder<String?>(
-                  future: background,
-                  builder: (context, result) {
-                    final url = result.data ?? account?.cover;
-                    return url == null
-                        ? fallback
-                        : CloudArt(
-                            url,
-                            key: ValueKey('profile-cover-$url'),
-                            placeholder: fallback,
-                            alternatives: [account?.cover],
-                            pixels:
-                                (bounds.maxWidth *
-                                        MediaQuery.devicePixelRatioOf(context))
-                                    .ceil()
-                                    .clamp(480, 2400),
-                          );
+                child: FutureBuilder<Uint8List?>(
+                  key: ValueKey(account?.id),
+                  future: deviceCover,
+                  builder: (context, local) {
+                    final bytes = deviceCover == null ? null : local.data;
+                    final cloud = FutureBuilder<String?>(
+                      future: background,
+                      builder: (context, result) {
+                        final url = preferredCover([
+                          result.data,
+                          account?.cover,
+                        ]);
+                        return url == null
+                            ? fallback
+                            : CloudArt(
+                                url,
+                                key: ValueKey('profile-cover-$url'),
+                                placeholder: fallback,
+                                alternatives: [
+                                  preferredCover([account?.cover]),
+                                ],
+                                pixels:
+                                    (bounds.maxWidth *
+                                            MediaQuery.devicePixelRatioOf(
+                                              context,
+                                            ))
+                                        .ceil()
+                                        .clamp(480, 2400),
+                              );
+                      },
+                    );
+                    return softSwap(
+                      context,
+                      expand: true,
+                      child: bytes == null
+                          ? cloud
+                          : Image.memory(
+                              bytes,
+                              key: ObjectKey(bytes),
+                              fit: BoxFit.cover,
+                              excludeFromSemantics: true,
+                              errorBuilder: (context, error, stack) => cloud,
+                            ),
+                    );
                   },
                 ),
               ),
@@ -101,9 +134,9 @@ class ProfileCard extends StatelessWidget {
                       colors: colors.high
                           ? const [Color(0xa5111722), Color(0xec0c1019)]
                           : const [
-                              Color(0x2a102029),
-                              Color(0x50121c29),
-                              Color(0xd1101722),
+                              Color(0x12102029),
+                              Color(0x35121c29),
+                              Color(0x98101722),
                             ],
                       stops: colors.high ? null : const [0, .36, 1],
                     ),
@@ -332,6 +365,23 @@ class ProfileCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onEditCover != null)
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Builder(
+                    builder: (button) => RoundTool(
+                      key: const ValueKey('edit-profile-cover'),
+                      label: '本机主页背景',
+                      icon: CupertinoIcons.photo,
+                      size: 37,
+                      iconSize: 17,
+                      color: white,
+                      fill: const Color(0x75141922),
+                      onTap: () => onEditCover!(button),
+                    ),
+                  ),
+                ),
               if (onArchive != null)
                 Positioned(
                   right: 0,

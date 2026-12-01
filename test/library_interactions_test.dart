@@ -201,10 +201,10 @@ void main() {
       expect(writes.first.$2, {'type': 'noresource', 'msg': '新笔记'});
       await tester.tap(find.text('晚间笔记'));
       await tester.pumpAndSettle();
-      for (final key in ['event-reply', 'reply-9']) {
-        await tapKey(tester, key);
-        if (key == 'event-reply') {
-          final draft = keyed('social-draft');
+      for (final nested in [false, true]) {
+        if (nested) await tapKey(tester, 'reply-9');
+        if (!nested) {
+          final draft = keyed('comment-draft');
           final editable = find.descendant(
             of: draft,
             matching: find.byType(EditableText),
@@ -221,20 +221,20 @@ void main() {
             closeTo(tester.getTopLeft(editable).dy, 1),
           );
           expect(
-            tester.getBottomLeft(keyed('social-send')).dy,
+            tester.getBottomLeft(keyed('comment-send')).dy,
             lessThan(844 - 290),
           );
           tester.view.resetViewInsets();
         }
-        await tester.enterText(keyed('social-draft'), '谢谢分享');
+        await tester.enterText(keyed('comment-draft'), '谢谢分享');
         await tester.pumpAndSettle();
-        await tapKey(tester, 'social-send');
+        await tapKey(tester, 'comment-send');
         expect(writes.last.$2, {
-          't': key == 'event-reply' ? 1 : 2,
+          't': nested ? 2 : 1,
           'type': '6',
           'id': '50',
           'threadId': 'A_EV_2_50_21',
-          if (key == 'reply-9') 'commentId': '9',
+          if (nested) 'commentId': '9',
           'content': '谢谢分享',
         });
       }

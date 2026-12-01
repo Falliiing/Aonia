@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
+
+import '../studio/storage.dart';
 
 enum StudioTint {
   rose('玫瑰', Color(0xffbf2951), Color(0xffff819e)),
@@ -30,15 +34,98 @@ enum GlassFinish {
 }
 
 class Appearance extends ChangeNotifier {
+  Appearance({this.directory});
+  final Directory? directory;
+  Future<Directory> get _support async =>
+      directory ?? await getApplicationSupportDirectory();
   Brightness? brightness;
   StudioTint tint = StudioTint.rose;
   GlassFinish finish = GlassFinish.balanced;
+  int? rgb;
+  double fontScale = 1;
+  String? fontId, fontName;
+  static String? activeFont;
+  static final _loaded = <String>{};
+  Color accent(bool dark) =>
+      rgb == null ? (dark ? tint.dark : tint.light) : Color(0xff000000 | rgb!);
+  static int? parseRgb(String value) {
+    final text = value.trim();
+    if (RegExp(r'^#?[\da-fA-F]{6}$').hasMatch(text)) {
+      return int.parse(text.replaceFirst('#', ''), radix: 16);
+    }
+    final match = RegExp(
+      r'^(?:rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)|(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3}))$',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (match == null) return null;
+    final channels = [
+      for (var index = 1; index <= 6; index++)
+        if (match[index] != null) int.parse(match[index]!),
+    ];
+    return channels.any((value) => value > 255)
+        ? null
+        : channels[0] << 16 | channels[1] << 8 | channels[2];
+  }
+
+  static Future<String?> loadFont(String? id, {Directory? directory}) async {
+    if (id == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) return null;
+    final family = 'Aonia-$id';
+    if (!_loaded.contains(id)) {
+      final file = File.fromUri(
+        (directory ?? await getApplicationSupportDirectory()).uri.resolve(
+          'fonts/$id.font',
+        ),
+      );
+      final bytes = await file.readAsBytes();
+      final loader = FontLoader(family)
+        ..addFont(Future.value(ByteData.sublistView(bytes)));
+      await loader.load();
+      _loaded.add(id);
+    }
+    return family;
+  }
+
+  Future<void> importFont(Uint8List bytes, String name) async {
+    if (bytes.length < 12 ||
+        bytes.length > 48 * 1024 * 1024 ||
+        ![
+          0x00010000,
+          0x4f54544f,
+        ].contains(ByteData.sublistView(bytes).getUint32(0))) {
+      throw const FormatException('请选择 TTF 或 OTF 字体');
+    }
+    final id = sha256.convert(bytes).toString();
+    final file = File.fromUri((await _support).uri.resolve('fonts/$id.font'));
+    await AtomicStore(file).write(bytes);
+    await loadFont(id, directory: directory);
+    if (_closed) return;
+    fontId = id;
+    fontName = name;
+    save();
+  }
+
+  void resetFont() {
+    fontId = null;
+    fontName = null;
+    save();
+  }
+
+  void setScale(double scale) {
+    fontScale = scale.clamp(.8, 1.5);
+    save();
+  }
+
+  void setRgb(int? value) {
+    rgb = value;
+    save();
+  }
+
   int _revision = 0;
   bool _closed = false;
   Future<void> _writes = Future.value();
-  Future<File> _file() async => File.fromUri(
-    (await getApplicationSupportDirectory()).uri.resolve('appearance.json'),
-  );
+  Future<void> get settled => _writes;
+  Future<File> _file() async =>
+      File.fromUri((await _support).uri.resolve('appearance.json'));
   Future<void> restore() async {
     try {
       final data = jsonDecode(await (await _file()).readAsString());
@@ -56,22 +143,52 @@ class Appearance extends ChangeNotifier {
               .where((value) => value.name == data['finish'])
               .firstOrNull ??
           GlassFinish.balanced;
+      rgb = data['rgb'] is int && data['rgb'] >= 0 && data['rgb'] <= 0xffffff
+          ? data['rgb']
+          : null;
+      fontScale = data['fontScale'] is num
+          ? (data['fontScale'] as num).toDouble().clamp(.8, 1.5)
+          : 1;
+      if (data['fontId'] is String && data['fontName'] is String) {
+        try {
+          final family = await loadFont(data['fontId'], directory: directory);
+          if (_closed || _revision != 0) return;
+          if (family != null) {
+            fontId = data['fontId'];
+            fontName = data['fontName'];
+          }
+        } catch (_) {}
+      }
       notifyListeners();
     } catch (_) {
       return;
     }
   }
 
-  void change(Brightness? mode, StudioTint color, {GlassFinish? material}) {
-    _revision++;
+  void change(
+    Brightness? mode,
+    StudioTint color, {
+    GlassFinish? material,
+    bool preset = false,
+  }) {
     brightness = mode;
+    if (preset || color != tint) rgb = null;
     tint = color;
     finish = material ?? finish;
+    save();
+  }
+
+  void save() {
+    _revision++;
     notifyListeners();
     final json = jsonEncode({
-      'brightness': mode?.name,
-      'tint': color.name,
+      'brightness': brightness?.name,
+      'tint': tint.name,
       'finish': finish.name,
+      'rgb': rgb,
+      'fontScale': fontScale,
+      'fontId': fontId,
+      'fontName': fontName,
     });
     _writes = _writes
         .then((_) async {
@@ -89,6 +206,41 @@ class Appearance extends ChangeNotifier {
     _closed = true;
     super.dispose();
   }
+}
+
+class ThemeTypography extends StatelessWidget {
+  const ThemeTypography(this.look, {super.key, required this.child});
+  final Appearance look;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    Appearance.activeFont = look.fontId == null ? null : 'Aonia-${look.fontId}';
+    final query = MediaQuery.of(context);
+    return MediaQuery(
+      data: query.copyWith(
+        textScaler: _FontScale(query.textScaler, look.fontScale),
+      ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(fontFamily: Appearance.activeFont),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _FontScale extends TextScaler {
+  const _FontScale(this.system, this.factor);
+  final TextScaler system;
+  final double factor;
+  @override
+  double scale(double size) => system.scale(size) * factor;
+  @override
+  double get textScaleFactor => scale(14) / 14;
+  @override
+  bool operator ==(Object other) =>
+      other is _FontScale && other.system == system && other.factor == factor;
+  @override
+  int get hashCode => Object.hash(system, factor);
 }
 
 class AppearanceScope extends InheritedNotifier<Appearance> {

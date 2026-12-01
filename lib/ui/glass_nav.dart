@@ -27,7 +27,7 @@ class GlassNav extends StatefulWidget {
     this.onReselect,
     this.desktopItems = false,
     this.showSelection = true,
-  }) : assert(index >= 0 && index < (desktopItems ? 6 : 4));
+  }) : assert(index >= 0 && index < (desktopItems ? 5 : 4));
   final int index;
   final ValueChanged<int> onSelect;
   final WaterSceneLink scene;

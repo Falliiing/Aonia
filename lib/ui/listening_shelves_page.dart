@@ -9,7 +9,7 @@ import 'artist_page.dart';
 import 'design.dart';
 import 'feature_account.dart';
 import 'record_widgets.dart';
-import 'recent_history_actions.dart';
+import 'recent_plays.dart';
 import 'room_destination.dart';
 import 'social_widgets.dart';
 import 'tilt_surface.dart';
@@ -33,7 +33,7 @@ class ListeningShelvesPage extends StatefulWidget {
 class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
   late final api = SocialApi(widget.studio.backend.runFeature);
   PodcastStation? station;
-  int recentRevision = 0;
+
   @override
   Widget build(BuildContext context) {
     final dest = widget.destination,
@@ -121,31 +121,11 @@ class _ListeningShelvesPageState extends State<ListeningShelvesPage> {
                       listenable: studio,
                       builder: (_, _) => _PrivateFm(studio: studio, api: api),
                     ),
-                    RoomDestination.recent => SocialFeed<HeardTrack>(
-                      key: ValueKey((result.data!.id, recentRevision)),
+                    RoomDestination.recent => RecentPlays(
+                      key: ValueKey(result.data!.id),
+                      studio: studio,
+                      uid: result.data!.id,
                       bottom: bottom,
-                      load: (_, _) async => SocialPage(
-                        await studio.recentHistory.visible(
-                          result.data!.id,
-                          await api.footprints(),
-                        ),
-                      ),
-                      identity: (row) => row.track.id,
-                      empty: '还没有播放记录',
-                      row: (row, rows) => TrackRow(
-                        track: row.track,
-                        order: rows.indexOf(row),
-                        studio: studio,
-                        playlist: [for (final item in rows) item.track],
-                        onlineArt: true,
-                        removal: recentRemoval(
-                          context,
-                          studio,
-                          result.data!.id,
-                          row,
-                          () => setState(() => recentRevision++),
-                        ),
-                      ),
                     ),
                     RoomDestination.cloud => tracks(
                       api.cloudTracks,

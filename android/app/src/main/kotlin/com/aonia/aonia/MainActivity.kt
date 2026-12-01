@@ -11,16 +11,37 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : AudioServiceActivity() {
     private val updates by lazy { AndroidUpdate(this) }
+    private val recognition by lazy { Recognition(this) }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == recognition.permissionCode) recognition.granted()
+    }
+
+    override fun onDestroy() { recognition.cancel(); super.onDestroy() }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        val preferences = getSharedPreferences("startup-permissions", Context.MODE_PRIVATE)
+        if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED || preferences.getBoolean("notifications", false)) return
+        preferences.edit().putBoolean("notifications", true).apply()
+        requestPermissions(arrayOf(permission), 18944)
+    }
 
     @Deprecated("Android activity result bridge")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        recognition.onResult(requestCode, resultCode, data)
         updates.onResult(requestCode, resultCode, data)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        registerAccountProtection(flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/recognition").setMethodCallHandler { call, result ->
+            when(call.method) { "capture" -> recognition.capture(result); "cancel" -> { recognition.cancel(); result.success(null) }; else -> result.notImplemented() }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/update").setMethodCallHandler { call, result ->
             if (call.method == "install") updates.install(call.argument<String>("version").orEmpty(), result)
             else result.notImplemented()

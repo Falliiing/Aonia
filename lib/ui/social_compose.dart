@@ -8,36 +8,27 @@ import 'feature_account.dart';
 import 'feature_layout.dart';
 import 'glass_popover.dart';
 import 'social_widgets.dart';
-import 'social_emoji.dart';
 import 'search_control.dart';
 import 'record_widgets.dart' show SectionTitle;
 
 Future<bool> composeSocial(
   BuildContext context,
   StudioController studio,
-  Rect anchor, {
-  SocialPost? post,
-  SocialComment? parent,
-}) async {
+  Rect anchor,
+) async {
   return await glassPopover<bool>(
         context,
         anchor,
         width: 390,
-        title: post == null
-            ? '发布笔记'
-            : parent == null
-            ? '回复动态'
-            : '回复 ${parent.author?.name ?? '用户'}',
-        builder: (_) => _Composer(studio: studio, post: post, parent: parent),
+        title: '发布笔记',
+        builder: (_) => _Composer(studio: studio),
       ) ??
       false;
 }
 
 class _Composer extends StatefulWidget {
-  const _Composer({required this.studio, this.post, this.parent});
+  const _Composer({required this.studio});
   final StudioController studio;
-  final SocialPost? post;
-  final SocialComment? parent;
   @override
   State<_Composer> createState() => _ComposerState();
 }
@@ -47,24 +38,11 @@ class _ComposerState extends State<_Composer> {
   bool busy = false, verify = false;
   String? error;
   StudioTrack? song;
-  bool get hasContent =>
-      draft.text.trim().isNotEmpty || (widget.post == null && song != null);
+  bool get hasContent => draft.text.trim().isNotEmpty || song != null;
 
   Future<void> pickSong() async {
     FocusScope.of(context).unfocus();
-    final picked = await Navigator.push<StudioTrack>(
-      context,
-      quiet(context)
-          ? PageRouteBuilder<StudioTrack>(
-              transitionDuration: Duration.zero,
-              reverseTransitionDuration: Duration.zero,
-              pageBuilder: (_, animation, secondary) =>
-                  _NoteSongPicker(studio: widget.studio),
-            )
-          : CupertinoPageRoute<StudioTrack>(
-              builder: (_) => _NoteSongPicker(studio: widget.studio),
-            ),
-    );
+    final picked = await chooseSocialSong(context, widget.studio);
     if (mounted && picked != null) setState(() => song = picked);
   }
 
@@ -108,11 +86,7 @@ class _ComposerState extends State<_Composer> {
           verification: token.isEmpty ? null : token,
         ),
       );
-      if (widget.post case final post?) {
-        await api.writeEventReply(post, text, parent: widget.parent?.id);
-      } else {
-        await api.publishNote(text, song: song);
-      }
+      await api.publishNote(text, song: song);
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
         Navigator.pop(context, true);
       }
@@ -133,20 +107,10 @@ class _ComposerState extends State<_Composer> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
-      if (widget.parent case final parent?)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 9),
-          child: Text(
-            displayEmoji(parent.content),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: type(13, color: palette(context).muted),
-          ),
-        ),
       GlassInput(
         key: const ValueKey('social-draft'),
         controller: draft,
-        placeholder: widget.post == null ? '记下这一刻' : '写下你的回复',
+        placeholder: '记下这一刻',
         minLines: 2,
         maxLines: 5,
         readOnly: busy,
@@ -214,22 +178,16 @@ class _ComposerState extends State<_Composer> {
       ),
       Row(
         children: [
-          EmojiButton(
-            draft: draft,
-            enabled: !busy,
-            changed: () => setState(() {}),
+          RoundTool(
+            key: const ValueKey('note-pick-song'),
+            label: song == null ? '附上歌曲' : '更换歌曲',
+            icon: CupertinoIcons.music_note_2,
+            size: 38,
+            onTap: busy ? null : pickSong,
           ),
-          if (widget.post == null)
-            RoundTool(
-              key: const ValueKey('note-pick-song'),
-              label: song == null ? '附上歌曲' : '更换歌曲',
-              icon: CupertinoIcons.music_note_2,
-              size: 38,
-              onTap: busy ? null : pickSong,
-            ),
           const Spacer(),
           ActionPill(
-            widget.post == null ? '发布' : '发送',
+            '发布',
             key: const ValueKey('social-send'),
             icon: CupertinoIcons.paperplane,
             primary: true,
@@ -245,6 +203,21 @@ class _ComposerState extends State<_Composer> {
     ],
   );
 }
+
+Future<StudioTrack?> chooseSocialSong(
+  BuildContext context,
+  StudioController studio,
+) => Navigator.push<StudioTrack>(
+  context,
+  quiet(context)
+      ? PageRouteBuilder<StudioTrack>(
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, animation, secondary) =>
+              _NoteSongPicker(studio: studio),
+        )
+      : CupertinoPageRoute(builder: (_) => _NoteSongPicker(studio: studio)),
+);
 
 class _NoteSongPicker extends StatefulWidget {
   const _NoteSongPicker({required this.studio});
@@ -281,6 +254,7 @@ class _NoteSongPickerState extends State<_NoteSongPicker> {
         children: [
           SearchControl(
             id: 'note-song-search',
+            openSignal: 1,
             hint: '搜索歌曲',
             onSubmitted: search,
             onChanged: (_) => setState(() => results = null),

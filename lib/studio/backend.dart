@@ -33,15 +33,11 @@ abstract interface class StudioBackend {
 abstract interface class QualityPlayback {
   String get quality;
   set quality(String level);
-  String get effect;
-  set effect(String type);
   String? get streamLevel;
-  String? get streamEffect;
   bool get trial;
   Future<void> playAtQuality(
     StudioTrack track,
     String level, {
-    required String effect,
     bool requireMatch,
   });
 }
@@ -99,30 +95,20 @@ class NativeStudio implements StudioBackend, QualityPlayback {
   @override
   String quality = 'standard';
   @override
-  String effect = 'normal';
-  @override
   String? streamLevel;
   @override
-  String? streamEffect;
-  @override
   bool trial = false;
+  Duration? trialDuration;
   @override
-  Future<void> play(StudioTrack track) =>
-      playAtQuality(track, quality, effect: effect);
+  Future<void> play(StudioTrack track) => playAtQuality(track, quality);
   @override
   Future<void> playAtQuality(
     StudioTrack track,
     String level, {
-    required String effect,
     bool requireMatch = false,
   }) async {
-    final requested = effect == 'normal' ? level : 'sky';
     final entries = _body(
-      await _cloud.playbackUrl(
-        track.remoteId,
-        level: requested,
-        immerseType: effect,
-      ),
+      await _cloud.playbackUrl(track.remoteId, level: level),
     )['data'];
     final entry = entries is List ? entries.firstOrNull : null;
     if (entry is! Map) throw const StudioError('播放信息不完整，请重试');
@@ -138,16 +124,9 @@ class NativeStudio implements StudioBackend, QualityPlayback {
     final url = officialImage(entry['url']);
     if (url == null) throw const StudioError('播放地址无效，请重试');
     final actual = entry['level'] as String?,
-        actualEffect = actual == 'sky'
-            ? entry['immerseType'] as String?
-            : 'normal',
-        preview = entry['freeTrialInfo'] != null;
-    if (requireMatch &&
-        (actual != requested ||
-            preview ||
-            requested == 'sky' &&
-                actualEffect != null &&
-                actualEffect != effect)) {
+        info = entry['freeTrialInfo'],
+        preview = info is Map;
+    if (requireMatch && (actual != level || preview)) {
       throw StudioError(
         preview
             ? '此曲当前仅获授权试听，未切换。'
@@ -158,8 +137,17 @@ class NativeStudio implements StudioBackend, QualityPlayback {
     if (speaker is! NetworkAudioOutput) throw const StudioError('当前设备不支持在线播放');
     await (speaker as NetworkAudioOutput).playUrl(Uri.parse(url));
     streamLevel = actual;
-    streamEffect = actualEffect;
     trial = preview;
+    final start = preview ? num.tryParse('${info['start'] ?? 0}') : null;
+    final end = preview ? num.tryParse('${info['end']}') : null;
+    trialDuration =
+        start != null &&
+            end != null &&
+            end.isFinite &&
+            start >= 0 &&
+            end > start
+        ? Duration(milliseconds: ((end - start) * 1000).round())
+        : null;
   }
 
   Json _body(Json response) {

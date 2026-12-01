@@ -29,7 +29,13 @@ String get systemFace => switch (defaultTargetPlatform) {
 };
 
 class StudioPalette {
-  const StudioPalette(this.dark, this.high, [this.tint = StudioTint.rose]);
+  const StudioPalette(
+    this.dark,
+    this.high, [
+    this.tint = StudioTint.rose,
+    this.rgb,
+  ]);
+  final int? rgb;
   final StudioTint tint;
   final bool dark, high;
   Color get paper => dark ? const Color(0xff141416) : const Color(0xfff6f6f9);
@@ -42,7 +48,8 @@ class StudioPalette {
       : const Color(0xff64636e);
   Color get line => dark ? const Color(0xff48484e) : const Color(0xffd9d8df);
   Color get fill => dark ? const Color(0xff353539) : const Color(0xffeae9ef);
-  Color get accent => dark ? tint.dark : tint.light;
+  Color get accent =>
+      rgb == null ? (dark ? tint.dark : tint.light) : Color(0xff000000 | rgb!);
   Color get accentWash => Color.lerp(surface, accent, dark ? .19 : .12)!;
   Color get error => dark ? const Color(0xffff8e89) : const Color(0xffb72825);
   LinearGradient get background => LinearGradient(
@@ -86,6 +93,7 @@ StudioPalette palette(BuildContext context) => StudioPalette(
   CupertinoTheme.brightnessOf(context) == Brightness.dark,
   MediaQuery.highContrastOf(context),
   AppearanceScope.of(context)?.tint ?? StudioTint.rose,
+  AppearanceScope.of(context)?.rgb,
 );
 
 bool quiet(BuildContext context) =>
@@ -102,7 +110,7 @@ TextStyle type(
   FontWeight weight = FontWeight.w500,
   double height = 1.25,
 }) => TextStyle(
-  fontFamily: systemFace,
+  fontFamily: Appearance.activeFont ?? systemFace,
   fontFamilyFallback: systemFallback,
   fontSize: size,
   color: color,
@@ -662,13 +670,14 @@ class StudioRow extends StatelessWidget {
     super.key,
     required this.title,
     this.detail,
+    this.detailWidget,
     this.leading,
     this.trailing,
     this.onTap,
   });
   final String title;
   final String? detail;
-  final Widget? leading, trailing;
+  final Widget? leading, trailing, detailWidget;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
@@ -692,12 +701,13 @@ class StudioRow extends StatelessWidget {
                 ),
                 if (detail != null && detail!.isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  Text(
-                    detail!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: type(13, color: colors.muted),
-                  ),
+                  detailWidget ??
+                      Text(
+                        detail!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(13, color: colors.muted),
+                      ),
                 ],
               ],
             ),

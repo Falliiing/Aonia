@@ -172,7 +172,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
         borderRadius: widget.windowFrame ? BorderRadius.zero : corners,
         child: Stack(
           children: [
-            if (!high)
+            if (!high && widget.diffusion > 0)
               Positioned.fill(
                 child: BackdropFilter(
                   filter: ui.ImageFilter.blur(
