@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'album_backdrop.dart';
+import 'cover_swipe.dart';
 import 'design.dart';
 import 'artist_page.dart';
 import 'lyric_view.dart';
@@ -248,14 +249,17 @@ class _FullPlayer extends StatelessWidget {
                                           ),
                                           child: Row(
                                             children: [
-                                              RecordArt(
-                                                track,
-                                                backend: studio.backend,
-                                                online: true,
-                                                size: box.maxHeight >= 560
-                                                    ? 82
-                                                    : 64,
-                                                radius: 18,
+                                              CoverSwipe.forStudio(
+                                                studio,
+                                                child: RecordArt(
+                                                  track,
+                                                  backend: studio.backend,
+                                                  online: true,
+                                                  size: box.maxHeight >= 560
+                                                      ? 82
+                                                      : 64,
+                                                  radius: 18,
+                                                ),
                                               ),
                                               const SizedBox(width: 16),
                                               Expanded(
@@ -424,17 +428,20 @@ class TiltCover extends StatelessWidget {
     padding: EdgeInsets.only(right: vinyl ? size * .20 : 0),
     child: SizedBox.square(
       dimension: size,
-      child: RecordSleeve(
-        key: ValueKey(track.id),
-        vinyl: vinyl,
-        playing: studio.playing && studio.current?.id == track.id,
-        timeline: studio.timeline,
-        cover: RecordArt(
-          track,
-          backend: studio.backend,
-          online: true,
-          size: size,
-          radius: 0,
+      child: CoverSwipe.forStudio(
+        studio,
+        child: RecordSleeve(
+          key: ValueKey(track.id),
+          vinyl: vinyl,
+          playing: studio.playing && studio.current?.id == track.id,
+          timeline: studio.timeline,
+          cover: RecordArt(
+            track,
+            backend: studio.backend,
+            online: true,
+            size: size,
+            radius: 0,
+          ),
         ),
       ),
     ),

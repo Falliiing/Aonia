@@ -17,6 +17,7 @@ import 'lyric_view.dart';
 import 'search_history_view.dart';
 import 'design.dart';
 import 'cloud_pages.dart';
+import 'cover_swipe.dart';
 import 'feature_layout.dart';
 import 'glass_popover.dart';
 import 'liquid_surface.dart';
@@ -794,7 +795,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
             context,
             expand: true,
             child: KeyedSubtree(
-              key: ValueKey('$mode-${mode == 2 ? 'queue' : track.id}'),
+              key: ValueKey((mode, mode == 1 ? track.id : null)),
               child: switch (mode) {
                 1 => TrackLyrics(
                   studio: studio,
@@ -811,10 +812,13 @@ class _PlayerSheetState extends State<PlayerSheet> {
                     label: touch ? '显示歌词' : null,
                     child: LayoutBuilder(
                       builder: (context, space) => Center(
-                        child: cover(
-                          math.min(
-                            space.maxHeight,
-                            math.min(320, space.maxWidth),
+                        child: CoverSwipe.forStudio(
+                          studio,
+                          child: cover(
+                            math.min(
+                              space.maxHeight,
+                              math.min(320, space.maxWidth),
+                            ),
                           ),
                         ),
                       ),
@@ -899,7 +903,7 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 label: '上一首',
                 icon: CupertinoIcons.backward_end_fill,
                 iconSize: 28,
-                onTap: studio.queue.length < 2 ? null : () => studio.skip(-1),
+                onTap: studio.canSkip(-1) ? () => studio.skip(-1) : null,
               ),
               const SizedBox(width: 20),
               RoundTool(
@@ -912,16 +916,14 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 color: palette(context).surface,
                 size: 54,
                 iconSize: 32,
-                onTap: () => studio.toggle(track, studio.queue),
+                onTap: studio.togglePlayback,
               ),
               const SizedBox(width: 20),
               RoundTool(
                 label: '下一首',
                 icon: CupertinoIcons.forward_end_fill,
                 iconSize: 28,
-                onTap: studio.queue.length < 2 && !studio.privateFm
-                    ? null
-                    : () => studio.skip(1),
+                onTap: studio.canSkip(1) ? () => studio.skip(1) : null,
               ),
             ],
           );
@@ -1000,11 +1002,14 @@ class _PlayerSheetState extends State<PlayerSheet> {
                     : _DesktopPlayerSheet(
                         idle: widget.idle,
                         resizing: widget.resizing,
-                        cover: RecordSleeve(
-                          key: ValueKey(track.id),
-                          playing: studio.playing,
-                          timeline: studio.timeline,
-                          cover: cover(420),
+                        cover: CoverSwipe.forStudio(
+                          studio,
+                          child: RecordSleeve(
+                            key: ValueKey(track.id),
+                            playing: studio.playing,
+                            timeline: studio.timeline,
+                            cover: cover(420),
+                          ),
                         ),
                         title: softSwap(
                           context,

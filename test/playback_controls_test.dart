@@ -1,0 +1,321 @@
+import 'dart:async';
+
+import 'package:aonia/studio/controller.dart';
+import 'package:aonia/studio/system_playback.dart';
+import 'package:aonia/ui/cover_swipe.dart';
+import 'package:aonia/ui/floating_player.dart';
+import 'package:aonia/ui/floating_wire.dart';
+import 'package:aonia/ui/playback_shortcuts.dart';
+import 'package:aonia/ui/sheets.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/studio_fixture.dart';
+import 'widget_test.dart' show keyed, launch, tapKey;
+
+void main() {
+  testWidgets(
+    'phone cover swipes switch tracks without turning over to lyrics',
+    (tester) async {
+      final backend = TestStudio();
+      await launch(tester, backend);
+      await tapKey(tester, 'track-cloud:101');
+      final mini = find.descendant(
+        of: keyed('open-player'),
+        matching: find.byType(CoverSwipe),
+      );
+      await tester.drag(mini, const Offset(-66, 0));
+      await tester.pumpAndSettle();
+      expect(backend.played.last, fixtureTracks[1].id);
+      expect(find.byType(PlayerSheet), findsNothing);
+      await tapKey(tester, 'open-player');
+      Finder cover() => find.descendant(
+        of: keyed('sheet-cover'),
+        matching: find.byType(CoverSwipe),
+      );
+
+      await tester.timedDrag(
+        cover(),
+        const Offset(-24, 0),
+        const Duration(milliseconds: 350),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.played, [fixtureTracks[0].id, fixtureTracks[1].id]);
+      expect(cover(), findsOneWidget);
+
+      await tester.drag(cover(), const Offset(130, 0));
+      await tester.pumpAndSettle();
+      expect(backend.played.last, fixtureTracks[0].id);
+      await tester.drag(cover(), const Offset(-130, 0));
+      await tester.pumpAndSettle();
+      expect(backend.played.last, fixtureTracks[1].id);
+      expect(cover(), findsOneWidget);
+      await tester.tap(cover());
+      await tester.pumpAndSettle();
+      expect(find.text('海岸'), findsOneWidget);
+      expect(backend.played, [
+        for (final i in [0, 1, 0, 1]) fixtureTracks[i].id,
+      ]);
+    },
+  );
+
+  testWidgets('cover feedback respects reduced motion and a second finger', (
+    tester,
+  ) async {
+    final art = GlobalKey();
+    int skips = 0;
+    Future<void> show(bool reduced) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: Center(
+                child: CoverSwipe(
+                  trackId: 'song',
+                  next: () => skips++,
+                  child: SizedBox.square(key: art, dimension: 220),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final cover = find.byType(CoverSwipe);
+    for (final reduced in [false, true]) {
+      await show(reduced);
+      final start = tester.getCenter(find.byKey(art)).dx;
+      final first = await tester.startGesture(tester.getCenter(cover));
+      await first.moveBy(const Offset(-70, 0));
+      await tester.pump();
+      expect(
+        tester.getCenter(find.byKey(art)).dx,
+        reduced ? start : lessThan(start),
+      );
+      final second = await tester.startGesture(tester.getCenter(cover));
+      await first.moveBy(const Offset(-40, 0));
+      await first.up();
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(skips, 0);
+      expect(tester.getCenter(find.byKey(art)).dx, closeTo(start, .01));
+    }
+    await tester.drag(cover, const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(skips, 1);
+  });
+
+  testWidgets(
+    'space reaches playback on workspace and fullscreen but not search',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final backend = TestStudio();
+      await launch(tester, backend, size: const Size(1180, 740));
+      await tapKey(tester, 'track-cloud:101');
+      const space = LogicalKeyboardKey.space;
+      await tester.sendKeyDownEvent(space);
+      await tester.pump();
+      expect(backend.output.calls.last, 'pause');
+      final count = backend.output.calls.length;
+      await tester.sendKeyRepeatEvent(space);
+      await tester.sendKeyUpEvent(space);
+      await tester.pump();
+      expect(backend.output.calls, hasLength(count));
+      await tester.sendKeyEvent(space);
+      await tester.pump();
+      expect(backend.output.calls.last, 'resume');
+
+      await tapKey(tester, 'mini-fullscreen');
+      await tester.sendKeyEvent(space);
+      await tester.pump();
+      expect(backend.output.calls.last, 'pause');
+      await tester.drag(
+        find.byType(CoverSwipe).hitTestable(),
+        const Offset(-130, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.played.last, fixtureTracks[1].id);
+      await tapKey(tester, 'exit-fullscreen');
+
+      await tapKey(tester, 'search');
+      await tester.enterText(keyed('search-input'), 'hello');
+      final beforeTyping = backend.output.calls.length;
+      expect(await tester.sendKeyDownEvent(space, character: ' '), isFalse);
+      await tester.sendKeyUpEvent(space);
+      tester.testTextInput.enterText('hello world');
+      await tester.pump();
+      expect(find.text('hello world'), findsOneWidget);
+      expect(backend.output.calls, hasLength(beforeTyping));
+    },
+  );
+
+  testWidgets('an existing keyboard button wins over the space shortcut', (
+    tester,
+  ) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    int activations = 0, toggles = 0;
+    await tester.pumpWidget(
+      CupertinoApp(
+        builder: (_, child) => PlaybackShortcuts(
+          toggle: () {
+            toggles++;
+            return true;
+          },
+          child: child!,
+        ),
+        home: Center(
+          child: CupertinoButton(
+            focusNode: focus,
+            onPressed: () => activations++,
+            child: const Text('Button'),
+          ),
+        ),
+      ),
+    );
+    focus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(activations, 1);
+    expect(toggles, 0);
+  });
+
+  testWidgets('floating cover sends one checked control per mouse gesture', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: SizedBox(
+            width: 650,
+            height: 350,
+            child: FloatingStage(
+              data: const FloatingState(
+                track: 'song',
+                title: 'Title',
+                next: true,
+              ),
+              control: (action, [index]) => actions.add(action),
+              dock: () {},
+              close: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final cover = keyed('floating-cover');
+    await tester.drag(
+      cover,
+      const Offset(100, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(actions, isEmpty);
+    await tester.drag(
+      cover,
+      const Offset(-100, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(actions, ['next']);
+  });
+
+  test(
+    'Android headset commands use the live player and keep paused transport',
+    () async {
+      final backend = TestStudio(), studio = StudioController(backend);
+      final handler = AndroidTransport()..studio = studio;
+      final bridge = SystemPlayback(studio, handler);
+      addTearDown(() {
+        bridge.dispose();
+        studio.dispose();
+      });
+      await handler.click();
+      expect(backend.played, isEmpty);
+      await studio.play(fixtureTracks.first, fixtureTracks);
+      await handler.click();
+      expect(studio.playing, isFalse);
+      expect(handler.playbackState.value.controls, contains(MediaControl.play));
+      await handler.click();
+      expect(studio.playing, isTrue);
+      await Future.wait([handler.click(), handler.click()]);
+      expect(studio.playing, isTrue);
+      await Future.wait([
+        handler.click(MediaButton.next),
+        handler.click(MediaButton.next),
+      ]);
+      expect(studio.current, fixtureTracks.last);
+      await handler.click(MediaButton.previous);
+      expect(studio.current, fixtureTracks[1]);
+      await studio.play(fixtureTracks.first, [fixtureTracks.first]);
+      await handler.click(MediaButton.next);
+      expect(studio.current, fixtureTracks.first);
+      expect(
+        backend.played.where((id) => id == fixtureTracks.first.id),
+        hasLength(2),
+      );
+    },
+  );
+
+  testWidgets('Windows media commands are distinct and share queue state', (
+    tester,
+  ) async {
+    const channel = WindowsTransport.channel;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final updates = <Map<Object?, Object?>>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'update') updates.add(call.arguments as Map);
+      return null;
+    });
+    final backend = TestStudio(), studio = StudioController(backend);
+    final transport = WindowsTransport(studio);
+    final bridge = SystemPlayback(studio, transport);
+    addTearDown(() {
+      bridge.dispose();
+      transport.dispose();
+      studio.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    Future<void> press(String command) async {
+      final reply = Completer<ByteData?>();
+      unawaited(
+        messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(MethodCall('control', command)),
+          reply.complete,
+        ),
+      );
+      channel.codec.decodeEnvelope((await reply.future)!);
+    }
+
+    await press('toggle');
+    expect(backend.played, isEmpty);
+    await studio.play(fixtureTracks.first, fixtureTracks);
+    await press('pause');
+    await press('pause');
+    expect(studio.playing, isFalse);
+    expect(backend.output.calls.where((call) => call == 'pause'), hasLength(1));
+    await press('play');
+    await press('play');
+    expect(studio.playing, isTrue);
+    expect(
+      backend.output.calls.where((call) => call == 'resume'),
+      hasLength(1),
+    );
+    await press('next');
+    expect(studio.current, fixtureTracks[1]);
+    await press('previous');
+    expect(studio.current, fixtureTracks.first);
+    expect(updates.last, containsPair('next', true));
+    expect(updates.last, containsPair('playing', true));
+  });
+}

@@ -26,6 +26,7 @@ import 'ui/sidebar_chrome.dart';
 import 'ui/listening_shelves_page.dart';
 import 'ui/window_chrome.dart';
 import 'ui/floating_player.dart';
+import 'ui/playback_shortcuts.dart';
 import 'ui/record_widgets.dart';
 import 'ui/sheets.dart';
 import 'ui/social_messages.dart';
@@ -56,6 +57,7 @@ class _AoniaAppState extends State<AoniaApp> {
   final appearance = Appearance();
   late final releases = widget.updates ?? ReleaseUpdates();
   final navigator = GlobalKey<NavigatorState>();
+  final room = GlobalKey<_ListeningRoomState>();
   @override
   void initState() {
     super.initState();
@@ -111,10 +113,19 @@ class _AoniaAppState extends State<AoniaApp> {
             appearance,
             child: DefaultTextStyle(
               style: type(16, color: palette(context).ink),
-              child: WindowChrome(child: child!),
+              child: WindowChrome(
+                child: PlaybackShortcuts(
+                  toggle: () => room.currentState?._togglePlayback() ?? false,
+                  child: child!,
+                ),
+              ),
             ),
           ),
-          home: _ListeningRoom(connect: widget.connect, releases: releases),
+          home: _ListeningRoom(
+            key: room,
+            connect: widget.connect,
+            releases: releases,
+          ),
         ),
       ),
     ),
@@ -122,7 +133,11 @@ class _AoniaAppState extends State<AoniaApp> {
 }
 
 class _ListeningRoom extends StatefulWidget {
-  const _ListeningRoom({required this.connect, required this.releases});
+  const _ListeningRoom({
+    super.key,
+    required this.connect,
+    required this.releases,
+  });
   final ReleaseUpdates releases;
   final Future<StudioBackend> Function() connect;
   @override
@@ -161,6 +176,13 @@ class _ListeningRoomState extends State<_ListeningRoom>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) unawaited(_studio?.flush());
+  }
+
+  bool _togglePlayback() {
+    final studio = _studio;
+    if (studio == null || studio.current == null) return false;
+    unawaited(studio.togglePlayback());
+    return true;
   }
 
   Future<void> _start() async {

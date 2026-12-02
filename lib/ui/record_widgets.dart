@@ -7,6 +7,7 @@ import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
 import 'artist_page.dart';
+import 'cover_swipe.dart';
 import 'queue_modes.dart';
 import 'cloud_art.dart';
 import 'song_tools.dart';
@@ -471,12 +472,15 @@ class MiniPlayer extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.max,
                 children: [
-                  softSwap(
-                    context,
-                    child: _SpinningDisc(
-                      key: ValueKey(current.id),
-                      studio: studio,
-                      track: current,
+                  CoverSwipe.forStudio(
+                    studio,
+                    child: softSwap(
+                      context,
+                      child: _SpinningDisc(
+                        key: ValueKey(current.id),
+                        studio: studio,
+                        track: current,
+                      ),
                     ),
                   ),
                   if (box.maxWidth >= 220) ...[
@@ -630,7 +634,7 @@ class TransportControls extends StatelessWidget {
               size: size,
               iconSize: icon,
               icon: CupertinoIcons.backward_end_fill,
-              onTap: studio.queue.length < 2 ? null : () => studio.skip(-1),
+              onTap: studio.canSkip(-1) ? () => studio.skip(-1) : null,
             ),
           if (fullscreen && !compact) const SizedBox(width: 8),
           RoundTool(
@@ -650,7 +654,7 @@ class TransportControls extends StatelessWidget {
             icon: studio.playing
                 ? CupertinoIcons.pause_fill
                 : CupertinoIcons.play_fill,
-            onTap: () => studio.toggle(studio.current!, studio.queue),
+            onTap: studio.togglePlayback,
           ),
           if (fullscreen && !compact) const SizedBox(width: 8),
           RoundTool(
@@ -658,9 +662,7 @@ class TransportControls extends StatelessWidget {
             size: size,
             iconSize: icon,
             icon: CupertinoIcons.forward_end_fill,
-            onTap: studio.queue.length < 2 && !studio.privateFm
-                ? null
-                : () => studio.skip(1),
+            onTap: studio.canSkip(1) ? () => studio.skip(1) : null,
           ),
         ],
       ),

@@ -15,6 +15,7 @@ import 'floating_layout.dart';
 import 'floating_motion.dart';
 import 'floating_wire.dart';
 import 'liquid_surface.dart';
+import 'playback_shortcuts.dart';
 import 'player_presence.dart';
 import 'sheets.dart';
 import 'water_scene.dart';
@@ -133,7 +134,7 @@ class FloatingBridge {
         if (track == null || message['track'] != track.id) return;
         switch (message['action']) {
           case 'toggle':
-            unawaited(studio.toggle(track, studio.queue));
+            unawaited(studio.togglePlayback());
           case 'next':
             unawaited(studio.skip(1));
           case 'previous':
@@ -192,8 +193,8 @@ class FloatingBridge {
       'art': track?.art,
       'path': _artPath,
       'playing': studio.playing,
-      'previous': studio.queue.length > 1,
-      'next': studio.queue.length > 1 || studio.privateFm,
+      'previous': studio.canSkip(-1),
+      'next': studio.canSkip(1),
       'tint': appearance?.tint.name,
       'finish': appearance?.finish.name,
       'brightness': appearance?.brightness?.name,
@@ -386,7 +387,17 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp>
     child: CupertinoApp(
       debugShowCheckedModeBanner: false,
       title: 'Aonia Player',
-      builder: (context, child) => ThemeTypography(look, child: child!),
+      builder: (context, child) => ThemeTypography(
+        look,
+        child: PlaybackShortcuts(
+          toggle: () {
+            if (data.track.isEmpty) return false;
+            control('toggle');
+            return true;
+          },
+          child: child!,
+        ),
+      ),
       theme: CupertinoThemeData(brightness: look.brightness),
       home: FloatingStage(
         data: data,
@@ -451,6 +462,8 @@ class FloatingStage extends StatelessWidget {
       )!;
       final edgeBottom = Color.lerp(colors.surface, colors.accent, .045)!;
       _syncPlayerEdge(edgeTop, edgeBottom);
+      final previous = data.previous ? () => control('previous') : null;
+      final next = data.next ? () => control('next') : null;
       return DefaultTextStyle(
         style: type(16, color: colors.ink),
         child: Stack(
@@ -491,13 +504,15 @@ class FloatingStage extends StatelessWidget {
                   playing: data.playing,
                   position: data.position,
                   loaded: data.loaded,
+                  previous: previous,
+                  next: next,
                   onSeek: (index) => control('seek', index),
                   controls: (transport) => FloatingChrome(
                     transport: transport,
                     idle: idle,
                     playing: data.playing,
-                    previous: data.previous ? () => control('previous') : null,
-                    next: data.next ? () => control('next') : null,
+                    previous: previous,
+                    next: next,
                     toggle: data.track.isEmpty ? null : () => control('toggle'),
                     drag: () => windowChannel.invokeMethod('drag'),
                     resize: () => windowChannel.invokeMethod('resize'),

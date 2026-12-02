@@ -381,7 +381,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   if (tray_ && tray_->Handle(message, wparam, lparam)) return 0;
-  if (taskbar_player_ && taskbar_player_->Handle(message, wparam, lparam)) return 0;
+  if (taskbar_player_ && taskbar_player_->Handle(message, wparam, lparam)) {
+    return message == WM_APPCOMMAND ? TRUE : 0;
+  }
   if (player_parent_) {
     if (message == WM_NCCALCSIZE) return 0;
     if (message == WM_NCHITTEST) return PlayerResizeEdge(hwnd, lparam);

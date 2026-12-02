@@ -23,6 +23,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "recognition.cpp"
   "playback_capture.cpp"
+  "media_session.cpp"
   "taskbar_player.cpp"
   "tray_icon.cpp"
   "main.cpp"
@@ -57,6 +58,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_include_directories(${BINARY_NAME} SYSTEM PRIVATE "${aonia_webview_sdk_SOURCE_DIR}/build/native/include")
 target_link_libraries(${BINARY_NAME} PRIVATE "${aonia_webview_sdk_SOURCE_DIR}/build/native/x64/WebView2LoaderStatic.lib" shlwapi.lib version.lib oleaut32.lib)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "crypt32.lib" "comctl32.lib" "shell32.lib" "gdiplus.lib" "ole32.lib" "uuid.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE runtimeobject.lib)
 target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 

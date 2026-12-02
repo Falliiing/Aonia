@@ -282,6 +282,8 @@ class StudioController extends ChangeNotifier {
   Future<void> _commands = Future.value(), _writes = Future.value();
   bool get playing => phase == PlaybackPhase.playing;
   bool get switchingTrack => _switching;
+  Future<void> togglePlayback() => _command(() => _setPlaying(!playing));
+
   Future<void> setSystemPlaying(bool wantPlay) =>
       _command(() => _setPlaying(wantPlay));
 
@@ -782,7 +784,17 @@ class StudioController extends ChangeNotifier {
     });
   }
 
-  Future<void> skip(int direction) => _advance(direction.sign);
+  bool canSkip(int direction) {
+    final track = current;
+    if (track == null || direction == 0) return false;
+    if (!privateFm) return queue.length > 1;
+    return direction > 0 || queue.indexWhere((item) => item.id == track.id) > 0;
+  }
+
+  Future<void> skip(int direction) async {
+    if (canSkip(direction)) await _advance(direction.sign);
+  }
+
   Future<void> seek(Duration target) => _command(() => _seek(target));
 
   Future<void> _seek(Duration target, {bool report = true}) async {

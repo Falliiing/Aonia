@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../studio/lyrics.dart';
+import 'cover_swipe.dart';
 import 'design.dart';
 import 'lyric_view.dart';
 import 'record_sleeve.dart';
@@ -141,6 +142,8 @@ class FloatingLayout extends StatelessWidget {
     this.playing = false,
     this.position = Duration.zero,
     this.onSeek,
+    this.previous,
+    this.next,
     this.chrome = true,
     this.idle = false,
     this.nativeMoving = false,
@@ -154,6 +157,7 @@ class FloatingLayout extends StatelessWidget {
   final Duration position;
   final Widget Function(Rect transport)? controls;
   final ValueChanged<int>? onSeek;
+  final VoidCallback? previous, next;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -190,7 +194,10 @@ class FloatingLayout extends StatelessWidget {
           cell(
             'float-cover-cell',
             frame.cover,
-            RepaintBoundary(
+            CoverSwipe(
+              trackId: trackId,
+              previous: previous,
+              next: next,
               child: RecordSleeve(
                 key: ValueKey(trackId),
                 coverKey: const ValueKey('floating-cover'),
