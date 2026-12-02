@@ -21,6 +21,22 @@ import 'window_chrome.dart';
 
 const _windowCorner = 36;
 
+// Cached edge gradient colors handed to the native anti-aliasing overlay.
+int _edgeTop = -1, _edgeBottom = -1;
+int _argb(Color c) =>
+    (c.a * 255.0).round() << 24 |
+    (c.r * 255.0).round() << 16 |
+    (c.g * 255.0).round() << 8 |
+    (c.b * 255.0).round();
+
+void _syncPlayerEdge(Color topLeft, Color bottomRight) {
+  final tl = _argb(topLeft), br = _argb(bottomRight);
+  if (tl == _edgeTop && br == _edgeBottom) return;
+  _edgeTop = tl;
+  _edgeBottom = br;
+  windowChannel.invokeMethod('playerEdge', [tl, br]).ignore();
+}
+
 class FloatingBridge {
   FloatingBridge._(this.studio, this.appearance, this.navigator, this.scene);
   final StudioController studio;
@@ -402,6 +418,13 @@ class FloatingStage extends StatelessWidget {
           : backgroundUrl != null
           ? NetworkImage(backgroundUrl, headers: cloudImageHeaders)
           : null;
+      final edgeTop = Color.lerp(
+        colors.surface,
+        colors.accent,
+        colors.dark ? .15 : .07,
+      )!;
+      final edgeBottom = Color.lerp(colors.surface, colors.accent, .045)!;
+      _syncPlayerEdge(edgeTop, edgeBottom);
       return DefaultTextStyle(
         style: type(16, color: colors.ink),
         child: Stack(
@@ -413,15 +436,7 @@ class FloatingStage extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [
-                    Color.lerp(
-                      colors.surface,
-                      colors.accent,
-                      colors.dark ? .15 : .07,
-                    )!,
-                    colors.paper,
-                    Color.lerp(colors.surface, colors.accent, .045)!,
-                  ],
+                  colors: [edgeTop, colors.paper, edgeBottom],
                 ),
               ),
             ),
