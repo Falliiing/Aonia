@@ -28,6 +28,8 @@ class FlutterWindow : public Win32Window {
 
  private:
   void UpdatePlayerRegion(HWND window);
+  void PaintPlayerOverlay(HWND window);
+  void TrackPlayerOverlay(HWND window);
 
   // The project to run.
   flutter::DartProject project_;
@@ -35,6 +37,16 @@ class FlutterWindow : public Win32Window {
   int player_corner_dip_ = 0;
   SIZE region_size_{};
   int region_radius_ = -1;
+
+  // Anti-aliased corner overlay: a layered, click-through window that hovers
+  // over the player and paints the outer ~1px of the rounded-corner edge with
+  // per-pixel alpha. SetWindowRgn (inset by 1px) provides the hard shape; this
+  // overlay supplies the smooth edge the 1-bit region cannot produce.
+  HWND overlay_ = nullptr;
+  SIZE overlay_size_{};
+  int overlay_radius_ = -1;
+  uint32_t overlay_tl_ = 0xfff5f5f7, overlay_br_ = 0xfff5f5f7;
+  bool overlay_colors_dirty_ = false;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
