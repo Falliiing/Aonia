@@ -15,6 +15,7 @@ import 'ui/appearance_page.dart';
 import 'ui/release_settings.dart';
 import 'updates/releases.dart';
 import 'ui/design.dart';
+import 'ui/design_mode.dart';
 import 'ui/feature_layout.dart';
 import 'ui/frosted.dart';
 import 'ui/glass_nav.dart';
@@ -59,6 +60,7 @@ class _AoniaAppState extends State<AoniaApp> {
   void initState() {
     super.initState();
     unawaited(appearance.restore());
+    if (designPreview) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted ||
           await releases.check() != UpdateStatus.available ||
@@ -90,7 +92,7 @@ class _AoniaAppState extends State<AoniaApp> {
         listenable: appearance,
         builder: (_, _) => CupertinoApp(
           navigatorKey: navigator,
-          title: 'Aonia',
+          title: designPreview ? 'Aonia · 视觉预览' : 'Aonia',
           scrollBehavior: const StudioScrollBehavior(),
           debugShowCheckedModeBanner: false,
           localizationsDelegates: GlobalCupertinoLocalizations.delegates,
@@ -285,14 +287,14 @@ class _ListeningRoomState extends State<_ListeningRoom>
                       final navIndex = destinations.indexOf(_page);
                       final contentLeft =
                           math.min(
-                            railWidth + 28,
+                            railWidth + 20,
                             math.max(0.0, size.width - 322),
                           ) *
                           morph;
                       final navRect = Rect.lerp(
                         Rect.fromCenter(
                           center: Offset(size.width / 2, size.height - 48),
-                          width: math.min(size.width - 40, 372),
+                          width: math.max(0, math.min(size.width - 32, 372)),
                           height: 88,
                         ),
                         Rect.fromLTWH(20, railTop, railWidth - 16, railHeight),
@@ -313,123 +315,25 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                   padding: EdgeInsets.only(left: contentLeft),
                                   child: Column(
                                     children: [
-                                      Padding(
-                                        padding: EdgeInsets.fromLTRB(
-                                          side,
-                                          12,
-                                          side,
-                                          6,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: desktopItems && ready
-                                                  ? Opacity(
-                                                      opacity: morph,
-                                                      child: Row(
-                                                        children: [
-                                                          if (_collection !=
-                                                              null)
-                                                            RoundTool(
-                                                              label: '返回',
-                                                              icon: CupertinoIcons
-                                                                  .chevron_back,
-                                                              onTap: () =>
-                                                                  _select(
-                                                                    _page,
-                                                                  ),
-                                                            ),
-                                                          Expanded(
-                                                            child: softSwap(
-                                                              context,
-                                                              alignment: Alignment
-                                                                  .centerLeft,
-                                                              child: Semantics(
-                                                                key: ValueKey(
-                                                                  _collection !=
-                                                                          null
-                                                                      ? 'playlist-title'
-                                                                      : _page
-                                                                            .name,
-                                                                ),
-                                                                header: true,
-                                                                child: Text(
-                                                                  _collection !=
-                                                                          null
-                                                                      ? '歌单'
-                                                                      : switch (_page) {
-                                                                          RoomDestination
-                                                                              .inbox =>
-                                                                            '消息',
-                                                                          RoomDestination
-                                                                              .profile =>
-                                                                            '我的主页',
-                                                                          _ =>
-                                                                            _page.label,
-                                                                        },
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                  style: type(
-                                                                    28,
-                                                                    weight:
-                                                                        FontWeight
-                                                                            .w700,
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    )
-                                                  : const SizedBox.shrink(),
-                                            ),
-                                            if (morph > 0)
-                                              Opacity(
-                                                opacity: morph,
-                                                child: RoundTool(
-                                                  key: const ValueKey(
-                                                    'desktop-inbox',
-                                                  ),
-                                                  label: '私信与朋友圈',
-                                                  icon: CupertinoIcons
-                                                      .bubble_left_bubble_right,
-                                                  onTap: ready
-                                                      ? () => _select(
-                                                          RoomDestination.inbox,
-                                                        )
-                                                      : null,
-                                                ),
-                                              ),
-                                            RoundTool(
-                                              key: const ValueKey(
-                                                'app-settings',
-                                              ),
-                                              label: '设置',
-                                              icon: CupertinoIcons
-                                                  .slider_horizontal_3,
-                                              fill: colors.surface,
-                                              onTap: () => _push(
-                                                AppearancePage(studio: studio),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            RoundTool(
-                                              key: const ValueKey('search'),
-                                              label: '搜索',
-                                              icon: CupertinoIcons.search,
-                                              fill: colors.ink,
-                                              color: colors.surface,
-                                              onTap: ready
-                                                  ? () => _select(
-                                                      RoomDestination.search,
-                                                      focusSearch: true,
-                                                    )
-                                                  : null,
-                                            ),
-                                          ],
+                                      _WorkspaceToolbar(
+                                        inset: side,
+                                        page: _page,
+                                        desktop: desktopItems,
+                                        brandInCaption: brandInCaption,
+                                        playlist: _collection != null,
+                                        back: () => _select(_page),
+                                        inbox: ready
+                                            ? () =>
+                                                  _select(RoomDestination.inbox)
+                                            : null,
+                                        search: ready
+                                            ? () => _select(
+                                                RoomDestination.search,
+                                                focusSearch: true,
+                                              )
+                                            : null,
+                                        settings: () => _push(
+                                          AppearancePage(studio: studio),
                                         ),
                                       ),
                                       Expanded(
@@ -687,11 +591,13 @@ class _ListeningRoomState extends State<_ListeningRoom>
                                     ),
                             ),
                           ),
-                          if (!brandInCaption)
+                          if (!brandInCaption && desktopItems)
                             const Positioned(
                               left: 18,
                               top: 14,
-                              child: IgnorePointer(child: WindowBrand()),
+                              child: IgnorePointer(
+                                child: WindowBrand(compact: true),
+                              ),
                             ),
                           if (ready)
                             Positioned.fromRect(
@@ -720,6 +626,116 @@ class _ListeningRoomState extends State<_ListeningRoom>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceToolbar extends StatelessWidget {
+  const _WorkspaceToolbar({
+    required this.inset,
+    required this.page,
+    required this.desktop,
+    required this.brandInCaption,
+    required this.playlist,
+    required this.back,
+    required this.inbox,
+    required this.search,
+    required this.settings,
+  });
+
+  final double inset;
+  final RoomDestination page;
+  final bool desktop, brandInCaption, playlist;
+  final VoidCallback back, settings;
+  final VoidCallback? inbox, search;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette(context);
+    final title = playlist
+        ? '歌单'
+        : switch (page) {
+            RoomDestination.inbox => '消息',
+            RoomDestination.profile => '我的主页',
+            _ => page.label,
+          };
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        desktop ? 13 : 7,
+        inset,
+        desktop ? 10 : 4,
+      ),
+      child: Row(
+        children: [
+          if (desktop && playlist)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: RoundTool(
+                label: '返回',
+                icon: CupertinoIcons.chevron_back,
+                onTap: back,
+              ),
+            ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: desktop
+                  ? softSwap(
+                      context,
+                      alignment: Alignment.centerLeft,
+                      child: Semantics(
+                        key: ValueKey(playlist ? 'playlist-title' : page.name),
+                        header: true,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: type(28, weight: FontWeight.w700),
+                        ),
+                      ),
+                    )
+                  : brandInCaption
+                  ? const SizedBox.shrink()
+                  : const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: WindowBrand(),
+                    ),
+            ),
+          ),
+          if (desktop)
+            RoundTool(
+              key: const ValueKey('desktop-inbox'),
+              label: '私信与朋友圈',
+              icon: CupertinoIcons.bubble_left_bubble_right,
+              color: page == RoomDestination.inbox
+                  ? colors.lyricInk
+                  : colors.muted,
+              onTap: inbox,
+            ),
+          RoundTool(
+            key: const ValueKey('app-settings'),
+            label: '设置',
+            icon: CupertinoIcons.slider_horizontal_3,
+            color: colors.muted,
+            onTap: settings,
+          ),
+          const SizedBox(width: 5),
+          RoundTool(
+            key: const ValueKey('search'),
+            label: '搜索',
+            icon: CupertinoIcons.search,
+            fill: page == RoomDestination.search
+                ? colors.accentWash
+                : colors.ink.withValues(alpha: .065),
+            color: page == RoomDestination.search
+                ? colors.lyricInk
+                : colors.ink,
+            onTap: search,
+          ),
+        ],
       ),
     );
   }

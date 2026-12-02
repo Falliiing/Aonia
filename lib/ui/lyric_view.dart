@@ -4,7 +4,13 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
+import 'package:flutter/rendering.dart'
+    show
+        PaintingContext,
+        RenderProxyBox,
+        ScrollCacheExtent,
+        ScrollDirection,
+        ShaderMaskLayer;
 
 import '../studio/controller.dart';
 import '../studio/lyrics.dart';
@@ -176,6 +182,11 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
     final colors = palette(context);
     final density = widget.density;
     final compact = density == LyricDensity.compact;
+    final emphasisInk = Color.lerp(
+      colors.lyricInk,
+      colors.ink,
+      colors.dark ? .10 : .19,
+    )!;
     final inset = compact ? 2.0 : 10.0, textInset = compact ? 7.0 : 5.0;
     final defaults = DefaultTextStyle.of(context);
     final style = defaults.style
@@ -254,7 +265,8 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
               curve: cleanEase,
               duration: motionTime(context, 350),
               builder: (_, depth, child) {
-                final sigma = depth * depth * (compact ? .19 : .28);
+                final defocus = math.max(0.0, depth - .70);
+                final sigma = defocus * defocus * (compact ? .23 : .33);
                 return Opacity(
                   opacity: 1 - .93 * (depth / 5),
                   child: ImageFiltered(
@@ -302,13 +314,19 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
                   duration: motionTime(context, 220),
                   curve: stateEase,
                   style: style.copyWith(
-                    color: selected ? colors.lyricInk : colors.muted,
+                    color: selected ? emphasisInk : colors.muted,
                     shadows: [
                       Shadow(
                         color: colors.accent.withValues(
-                          alpha: selected && !colors.high ? .32 : 0,
+                          alpha: selected && !colors.high ? .25 : 0,
                         ),
-                        blurRadius: 8,
+                        blurRadius: 7,
+                      ),
+                      Shadow(
+                        color: colors.accent.withValues(
+                          alpha: selected && !colors.high ? .21 : 0,
+                        ),
+                        blurRadius: 19,
                       ),
                     ],
                   ),
@@ -394,7 +412,18 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            score,
+            TweenAnimationBuilder<double>(
+              tween: Tween(
+                end: colors.high || browsing || viewport.height < 210
+                    ? 0.0
+                    : 1.0,
+              ),
+              duration: motionTime(context, 260),
+              curve: cleanEase,
+              child: score,
+              builder: (_, amount, child) =>
+                  _ScoreEdgeFade(strength: amount, child: child!),
+            ),
             Positioned(
               right: 6,
               bottom: 4,

@@ -48,21 +48,25 @@ class NavLens extends CustomPainter {
       );
       canvas.drawShadow(
         path,
-        const Color(0xff202334).withValues(alpha: rail ? .26 : .34),
-        rail ? 9 : 4,
+        const Color(0xff202334).withValues(alpha: rail ? .16 : .20),
+        rail ? 6 : 3,
         true,
       );
       if (rail) {
         canvas.drawPath(
           path,
           Paint()
-            ..color = const Color(0x44203149)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+            ..color = const Color(0x22203149)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
         );
       }
       canvas.restore();
     }
+    final fill = colors.surface.withValues(
+      alpha: colors.dark ? (rail ? .48 : .43) : (rail ? .46 : .58),
+    );
     if (!colors.high && pixels != null && program != null) {
+      canvas.drawRRect(capsule, Paint()..color = fill);
       final sampleOrigin =
           origin ??
           (rail ? NavGeometry.rail(width) : frame.lens).topLeft +
@@ -84,7 +88,7 @@ class NavLens extends CustomPainter {
         Paint()
           ..color = colors.high
               ? (rail ? colors.surface : colors.accentWash)
-              : colors.surface.withValues(alpha: rail ? .075 : .18),
+              : fill,
       );
     }
     if (!colors.high) {
@@ -121,10 +125,10 @@ class NavLens extends CustomPainter {
                   rail ? colors.ink : colors.accent,
                 ]
               : [
-                  white.withValues(alpha: rail ? .83 : .97),
-                  white.withValues(alpha: rail ? .16 : .36),
-                  colors.ink.withValues(alpha: rail ? .12 : .21),
-                  white.withValues(alpha: rail ? .62 : .89),
+                  white.withValues(alpha: colors.dark ? .44 : .90),
+                  white.withValues(alpha: rail ? .14 : .28),
+                  colors.ink.withValues(alpha: rail ? .08 : .12),
+                  white.withValues(alpha: colors.dark ? .22 : .64),
                 ],
         ).createShader(rect),
     );

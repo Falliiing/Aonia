@@ -38,11 +38,13 @@ class FloatingState {
     this.finish,
     this.brightness,
     this.loaded = false,
+    this.position = Duration.zero,
   });
   final String track, title, artist;
   final String? art, path, tint, finish, brightness;
   final List<LyricLine> lines;
   final int active;
+  final Duration position;
   final bool playing, previous, next, loaded;
 
   FloatingState merge(PlayerPacket message) {
@@ -68,11 +70,18 @@ class FloatingState {
     final activeLine = index is int && index >= 0 && index < document.length
         ? index
         : -1;
-    if (cursor && activeLine == active) return this;
+    final timestamp = message['position'];
+    final nextPosition = timestamp is int && timestamp >= 0
+        ? Duration(milliseconds: timestamp)
+        : id == track
+        ? position
+        : Duration.zero;
+    if (cursor && activeLine == active && nextPosition == position) return this;
     return FloatingState(
       track: id,
       lines: document,
       active: activeLine,
+      position: nextPosition,
       title: cursor ? title : message['title'] as String? ?? '',
       artist: cursor ? artist : message['artist'] as String? ?? '',
       art: cursor ? art : message['art'] as String?,

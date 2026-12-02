@@ -77,6 +77,65 @@ class _ScoreRows extends SliverChildBuilderDelegate {
   ) => map.starts.last;
 }
 
+class _ScoreEdgeFade extends SingleChildRenderObjectWidget {
+  const _ScoreEdgeFade({required this.strength, required super.child});
+
+  final double strength;
+
+  @override
+  _RenderScoreEdgeFade createRenderObject(BuildContext context) =>
+      _RenderScoreEdgeFade(strength);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderScoreEdgeFade renderObject,
+  ) {
+    renderObject.strength = strength;
+  }
+}
+
+class _RenderScoreEdgeFade extends RenderProxyBox {
+  _RenderScoreEdgeFade(this._strength);
+
+  double _strength;
+
+  set strength(double value) {
+    if (_strength == value) return;
+    final wasComposited = alwaysNeedsCompositing;
+    _strength = value;
+    if (alwaysNeedsCompositing != wasComposited) {
+      markNeedsCompositingBitsUpdate();
+    }
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null && _strength > 0;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!alwaysNeedsCompositing || size.isEmpty) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final edge = white.withValues(alpha: 1 - _strength);
+    final fraction = math.min(.12, 42 / size.height);
+    final mask = (layer as ShaderMaskLayer? ?? ShaderMaskLayer())
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [edge, white, white, edge],
+        stops: [0, fraction, 1 - fraction, 1],
+      ).createShader(Offset.zero & size)
+      ..maskRect = offset & size
+      ..blendMode = BlendMode.dstIn;
+    layer = mask;
+    context.pushLayer(mask, super.paint, offset);
+  }
+}
+
 class _ScoreGlide extends BallisticScrollActivity {
   _ScoreGlide(
     ScrollActivityDelegate delegate,
@@ -91,7 +150,8 @@ class _ScoreGlide extends BallisticScrollActivity {
   @override
   void applyNewDimensions() {
     final position = delegate as ScrollPosition;
-    if (target < position.minScrollExtent || target > position.maxScrollExtent) {
+    if (target < position.minScrollExtent ||
+        target > position.maxScrollExtent) {
       delegate.goIdle();
     }
   }

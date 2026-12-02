@@ -4,8 +4,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../studio/lyrics.dart';
 import 'design.dart';
-import 'floating_motion.dart';
 import 'lyric_view.dart';
+import 'record_sleeve.dart';
 
 enum _Composition { caption, sleeve, ribbon, spread }
 
@@ -138,16 +138,20 @@ class FloatingLayout extends StatelessWidget {
     required this.lines,
     required this.active,
     this.loaded = true,
+    this.playing = false,
+    this.position = Duration.zero,
     this.onSeek,
     this.chrome = true,
     this.idle = false,
+    this.nativeMoving = false,
     this.controls,
   });
   final String trackId, title, artist;
   final Widget cover;
   final List<LyricLine> lines;
   final int active;
-  final bool chrome, loaded, idle;
+  final bool chrome, loaded, idle, playing, nativeMoving;
+  final Duration position;
   final Widget Function(Rect transport)? controls;
   final ValueChanged<int>? onSeek;
 
@@ -171,7 +175,7 @@ class FloatingLayout extends StatelessWidget {
           AnimatedPositioned.fromRect(
             key: ValueKey(id),
             rect: rect,
-            duration: motionTime(context, 320),
+            duration: nativeMoving ? Duration.zero : motionTime(context, 260),
             curve: stateEase,
             child: child,
           );
@@ -187,9 +191,12 @@ class FloatingLayout extends StatelessWidget {
             'float-cover-cell',
             frame.cover,
             RepaintBoundary(
-              child: FloatingSleeve(
+              child: RecordSleeve(
+                key: ValueKey(trackId),
+                coverKey: const ValueKey('floating-cover'),
                 cover: cover,
-                edge: frame.cover.width,
+                playing: playing,
+                position: position,
                 vinyl: !caption && !ribbon,
               ),
             ),

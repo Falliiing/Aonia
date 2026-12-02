@@ -296,205 +296,223 @@ class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
               slivers: [
                 GlassRefresh(onRefresh: busy ? () async {} : refresh),
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(side, 12, side, 0),
-                  sliver: SliverList.list(
-                    children: [
-                      LayoutBuilder(
-                        builder: (context, box) {
-                          final edge = box.maxWidth >= 540 ? 144.0 : 88.0;
-                          return Row(
-                            children: [
-                              SocialImage(
-                                list.cover ?? widget.playlist.cover,
-                                size: edge,
-                                person: false,
-                                radius: 23,
-                              ),
-                              const SizedBox(width: 18),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: EdgeInsets.fromLTRB(side, 7, side, 0),
+                  sliver: SliverLayoutBuilder(
+                    builder: (context, constraints) => SliverList.list(
+                      children: [
+                        LayoutBuilder(
+                          builder: (context, box) {
+                            final wide = box.maxWidth >= 540;
+                            final edge = wide ? 132.0 : 88.0;
+                            final cover = SocialImage(
+                              list.cover ?? widget.playlist.cover,
+                              size: edge,
+                              person: false,
+                              radius: 20,
+                            );
+                            final info = Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  list.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: type(
+                                    wide ? 26 : 20,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  [
+                                    ?owner,
+                                    '${list.count > 0 ? list.count : songs.length} 首',
+                                  ].join('  ·  '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: type(13, color: colors.muted),
+                                ),
+                                const SizedBox(height: 7),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      list.name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: type(
-                                        box.maxWidth >= 540 ? 28 : 21,
-                                        weight: FontWeight.w700,
+                                    RoundTool(
+                                      key: const ValueKey('playlist-play'),
+                                      label: '播放歌单',
+                                      icon: CupertinoIcons.play_fill,
+                                      fill: colors.ink,
+                                      color: colors.paper,
+                                      size: 39,
+                                      iconSize: 16,
+                                      onTap: songs.isEmpty
+                                          ? null
+                                          : () =>
+                                                studio.play(queue.first, queue),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Builder(
+                                      builder: (button) => RoundTool(
+                                        key: const ValueKey('playlist-more'),
+                                        label: '歌单操作',
+                                        icon: CupertinoIcons.ellipsis,
+                                        color: colors.muted,
+                                        size: 39,
+                                        onTap: busy
+                                            ? null
+                                            : () => more(
+                                                anchorRect(button),
+                                                list,
+                                                uid,
+                                              ),
                                       ),
                                     ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      [
-                                        ?owner,
-                                        '${list.count > 0 ? list.count : songs.length} 首',
-                                      ].join('  ·  '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: type(14, color: colors.muted),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        RoundTool(
-                                          key: const ValueKey('playlist-play'),
-                                          label: '播放歌单',
-                                          icon: CupertinoIcons.play_fill,
-                                          fill: colors.accent,
-                                          color: colors.surface,
-                                          size: 40,
-                                          iconSize: 18,
-                                          onTap: songs.isEmpty
-                                              ? null
-                                              : () => studio.play(
-                                                  queue.first,
-                                                  queue,
-                                                ),
+                                    if (!wide) ...[
+                                      const SizedBox(width: 5),
+                                      Builder(
+                                        builder: (button) => RoundTool(
+                                          key: const ValueKey('playlist-sort'),
+                                          label:
+                                              '排序：${order.label}，${descending ? '倒序' : '正序'}',
+                                          icon: descending
+                                              ? CupertinoIcons.sort_down
+                                              : CupertinoIcons.sort_up,
+                                          color: colors.muted,
+                                          size: 39,
+                                          onTap: () => sortTracks(button),
                                         ),
-                                        const SizedBox(width: 8),
-                                        Builder(
-                                          builder: (button) => RoundTool(
-                                            key: const ValueKey(
-                                              'playlist-more',
-                                            ),
-                                            label: '歌单操作',
-                                            icon: CupertinoIcons.ellipsis,
-                                            fill: colors.surface,
-                                            size: 40,
-                                            onTap: busy
-                                                ? null
-                                                : () => more(
-                                                    anchorRect(button),
-                                                    list,
-                                                    uid,
-                                                  ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ],
+                                ),
+                              ],
+                            );
+                            return Container(
+                              padding: const EdgeInsets.all(13),
+                              decoration: BoxDecoration(
+                                color: colors.surface.withValues(
+                                  alpha: colors.dark ? .31 : .61,
+                                ),
+                                border: Border.all(color: colors.rule),
+                                borderRadius: BorderRadius.circular(23),
+                              ),
+                              child: Row(
+                                children: [
+                                  cover,
+                                  SizedBox(width: wide ? 18 : 13),
+                                  Expanded(child: info),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                        SizedBox(
+                          height: constraints.crossAxisExtent >= 540 ? 18 : 12,
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SearchControl(
+                                id: 'playlist-search',
+                                hint: '在歌单中搜索',
+                                controller: search,
+                                onChanged: (value) => setState(
+                                  () => query = value.trim().toLowerCase(),
+                                ),
+                              ),
+                            ),
+                            if (constraints.crossAxisExtent >= 540) ...[
+                              const SizedBox(width: 8),
+                              Builder(
+                                builder: (button) => RoundTool(
+                                  key: const ValueKey('playlist-sort'),
+                                  label:
+                                      '排序：${order.label}，${descending ? '倒序' : '正序'}',
+                                  icon: descending
+                                      ? CupertinoIcons.sort_down
+                                      : CupertinoIcons.sort_up,
+                                  color: colors.muted,
+                                  onTap: () => sortTracks(button),
                                 ),
                               ),
                             ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SearchControl(
-                              id: 'playlist-search',
-                              hint: '在歌单中搜索',
-                              controller: search,
-                              onChanged: (value) => setState(
-                                () => query = value.trim().toLowerCase(),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Builder(
-                            builder: (button) => RoundTool(
-                              key: const ValueKey('playlist-sort'),
-                              label:
-                                  '排序：${order.label}，${descending ? '倒序' : '正序'}',
-                              icon: descending
-                                  ? CupertinoIcons.sort_down
-                                  : CupertinoIcons.sort_up,
-                              onTap: () async {
-                                final choice = await chooseSort(
-                                  context,
-                                  anchorRect(button),
-                                  title: '曲目排序',
-                                  field: order,
-                                  descending: descending,
-                                  labels: {
-                                    for (final item in _SongOrder.values)
-                                      item: item.label,
-                                  },
-                                );
-                                if (choice != null && mounted) {
-                                  setState(() {
-                                    order = choice.$1;
-                                    descending = choice.$2;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      reveal(
-                        context,
-                        !editing
-                            ? null
-                            : Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 4,
-                                children: [
-                                  RoundTool(
-                                    label: '选择所有可见歌曲',
-                                    icon: CupertinoIcons.checkmark_circle,
-                                    onTap: busy
-                                        ? null
-                                        : () => setState(() {
-                                            final ids = visible.map(
-                                              (song) => song.id,
-                                            );
-                                            if (ids.every(selected.contains)) {
-                                              selected.removeAll(ids);
-                                            } else {
-                                              selected.addAll(ids);
-                                            }
-                                          }),
-                                  ),
-                                  Text(
-                                    '已选 ${selected.length}',
-                                    style: mono(13),
-                                  ),
-                                  RoundTool(
-                                    key: const ValueKey('batch-download'),
-                                    label: '批量下载',
-                                    icon: CupertinoIcons.arrow_down_circle,
-                                    onTap: busy || selected.isEmpty
-                                        ? null
-                                        : () => batch(false, list, songs, uid),
-                                  ),
-                                  if (list.writableBy(uid))
+                          ],
+                        ),
+                        reveal(
+                          context,
+                          !editing
+                              ? null
+                              : Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 4,
+                                  children: [
                                     RoundTool(
-                                      key: const ValueKey('batch-remove'),
-                                      label: '从歌单移除所选歌曲',
-                                      icon: CupertinoIcons.trash,
-                                      color: colors.error,
+                                      label: '选择所有可见歌曲',
+                                      icon: CupertinoIcons.checkmark_circle,
+                                      onTap: busy
+                                          ? null
+                                          : () => setState(() {
+                                              final ids = visible.map(
+                                                (song) => song.id,
+                                              );
+                                              if (ids.every(
+                                                selected.contains,
+                                              )) {
+                                                selected.removeAll(ids);
+                                              } else {
+                                                selected.addAll(ids);
+                                              }
+                                            }),
+                                    ),
+                                    Text(
+                                      '已选 ${selected.length}',
+                                      style: mono(13),
+                                    ),
+                                    RoundTool(
+                                      key: const ValueKey('batch-download'),
+                                      label: '批量下载',
+                                      icon: CupertinoIcons.arrow_down_circle,
                                       onTap: busy || selected.isEmpty
                                           ? null
-                                          : () => batch(true, list, songs, uid),
+                                          : () =>
+                                                batch(false, list, songs, uid),
                                     ),
-                                  RoundTool(
-                                    label: '结束编辑',
-                                    icon: CupertinoIcons.xmark,
-                                    onTap: busy
-                                        ? null
-                                        : () => setState(() {
-                                            editing = false;
-                                            selected.clear();
-                                          }),
-                                  ),
-                                ],
-                              ),
-                      ),
-                      reveal(
-                        context,
-                        message.isEmpty
-                            ? null
-                            : Text(
-                                message,
-                                style: type(14, color: colors.muted),
-                              ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
+                                    if (list.writableBy(uid))
+                                      RoundTool(
+                                        key: const ValueKey('batch-remove'),
+                                        label: '从歌单移除所选歌曲',
+                                        icon: CupertinoIcons.trash,
+                                        color: colors.error,
+                                        onTap: busy || selected.isEmpty
+                                            ? null
+                                            : () =>
+                                                  batch(true, list, songs, uid),
+                                      ),
+                                    RoundTool(
+                                      label: '结束编辑',
+                                      icon: CupertinoIcons.xmark,
+                                      onTap: busy
+                                          ? null
+                                          : () => setState(() {
+                                              editing = false;
+                                              selected.clear();
+                                            }),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                        reveal(
+                          context,
+                          message.isEmpty
+                              ? null
+                              : Text(
+                                  message,
+                                  style: type(14, color: colors.muted),
+                                ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
                   ),
                 ),
                 SliverPadding(
@@ -595,4 +613,20 @@ class _SocialPlaylistPageState extends State<SocialPlaylistPage> {
       );
     },
   );
+
+  Future<void> sortTracks(BuildContext button) async {
+    final choice = await chooseSort(
+      context,
+      anchorRect(button),
+      title: '曲目排序',
+      field: order,
+      descending: descending,
+      labels: {for (final item in _SongOrder.values) item: item.label},
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      order = choice.$1;
+      descending = choice.$2;
+    });
+  }
 }

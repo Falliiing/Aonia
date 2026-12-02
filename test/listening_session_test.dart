@@ -262,6 +262,55 @@ void main() {
     );
   });
 
+  test('guest follows room track changes and paused seeks without echoing commands', () async {
+    var remote = <String, Object>{
+      'targetSongId': 101,
+      'playStatus': 'PLAY',
+      'progress': 12000,
+      'serverSeq': 3,
+    };
+    final commands = <Json>[];
+    final backend = TestStudio()
+      ..featureCall = (endpoint, args) async => switch (endpoint) {
+        NeteaseEndpoint.loginStatus => login(peer),
+        NeteaseEndpoint.listentogetherStatus => ok({'data': roomState()}),
+        NeteaseEndpoint.listentogetherRoomCheck => ok({
+          'data': {'playInfo': remote},
+        }),
+        NeteaseEndpoint.songDetail => ok({'songs': fixtureRecords}),
+        NeteaseEndpoint.listentogetherPlayCommand => () {
+          commands.add(args);
+          return ok({});
+        }(),
+        _ => ok({}),
+      };
+    final studio = StudioController(backend);
+    addTearDown(studio.dispose);
+    await studio.together.setEnabled(true);
+    expect(studio.together.allowAutomaticAdvance, isFalse);
+    expect(studio.current!.remoteId, '101');
+    expect(studio.playing, isTrue);
+    expect(studio.timeline.value.position.inMilliseconds, closeTo(12000, 200));
+
+    remote = {
+      'songId': 102,
+      'playStatus': 'PAUSE',
+      'progress': 6000,
+      'serverSeq': 4,
+    };
+    await studio.together.refresh();
+    expect(studio.current!.remoteId, '102');
+    expect(studio.playing, isFalse);
+    expect(studio.timeline.value.position.inMilliseconds, 6000);
+    remote = {...remote, 'progress': 6210, 'serverSeq': 5};
+    await studio.together.refresh();
+    expect(studio.timeline.value.position.inMilliseconds, 6210);
+    remote = {...remote, 'progress': 100, 'serverSeq': 4};
+    await studio.together.refresh();
+    expect(studio.timeline.value.position.inMilliseconds, 6210);
+    expect(commands, isEmpty);
+  });
+
   test('custom colors parse exact RGB values and reject invalid channels', () {
     for (final value in [
       '#0AC8FF',
@@ -408,6 +457,59 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(keyed('track-cloud:101'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an early recognition result stops capture without a second match',
+    (tester) async {
+      const channel = MethodChannel('aonia/recognition');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final capture = Completer<String>();
+      int? token;
+      var stopped = 0;
+      final durations = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'capture') {
+          token = call.arguments as int;
+          return capture.future;
+        }
+        if (call.method == 'cancel') stopped++;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final studio = StudioController(
+        TestStudio()
+          ..featureCall = (_, args) async {
+            durations.add(args['duration']);
+            return ok({
+              'data': {
+                'result': [
+                  {'song': fixtureRecords.first},
+                ],
+              },
+            });
+          },
+      );
+      addTearDown(studio.dispose);
+      await tester.pumpWidget(CupertinoApp(home: RecognitionPage(studio)));
+      await tester.tap(keyed('recognize-start'));
+      await tester.pump();
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          MethodCall('candidate', {'token': token, 'fingerprint': 'QUJDRA=='}),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(stopped, 1);
+      expect(durations, [8]);
+      expect(keyed('track-cloud:101'), findsOneWidget);
+      capture.complete('QUJDRA==');
+      await tester.pumpAndSettle();
+      expect(durations, [8]);
     },
   );
 

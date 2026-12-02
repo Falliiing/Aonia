@@ -10,6 +10,7 @@ class RecentHistory {
   final _accounts = <String, Future<Map<String, int>>>{};
   final _plays = <String, Future<Map<String, int>>>{};
   Future<void> _pending = Future.value();
+  Future<void> get settled => _pending;
 
   AtomicStore? _store(String uid, {bool plays = false}) {
     if (socialId(uid) == null) throw ArgumentError.value(uid, 'uid');

@@ -149,7 +149,7 @@ void FlutterWindow::PaintPlayerOverlay(HWND window) {
     }
     const auto previous = static_cast<HBITMAP>(SelectObject(target, bitmap));
     const auto pixels = static_cast<uint8_t*>(bits);
-    memset(pixels, 0, width * height * 4);
+    memset(pixels, 0, static_cast<size_t>(width) * height * 4);
     constexpr double inset = 1.5;  // overlaps the 1px-inset region, avoiding gaps
     const double span = width + height;
     const auto inside = [&](double x, double y, double deflate, double r) {
@@ -162,7 +162,7 @@ void FlutterWindow::PaintPlayerOverlay(HWND window) {
     const double inner = std::max(.5, outer - inset);
     for (int y = 0; y < height; ++y) {
       const auto row = pixels + y * width * 4;
-      for (int x = 0; x < width; ++x) {
+      const auto paint_edge = [&](int x) {
         int covered = 0, hidden = 0;
         for (int sy = 0; sy < 4; ++sy) {
           for (int sx = 0; sx < 4; ++sx) {
@@ -172,7 +172,7 @@ void FlutterWindow::PaintPlayerOverlay(HWND window) {
           }
         }
         const int alpha = (covered - hidden) * 255 / 16;
-        if (!alpha) continue;
+        if (!alpha) return;
         const double blend = (x + y) / span;
         const auto tint = [&](uint32_t shift) {
           const double lo = (overlay_tl_ >> shift) & 0xff,
@@ -183,6 +183,13 @@ void FlutterWindow::PaintPlayerOverlay(HWND window) {
         row[x * 4 + 1] = tint(8);   // green
         row[x * 4 + 2] = tint(16);  // red
         row[x * 4 + 3] = static_cast<uint8_t>(alpha);
+      };
+      const int corner = static_cast<int>(outer + 1);
+      const int edge = y < 2 || y >= height - 2 ? width :
+          y < corner || y >= height - corner ? corner : 2;
+      for (int x = 0; x < edge; ++x) paint_edge(x);
+      for (int x = std::max(width - edge, edge); x < width; ++x) {
+        paint_edge(x);
       }
     }
     POINT position{bounds.left, bounds.top};
@@ -369,11 +376,18 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == kAoniaActivate && tray_) {
+    tray_->Restore();
+    return 0;
+  }
   if (tray_ && tray_->Handle(message, wparam, lparam)) return 0;
   if (taskbar_player_ && taskbar_player_->Handle(message, wparam, lparam)) return 0;
   if (player_parent_) {
     if (message == WM_NCCALCSIZE) return 0;
     if (message == WM_NCHITTEST) return PlayerResizeEdge(hwnd, lparam);
+    if ((message == WM_ENTERSIZEMOVE || message == WM_EXITSIZEMOVE) && window_channel_) {
+      window_channel_->InvokeMethod("playerMoving", std::make_unique<flutter::EncodableValue>(message == WM_ENTERSIZEMOVE));
+    }
     if (message == WM_SIZE || message == WM_DPICHANGED) {
       UpdatePlayerRegion(hwnd);
       PaintPlayerOverlay(hwnd);

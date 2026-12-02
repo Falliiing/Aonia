@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../features/service.dart';
+import '../studio/backend.dart';
 import '../studio/controller.dart';
 import '../studio/song_download.dart';
 import '../studio/stream_options.dart';
@@ -46,6 +47,12 @@ Future<void> songTools(
             CupertinoIcons.waveform,
             () => Navigator.pop(context, 'quality'),
           ),
+          if (studio.supportsPlaybackRate)
+            MenuLine(
+              '倍速播放 · ${speedLabel(studio.effectiveSpeed)}',
+              CupertinoIcons.speedometer,
+              () => Navigator.pop(context, 'speed'),
+            ),
         ],
         MenuLine(
           '添加到歌单',
@@ -62,6 +69,12 @@ Future<void> songTools(
           CupertinoIcons.link,
           () => Navigator.pop(context, 'copy'),
         ),
+        if (studio.mediaCache != null)
+          MenuLine(
+            '缓存歌曲',
+            CupertinoIcons.tray_arrow_down,
+            () => Navigator.pop(context, 'cache'),
+          ),
         MenuLine(
           '下载歌曲',
           CupertinoIcons.arrow_down_circle,
@@ -105,11 +118,31 @@ Future<void> songTools(
                   CupertinoIcons.headphones,
                   () => Navigator.pop(context, entry.key),
                   selected: (studio.streamLevel ?? studio.quality) == entry.key,
+                  trailing: qualityEntitlements[entry.key],
                 ),
             ],
           ),
         );
         if (level != null) await studio.changeQuality(level);
+      case 'speed':
+        final inRoom = studio.together.room != null;
+        final speed = await glassPopover<double>(
+          context,
+          anchor,
+          title: inRoom ? '一起听 · 固定 1x' : '倍速播放',
+          builder: (context) => Column(
+            children: [
+              for (final speed in inRoom ? const [1.0] : playbackSpeeds)
+                MenuLine(
+                  speedLabel(speed),
+                  CupertinoIcons.speedometer,
+                  () => Navigator.pop(context, speed),
+                  selected: studio.effectiveSpeed == speed,
+                ),
+            ],
+          ),
+        );
+        if (speed != null && !inRoom) await studio.setPlaybackRate(speed);
       case 'add':
         await addToPlaylist(context, studio, track, anchor);
       case 'copy':
@@ -122,8 +155,23 @@ Future<void> songTools(
       case 'download':
         final message = await downloadSong(studio, track);
         if (message != null) studio.notifyUser(message);
+      case 'cache':
+        final level = studio.current?.id == track.id && !studio.trial
+            ? studio.streamLevel ?? studio.quality
+            : studio.quality;
+        final existing = await studio.cachedTrack(track, level);
+        if (existing != null) {
+          studio.notifyUser('已缓存 · ${qualityLabel(level)}');
+          return;
+        }
+        studio.notifyUser('正在缓存 · ${track.title}');
+        await studio.cacheTrack(track, level);
+        studio.notifyUser('已缓存 · ${qualityLabel(level)}');
     }
   } catch (error) {
-    studio.notifyUser(error is FeatureFailure ? error.message : '操作失败，请重试');
+    studio.notifyUser(switch (error) {
+      FeatureFailure(:final message) || StudioError(:final message) => message,
+      _ => '操作失败，请重试',
+    });
   }
 }

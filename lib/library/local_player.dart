@@ -9,6 +9,10 @@ abstract interface class PlaybackPositionProbe {
   Future<void> resetDecoder();
 }
 
+abstract interface class PlaybackRateOutput {
+  Future<void> setPlaybackRate(double rate);
+}
+
 abstract interface class AudioOutput {
   Stream<PlaybackPhase> get phase;
   Stream<Duration> get position;

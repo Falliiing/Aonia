@@ -23,6 +23,7 @@ Future<void> showLayout(
   int active = 0,
   List<LyricLine> lines = words,
   bool reduced = false,
+  bool nativeMoving = false,
   double scale = 1,
   ValueChanged<int>? onSeek,
 }) => tester.pumpWidget(
@@ -43,6 +44,7 @@ Future<void> showLayout(
               cover: const ColoredBox(color: Color(0xff345678)),
               active: active,
               lines: lines,
+              nativeMoving: nativeMoving,
               onSeek: onSeek,
             ),
           ),
@@ -257,8 +259,10 @@ void main() {
       await tester.pumpAndSettle();
       final smallCover = tester.getRect(keyed('floating-cover'));
       await showLayout(tester, size: wide);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 85));
       final middle = tester.getRect(keyed('floating-cover'));
+      expect(middle, isNot(smallCover));
       await showLayout(tester, size: small);
       await tester.pumpAndSettle();
       expect(tester.getRect(keyed('floating-cover')), smallCover);
@@ -273,6 +277,25 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('native resize tracks the pointer without a layout tween', (
+    tester,
+  ) async {
+    const narrow = Size(410, 318), wide = Size(675, 318);
+    await showLayout(tester, size: narrow);
+    await tester.pumpAndSettle();
+    final first = tester.getRect(keyed('floating-cover'));
+    await showLayout(tester, size: wide, nativeMoving: true);
+    final dragged = tester.getRect(keyed('floating-cover'));
+    expect(dragged, isNot(first));
+    expect(
+      tester.getRect(keyed('float-lyrics-cell')).left,
+      greaterThan(dragged.right),
+    );
+    await showLayout(tester, size: wide);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(keyed('floating-cover')), dragged);
+  });
 
   testWidgets(
     'short wide window pairs a stable sleeve with a lyric and its credit',

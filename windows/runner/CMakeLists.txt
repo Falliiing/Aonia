@@ -35,6 +35,9 @@ add_executable(${BINARY_NAME} WIN32
 
 # Apply the standard set of build settings. This can be removed for applications
 add_dependencies(${BINARY_NAME} aonia_updater)
+if (AONIA_DESIGN_PREVIEW)
+  target_compile_definitions(${BINARY_NAME} PRIVATE AONIA_DESIGN_PREVIEW)
+endif()
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 

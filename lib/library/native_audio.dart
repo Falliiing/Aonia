@@ -44,7 +44,11 @@ abstract interface class NetworkAudioOutput {
 }
 
 class NativeAudioOutput
-    implements AudioOutput, NetworkAudioOutput, PlaybackPositionProbe {
+    implements
+        AudioOutput,
+        NetworkAudioOutput,
+        PlaybackPositionProbe,
+        PlaybackRateOutput {
   NativeAudioOutput() {
     if (Platform.isWindows || Platform.isAndroid) {
       _engine.positionUpdater = PlaybackClock(
@@ -68,14 +72,14 @@ class NativeAudioOutput
   @override
   Stream<Duration> get duration => _engine.onDurationChanged;
   @override
-  Future<void> playFile(File file) => _engine.play(DeviceFileSource(file.path));
+  Future<void> playFile(File file) =>
+      _engine.play(DeviceFileSource(file.path), ctx: _context);
+  AudioContext? get _context => Platform.isAndroid
+      ? AudioContext(android: const AudioContextAndroid(stayAwake: true))
+      : null;
   @override
-  Future<void> playUrl(Uri address) => _engine.play(
-    UrlSource(address.toString()),
-    ctx: Platform.isAndroid
-        ? AudioContext(android: const AudioContextAndroid(stayAwake: true))
-        : null,
-  );
+  Future<void> playUrl(Uri address) =>
+      _engine.play(UrlSource(address.toString()), ctx: _context);
   @override
   Future<void> pause() => _engine.pause();
   @override
@@ -88,6 +92,8 @@ class NativeAudioOutput
   Future<void> seek(Duration position) => _engine.seek(position);
   @override
   Future<void> setVolume(double value) => _engine.setVolume(value);
+  @override
+  Future<void> setPlaybackRate(double value) => _engine.setPlaybackRate(value);
   @override
   Future<void> close() => _engine.dispose();
 }

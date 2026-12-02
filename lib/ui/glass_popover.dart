@@ -136,8 +136,10 @@ class MenuLine extends StatelessWidget {
     super.key,
     this.selected = false,
     this.destructive = false,
+    this.trailing,
   });
   final String label;
+  final String? trailing;
   final IconData icon;
   final VoidCallback? tap;
   final bool selected, destructive;
@@ -150,7 +152,7 @@ class MenuLine extends StatelessWidget {
             ? colors.accent
             : colors.ink;
     return SpringTap(
-      label: label,
+      label: trailing == null ? label : '$label，$trailing',
       onTap: tap,
       hint: false,
       selected: selected,
@@ -168,6 +170,11 @@ class MenuLine extends StatelessWidget {
                 style: type(15, color: color),
               ),
             ),
+            if (trailing != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(trailing!, style: type(12, color: colors.muted)),
+              ),
             if (selected)
               Icon(CupertinoIcons.check_mark, size: 16, color: color),
           ],

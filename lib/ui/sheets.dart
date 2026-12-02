@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -11,8 +12,9 @@ import '../features/social.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import '../studio/lyrics.dart';
+import 'album_backdrop.dart';
 import 'lyric_view.dart';
-import 'search_control.dart';
+import 'search_history_view.dart';
 import 'design.dart';
 import 'cloud_pages.dart';
 import 'feature_layout.dart';
@@ -25,6 +27,7 @@ import 'floating_player.dart';
 import 'player_presence.dart';
 import 'queue_modes.dart';
 import 'record_widgets.dart';
+import 'record_sleeve.dart';
 import 'recognition_page.dart';
 import 'song_comments.dart';
 import 'social_widgets.dart';
@@ -80,6 +83,15 @@ class _PlayerCanvas extends StatefulWidget {
 class _PlayerCanvasState extends State<_PlayerCanvas> {
   Rect? custom, start;
   Offset origin = Offset.zero;
+  final translation = ValueNotifier(Offset.zero);
+  bool resizing = false;
+
+  @override
+  void dispose() {
+    translation.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
@@ -117,25 +129,38 @@ class _PlayerCanvasState extends State<_PlayerCanvas> {
         ),
       );
       final rect = fit(movable ? custom ?? initial : initial);
-      void begin(DragStartDetails details) {
+      void begin(DragStartDetails details, {bool resize = false}) {
         start = rect;
         origin = details.globalPosition;
+        if (resize) setState(() => resizing = true);
       }
 
       void update(DragUpdateDetails details, bool resize) {
         final base = start;
         if (base == null) return;
         final delta = details.globalPosition - origin;
-        setState(
-          () => custom = resize
-              ? Rect.fromLTRB(
-                  (base.left + delta.dx).clamp(0, base.right - minW),
-                  base.top,
-                  base.right,
-                  (base.bottom + delta.dy).clamp(base.top + minH, size.height),
-                )
-              : fit(base.shift(delta)),
-        );
+        if (resize) {
+          setState(
+            () => custom = Rect.fromLTRB(
+              (base.left + delta.dx).clamp(0, base.right - minW),
+              base.top,
+              base.right,
+              (base.bottom + delta.dy).clamp(base.top + minH, size.height),
+            ),
+          );
+        } else {
+          translation.value = fit(base.shift(delta)).topLeft - rect.topLeft;
+        }
+      }
+
+      void end() {
+        if (start == null) return;
+        setState(() {
+          if (!resizing) custom = fit(rect.shift(translation.value));
+          start = null;
+          resizing = false;
+          translation.value = Offset.zero;
+        });
       }
 
       return Stack(
@@ -143,32 +168,41 @@ class _PlayerCanvasState extends State<_PlayerCanvas> {
         children: [
           Positioned.fromRect(
             rect: rect,
-            child: PlayerPresence(
-              enabled: desktop,
-              builder: (context, idle) => PlayerSheet(
-                studio: widget.studio,
-                scene: widget.scene,
-                idle: idle,
-                canFloat:
-                    desktop && defaultTargetPlatform == TargetPlatform.windows,
-                handle: movable
-                    ? PlayerGrip(
-                        key: const ValueKey('player-drag'),
-                        resize: false,
-                        onStart: begin,
-                        onUpdate: (details) => update(details, false),
-                        onEnd: () => start = null,
-                      )
-                    : null,
-                resize: movable
-                    ? PlayerGrip(
-                        key: const ValueKey('player-resize'),
-                        resize: true,
-                        onStart: begin,
-                        onUpdate: (details) => update(details, true),
-                        onEnd: () => start = null,
-                      )
-                    : null,
+            child: ValueListenableBuilder<Offset>(
+              valueListenable: translation,
+              builder: (_, offset, child) =>
+                  Transform.translate(offset: offset, child: child),
+              child: RepaintBoundary(
+                child: PlayerPresence(
+                  enabled: desktop,
+                  builder: (context, idle) => PlayerSheet(
+                    studio: widget.studio,
+                    scene: widget.scene,
+                    idle: idle,
+                    resizing: resizing,
+                    canFloat:
+                        desktop &&
+                        defaultTargetPlatform == TargetPlatform.windows,
+                    handle: movable
+                        ? PlayerGrip(
+                            key: const ValueKey('player-drag'),
+                            resize: false,
+                            onStart: (details) => begin(details),
+                            onUpdate: (details) => update(details, false),
+                            onEnd: end,
+                          )
+                        : null,
+                    resize: movable
+                        ? PlayerGrip(
+                            key: const ValueKey('player-resize'),
+                            resize: true,
+                            onStart: (details) => begin(details, resize: true),
+                            onUpdate: (details) => update(details, true),
+                            onEnd: end,
+                          )
+                        : null,
+                  ),
+                ),
               ),
             ),
           ),
@@ -225,6 +259,7 @@ class _SheetHeader extends StatelessWidget {
                 },
               ),
             RoundTool(
+              key: const ValueKey('sheet-fullscreen'),
               label: '全屏播放',
               icon: CupertinoIcons.fullscreen,
               onTap: () => openFullPlayer(context, studio),
@@ -261,9 +296,14 @@ class _SearchPageState extends State<SearchPage> {
   static const labels = ['歌曲', '歌手', '用户'];
   late final api = SocialApi(widget.studio.backend.runFeature);
   final _text = TextEditingController();
+  final _focus = FocusNode();
   int _request = 0, selected = 0;
   bool picked = false;
   String query = '';
+  List<String> history = const [];
+  final chosen = <String>{};
+  bool managing = false;
+  int _historyRevision = 0;
   final pending = <int>{};
   final errors = <int, String>{};
   List<StudioTrack> songs = [];
@@ -274,6 +314,44 @@ class _SearchPageState extends State<SearchPage> {
     artists.items.length,
     people.items.length,
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_editHistory());
+    if (widget.openSignal > 0) _focusAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(SearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.openSignal > 0 && widget.openSignal != oldWidget.openSignal) {
+      _focusAfterLayout();
+    }
+  }
+
+  void _focusAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  Future<void> _editHistory([Future<void> Function()? edit]) async {
+    final token = ++_historyRevision;
+    try {
+      await edit?.call();
+      final next = await widget.studio.searchHistory.read();
+      if (!mounted || token != _historyRevision) return;
+      setState(() {
+        history = next;
+        chosen.retainAll(next);
+        if (next.isEmpty) managing = false;
+      });
+    } catch (_) {
+      if (mounted) widget.studio.notifyUser('未能保存搜索记录');
+    }
+  }
+
   void _reset() {
     _request++;
     pending.clear();
@@ -290,8 +368,11 @@ class _SearchPageState extends State<SearchPage> {
     FocusScope.of(context).unfocus();
     final term = _text.text.trim();
     if (term.isEmpty) return;
+    unawaited(_editHistory(() => widget.studio.searchHistory.add(term)));
     setState(() {
       _reset();
+      managing = false;
+      chosen.clear();
       query = term;
       pending.addAll([0, 1, 2]);
     });
@@ -342,6 +423,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -390,13 +472,55 @@ class _SearchPageState extends State<SearchPage> {
                   children: [
                     Padding(
                       padding: EdgeInsets.fromLTRB(side, 8, side, 4),
-                      child: SearchControl(
-                        id: 'search-input',
-                        hint: '搜索歌曲、歌手或用户',
-                        openSignal: widget.openSignal + 1,
-                        controller: _text,
-                        onChanged: (_) => setState(_reset),
-                        onSubmitted: (_) => _submit(),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 620),
+                          child: ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _text,
+                            builder: (context, value, _) => Row(
+                              children: [
+                                Expanded(
+                                  child: GlassInput(
+                                    key: const ValueKey('search-input'),
+                                    controller: _text,
+                                    focusNode: _focus,
+                                    placeholder: '搜索歌曲、歌手或用户',
+                                    decoration: fieldDecoration(context),
+                                    textInputAction: TextInputAction.search,
+                                    onChanged: (_) => setState(_reset),
+                                    onSubmitted: (_) => _submit(),
+                                    suffix: value.text.isEmpty
+                                        ? null
+                                        : RoundTool(
+                                            key: const ValueKey('search-clear'),
+                                            label: '清空搜索框',
+                                            icon: CupertinoIcons.xmark,
+                                            size: 44,
+                                            iconSize: 13,
+                                            onTap: () {
+                                              _text.clear();
+                                              setState(_reset);
+                                            },
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                RoundTool(
+                                  key: const ValueKey('search-submit'),
+                                  label: '提交搜索',
+                                  icon: CupertinoIcons.search,
+                                  size: 44,
+                                  fill: palette(context).ink,
+                                  color: palette(context).paper,
+                                  onTap: value.text.trim().isEmpty
+                                      ? null
+                                      : _submit,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                     reveal(
@@ -434,11 +558,47 @@ class _SearchPageState extends State<SearchPage> {
                                 onTap: _submit,
                               ),
                             ),
-                            'idle' => Align(
-                              alignment: Alignment.topLeft,
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(side, 12, side, 4),
-                                child: Wrap(
+                            'idle' => ListView(
+                              padding: EdgeInsets.fromLTRB(
+                                side,
+                                12,
+                                side,
+                                dockClearance(widget.studio.current != null),
+                              ),
+                              children: [
+                                if (history.isNotEmpty) ...[
+                                  SearchHistoryView(
+                                    items: history,
+                                    selected: chosen,
+                                    managing: managing,
+                                    onManage: () => setState(() {
+                                      if (!managing) {
+                                        FocusScope.of(context).unfocus();
+                                      }
+                                      managing = !managing;
+                                      chosen.clear();
+                                    }),
+                                    onDelete: (items) => _editHistory(
+                                      () => widget.studio.searchHistory.remove(
+                                        items,
+                                      ),
+                                    ),
+                                    onTap: (term) {
+                                      if (managing) {
+                                        setState(() {
+                                          if (!chosen.remove(term)) {
+                                            chosen.add(term);
+                                          }
+                                        });
+                                      } else {
+                                        _text.text = term;
+                                        unawaited(_submit());
+                                      }
+                                    },
+                                  ),
+                                  const SizedBox(height: 18),
+                                ],
+                                Wrap(
                                   spacing: 6,
                                   runSpacing: 4,
                                   children: [
@@ -481,7 +641,7 @@ class _SearchPageState extends State<SearchPage> {
                                     ),
                                   ],
                                 ),
-                              ),
+                              ],
                             ),
                             'empty' => Center(
                               child: EmptyShelf(
@@ -577,11 +737,12 @@ class PlayerSheet extends StatefulWidget {
     this.resize,
     this.idle = false,
     this.canFloat = false,
+    this.resizing = false,
   });
   final StudioController studio;
   final WaterSceneLink? scene;
   final Widget? handle, resize;
-  final bool idle, canFloat;
+  final bool idle, canFloat, resizing;
   @override
   State<PlayerSheet> createState() => _PlayerSheetState();
 }
@@ -670,7 +831,12 @@ class _PlayerSheetState extends State<PlayerSheet> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
-          final artist = ArtistByline(track, studio, key: ValueKey(track.id));
+          final artist = ArtistByline(
+            track,
+            studio,
+            key: ValueKey(track.id),
+            flush: !touch,
+          );
           final identity = softSwap(
             context,
             alignment: Alignment.centerLeft,
@@ -820,40 +986,53 @@ class _PlayerSheetState extends State<PlayerSheet> {
           return LiquidSurface(
             key: const ValueKey('player-glass'),
             radius: 40,
-            scene: widget.scene,
+            scene: touch ? widget.scene : null,
             panel: true,
-            density: palette(context).dark ? .68 : .62,
-            diffusion: 32,
-            child: touch
-                ? foreground
-                : _DesktopPlayerSheet(
-                    idle: widget.idle,
-                    cover: cover(420),
-                    title: softSwap(
-                      context,
-                      alignment: Alignment.centerLeft,
-                      child: title,
-                    ),
-                    artist: softSwap(
-                      context,
-                      alignment: Alignment.centerLeft,
-                      child: artist,
-                    ),
-                    header: header,
-                    tools: tools,
-                    score: TrackLyrics(
-                      key: ValueKey(track.id),
-                      studio: studio,
-                      track: track,
-                      centered: true,
-                      density: box.maxWidth < 680
-                          ? LyricDensity.compact
-                          : LyricDensity.standard,
-                    ),
-                    progress: progress,
-                    transport: transport,
-                    resize: widget.resize,
-                  ),
+            density: touch ? (palette(context).dark ? .68 : .62) : .93,
+            diffusion: touch ? 32 : 0,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AlbumBackdrop(art: track.art, panel: true),
+                ),
+                touch
+                    ? foreground
+                    : _DesktopPlayerSheet(
+                        idle: widget.idle,
+                        resizing: widget.resizing,
+                        cover: RecordSleeve(
+                          key: ValueKey(track.id),
+                          playing: studio.playing,
+                          timeline: studio.timeline,
+                          cover: cover(420),
+                        ),
+                        title: softSwap(
+                          context,
+                          alignment: Alignment.centerLeft,
+                          child: title,
+                        ),
+                        artist: softSwap(
+                          context,
+                          alignment: Alignment.centerLeft,
+                          child: artist,
+                        ),
+                        header: header,
+                        tools: tools,
+                        score: TrackLyrics(
+                          key: ValueKey(track.id),
+                          studio: studio,
+                          track: track,
+                          centered: true,
+                          density: box.maxWidth < 680
+                              ? LyricDensity.compact
+                              : LyricDensity.standard,
+                        ),
+                        progress: progress,
+                        transport: transport,
+                        resize: widget.resize,
+                      ),
+              ],
+            ),
           );
         },
       );

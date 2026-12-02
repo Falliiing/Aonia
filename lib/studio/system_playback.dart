@@ -20,6 +20,7 @@ typedef MediaFrame = ({
   bool previous,
   bool next,
   bool finished,
+  double speed,
 });
 
 abstract interface class SystemTransport {
@@ -71,6 +72,7 @@ class SystemPlayback {
           : studio.queue.length > 1,
       next: studio.privateFm || studio.queue.length > 1,
       finished: studio.phase == PlaybackPhase.completed,
+      speed: studio.effectiveSpeed,
     );
     final old = last;
     if (old != null &&
@@ -83,9 +85,11 @@ class SystemPlayback {
         old.total == frame.total &&
         old.previous == frame.previous &&
         old.next == frame.next &&
-        old.finished == frame.finished) {
+        old.finished == frame.finished &&
+        old.speed == frame.speed) {
       final expected =
-          old.position + (old.playing ? elapsed.elapsed : Duration.zero);
+          old.position +
+          (old.playing ? elapsed.elapsed * old.speed : Duration.zero);
       if ((expected - frame.position).abs() <
           const Duration(milliseconds: 750)) {
         return;
@@ -219,6 +223,7 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
             : AudioProcessingState.ready,
         playing: frame.playing,
         updatePosition: frame.position,
+        speed: frame.speed,
       ),
     );
   }

@@ -7,6 +7,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../studio/controller.dart';
 import '../studio/lyrics.dart';
 import '../studio/track.dart';
+import 'album_backdrop.dart';
 import 'appearance.dart';
 import 'cloud_art.dart';
 import 'design.dart';
@@ -50,6 +51,7 @@ class FloatingBridge {
   String? _id, _artPath;
   List<LyricLine> _lines = [];
   int _lastIndex = -1;
+  final _cursorClock = Stopwatch()..start();
   bool _closed = false, _loaded = false;
 
   static Future<bool> open(
@@ -181,6 +183,7 @@ class FloatingBridge {
       }
     }
     _lastIndex = activeLyric(_lines, studio.timeline.value.position);
+    _cursorClock.reset();
     _send({
       'type': 'state',
       'track': _id ?? '',
@@ -198,6 +201,7 @@ class FloatingBridge {
       'fontId': appearance?.fontId,
       'fontScale': appearance?.fontScale,
       'active': _lastIndex,
+      'position': studio.timeline.value.position.inMilliseconds,
       'loaded': _loaded,
       if (document || newTrack)
         'lyrics': [
@@ -207,10 +211,21 @@ class FloatingBridge {
   }
 
   void _tick() {
-    final index = activeLyric(_lines, studio.timeline.value.position);
-    if (index == _lastIndex || studio.current?.id != _id) return;
+    if (studio.current?.id != _id) return;
+    final position = studio.timeline.value.position;
+    final index = activeLyric(_lines, position);
+    if (index == _lastIndex &&
+        (!studio.playing || _cursorClock.elapsedMilliseconds < 250)) {
+      return;
+    }
     _lastIndex = index;
-    _send({'type': 'cursor', 'track': _id, 'active': index});
+    _cursorClock.reset();
+    _send({
+      'type': 'cursor',
+      'track': _id,
+      'active': index,
+      'position': position.inMilliseconds,
+    });
   }
 
   void _send(PlayerPacket data) {
@@ -260,18 +275,25 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp>
   final look = Appearance();
   FloatingState data = const FloatingState();
   StreamSubscription<PlayerPacket>? input;
-  bool firstState = true;
+  bool firstState = true, moving = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    windowChannel.setMethodCallHandler((call) async {
+      if (call.method == 'playerMoving' && mounted) {
+        final value = call.arguments == true;
+        if (value != moving) setState(() => moving = value);
+      }
+    });
     stdout.encoding = utf8;
     input = playerPackets(stdin)
         .listen(accept, onDone: close, onError: (Object _) => close());
   }
 
   void close() => windowChannel.invokeMethod('close').ignore();
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!firstState && state == AppLifecycleState.resumed) {
@@ -352,6 +374,7 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    windowChannel.setMethodCallHandler(null);
     input?.cancel();
     look.dispose();
     super.dispose();
@@ -370,6 +393,7 @@ class _FloatingPlayerAppState extends State<FloatingPlayerApp>
         control: control,
         dock: dock,
         close: close,
+        moving: moving,
       ),
     ),
   );
@@ -382,10 +406,12 @@ class FloatingStage extends StatelessWidget {
     required this.control,
     required this.dock,
     required this.close,
+    this.moving = false,
   });
   final FloatingState data;
   final void Function(String action, [int? index]) control;
   final VoidCallback dock, close;
+  final bool moving;
   @override
   Widget build(BuildContext context) => Builder(
     builder: (context) {
@@ -430,7 +456,6 @@ class FloatingStage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(color: colors.paper),
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -439,6 +464,7 @@ class FloatingStage extends StatelessWidget {
                   colors: [edgeTop, colors.paper, edgeBottom],
                 ),
               ),
+              child: AlbumBackdrop(art: data.art, path: data.path, panel: true),
             ),
             LiquidSurface(
               radius: _windowCorner.toDouble(),
@@ -452,14 +478,18 @@ class FloatingStage extends StatelessWidget {
               child: PlayerPresence(
                 enabled: true,
                 initiallyIdle: true,
+                holdVisible: moving,
                 builder: (context, idle) => FloatingLayout(
                   idle: idle,
+                  nativeMoving: moving,
                   trackId: data.track,
                   title: data.title,
                   artist: data.artist,
                   cover: art(480),
                   lines: data.lines,
                   active: data.active,
+                  playing: data.playing,
+                  position: data.position,
                   loaded: data.loaded,
                   onSeek: (index) => control('seek', index),
                   controls: (transport) => FloatingChrome(

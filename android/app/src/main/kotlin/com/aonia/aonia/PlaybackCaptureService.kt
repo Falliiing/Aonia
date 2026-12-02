@@ -29,6 +29,7 @@ import kotlin.concurrent.thread
 class PlaybackCaptureService : Service() {
     private companion object {
         const val CAPTURE_SECONDS = 15
+        const val PREVIEW_SECONDS = 8
         const val FINGERPRINT_RATE = 8000
     }
     private val main = Handler(Looper.getMainLooper())
@@ -54,7 +55,11 @@ class PlaybackCaptureService : Service() {
             running = true
             thread(name = "Aonia playback sample") {
                 try {
-                    val samples = record(source)
+                    val samples = record(source) { preview ->
+                        main.post {
+                            if (running) receiver?.send(Activity.RESULT_FIRST_USER, Bundle().apply { putString("pcm", preview) })
+                        }
+                    }
                     main.post { if (running) finish(samples, null) }
                 } catch (_: Exception) { main.post { if (running) finish(null, "未能捕获设备播放，请检查音频输出或播放应用的捕获限制") } }
             }
@@ -63,7 +68,7 @@ class PlaybackCaptureService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun record(source: MediaProjection): String {
+    private fun record(source: MediaProjection, onPreview: (String) -> Unit): String {
         val config = AudioPlaybackCaptureConfiguration.Builder(source)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()
         val rate = 48000
@@ -73,6 +78,7 @@ class PlaybackCaptureService : Service() {
         try {
             input.startRecording()
             val result = ByteBuffer.allocate(CAPTURE_SECONDS * FINGERPRINT_RATE * Short.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            val previewBytes = PREVIEW_SECONDS * FINGERPRINT_RATE * Short.SIZE_BYTES
             val chunk = ShortArray(2048)
             val until = SystemClock.elapsedRealtime() + (CAPTURE_SECONDS + 5) * 1000L
             var count = 0
@@ -83,7 +89,15 @@ class PlaybackCaptureService : Service() {
                 if (read == 0) { Thread.sleep(12); continue }
                 for (index in 0 until read) {
                     sum += chunk[index].toInt()
-                    if (++count == rate / FINGERPRINT_RATE) { result.putShort((sum / count).toShort()); count = 0; sum = 0; if (!result.hasRemaining()) break }
+                    if (++count == rate / FINGERPRINT_RATE) {
+                        result.putShort((sum / count).toShort())
+                        count = 0
+                        sum = 0
+                        if (result.position() == previewBytes && running) {
+                            onPreview(Base64.encodeToString(result.array(), 0, previewBytes, Base64.NO_WRAP))
+                        }
+                        if (!result.hasRemaining()) break
+                    }
                 }
             }
             check(!result.hasRemaining())

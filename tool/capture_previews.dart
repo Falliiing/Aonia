@@ -4,8 +4,12 @@ import 'dart:ui' as ui;
 import 'package:aonia/main.dart';
 import 'package:aonia/ui/appearance.dart';
 import 'package:aonia/ui/glass_nav.dart';
+import 'package:aonia/ui/sheets.dart';
 import 'package:aonia/ui/water_scene.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoApp;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -22,7 +26,19 @@ void main() {
     (tester) async {
       final folder = Directory(destination).absolute;
       final frame = GlobalKey();
-      final backend = TestStudio()..featureCall = previewSocial;
+      final backend = TestStudio()
+        ..featureCall = previewSocial
+        ..readLyrics = (_) async => '''
+[00:08.00]天色一点一点暗下来
+[00:17.00]潮水漫过脚下的石阶
+[00:26.00]我们沿着海岸慢慢走
+[00:36.00]远处的灯火落进海面
+[00:45.00]风从你身边掠过
+[00:54.00]把我没说完的话带走
+[01:03.00]等浪声停下来
+[01:12.00]再回头看看那片海
+[01:21.00]沿着灯火回到岸边
+''';
       final previousShadowSetting = debugDisableShadows;
       debugDisableShadows = false;
       addTearDown(() => debugDisableShadows = previousShadowSetting);
@@ -70,6 +86,18 @@ void main() {
         await settle();
       }
 
+      Future<void> tap(String id) async {
+        await tester.tap(byKey(id).hitTestable());
+        await settle();
+      }
+
+      Future<void> back() async {
+        await tester
+            .state<NavigatorState>(find.byType(Navigator).first)
+            .maybePop();
+        await settle();
+      }
+
       Future<void> capture(String name) async {
         await tester.runAsync(() async {
           final render =
@@ -94,22 +122,30 @@ void main() {
 
       await show(const Size(1180, 720));
       await capture('desktop');
-      await tester.tap(byKey('sidebar-account'));
-      await settle();
+      await tap('sidebar-account');
       await capture('profile');
       await show(const Size(390, 812));
       await capture('profile-mobile');
-      await tester.tap(byKey('segment-笔记'));
-      await settle();
+      await tap('segment-笔记');
       await capture('profile-notes');
-      await tester.tap(byKey('nav-2'));
-      await settle();
+      await tap('nav-2');
+      await capture('messages');
       await tester.tap(byKey('segment-朋友圈'));
       await settle();
       await capture('friends');
-      await tester.tap(byKey('nav-0'));
+      await tap('nav-0');
+      tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: byKey('workspace-content'),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .jumpTo(0);
       await settle();
-      await show(const Size(390, 812));
       await capture('mobile');
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.dark;
@@ -121,19 +157,78 @@ void main() {
       tester.binding.platformDispatcher.platformBrightnessTestValue =
           Brightness.light;
       await settle();
-      await tester.tap(byKey('features'));
-      await settle();
-      await capture('services');
-      await tester.tap(find.bySemanticsLabel('返回').first);
-      await settle();
+      await tap('app-settings');
+      await capture('settings-mobile');
+      await back();
+      await show(const Size(1180, 720));
+      await tap('app-settings');
+      await capture('settings');
+      await back();
+      await tap('search');
+      for (final term in [
+        '潮汐来信',
+        '夜间电台',
+        '晚风',
+        '沿着海岸线',
+        '独立唱片',
+        '晴天',
+        '在路上',
+        '浮光',
+      ]) {
+        await tester.enterText(byKey('search-input'), term);
+        await tester.pump();
+        await tap('search-submit');
+      }
+      await tap('search-clear');
+      await capture('search');
+      await show(const Size(768, 720));
+      await capture('search-tablet');
+      await show(const Size(390, 812));
+      await capture('search-mobile');
+      await show(const Size(1180, 720));
+      await tap('nav-0');
       await tester.ensureVisible(byKey('track-cloud:101'));
-      await tester.tap(byKey('track-cloud:101'));
+      await tap('track-cloud:101');
+      backend.output.positions.add(const Duration(seconds: 48));
       await settle();
-      await tester.tap(byKey('open-player'));
+      await capture('desktop-dock');
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await tap('open-player');
+      await mouse.moveTo(tester.getCenter(find.byType(PlayerSheet)));
       await settle();
       await capture('player');
-      await tester.tap(byKey('close-sheet'));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 2050));
       await settle();
+      await capture('player-idle');
+      await mouse.moveTo(tester.getCenter(find.byType(PlayerSheet)));
+      await settle();
+      await tap('sheet-fullscreen');
+      await capture('fullscreen-desktop');
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.dark;
+      await settle();
+      await capture('fullscreen-desktop-dark');
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await show(const Size(844, 390));
+        await capture('fullscreen-landscape');
+        await show(const Size(390, 844));
+        await capture('fullscreen-portrait');
+        tester.binding.platformDispatcher.platformBrightnessTestValue =
+            Brightness.light;
+        await settle();
+        await capture('fullscreen-portrait-light');
+      } finally {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      }
+      await show(const Size(1180, 720));
+      await tap('exit-fullscreen');
+      await mouse.moveTo(tester.getCenter(find.byType(PlayerSheet)));
+      await settle();
+      await tap('close-sheet');
+      await mouse.removePointer();
       await show(const Size(390, 480));
       await capture('water');
       const stageSize = Size(448, 144);
@@ -242,10 +337,7 @@ void main() {
         await advance(1);
       }
       await advance(5);
-      expect(
-        tester.getCenter(byKey('glass-rail')).dx,
-        lessThan(origin.dx - 1),
-      );
+      expect(tester.getCenter(byKey('glass-rail')).dx, lessThan(origin.dx - 1));
       final edge = first.translate(-80, 0);
       for (var tick = 1; tick <= 22; tick++) {
         await gesture.moveTo(Offset.lerp(edge, third, tick / 22)!);

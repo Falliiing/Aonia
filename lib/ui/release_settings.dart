@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../updates/releases.dart';
 import 'design.dart';
+import 'design_mode.dart';
 import 'liquid_surface.dart';
 
 class ReleaseScope extends InheritedWidget {
@@ -123,8 +124,13 @@ class _ReleaseNoticeState extends State<_ReleaseNotice> {
 }
 
 class ReleaseSettings extends StatefulWidget {
-  const ReleaseSettings({super.key, required this.model});
+  const ReleaseSettings({
+    super.key,
+    required this.model,
+    this.showHeading = true,
+  });
   final ReleaseUpdates model;
+  final bool showHeading;
   @override
   State<ReleaseSettings> createState() => _ReleaseSettingsState();
 }
@@ -265,11 +271,12 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
       final model = widget.model,
           colors = palette(context),
           disabled =
+              designPreview ||
               saving ||
               model.transfer.busy ||
               model.status == UpdateStatus.checking;
       final description = switch (model.status) {
-        UpdateStatus.idle => '稳定版',
+        UpdateStatus.idle => designPreview ? '视觉预览版' : '稳定版',
         UpdateStatus.checking => '正在连接 GitHub…',
         UpdateStatus.current =>
           model.transfer.confirmedVersion == null
@@ -282,8 +289,18 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('软件更新', style: type(22, weight: FontWeight.w700)),
-          const SizedBox(height: 12),
+          if (widget.showHeading) ...[
+            Text('软件更新', style: type(22, weight: FontWeight.w700)),
+            const SizedBox(height: 12),
+          ],
+          if (designPreview)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                '独立界面预览，不连接账号、播放服务或自动更新。',
+                style: type(14, color: colors.muted),
+              ),
+            ),
           Row(
             children: [
               Icon(
@@ -323,7 +340,11 @@ class _ReleaseSettingsState extends State<ReleaseSettings> {
             _UpdateControls(model: model),
           const SizedBox(height: 8),
           ActionPill(
-            model.muted ? '恢复启动提醒' : '30 天不再提示',
+            designPreview
+                ? '仅正式版启用'
+                : model.muted
+                ? '恢复启动提醒'
+                : '30 天不再提示',
             key: const ValueKey('settings-snooze'),
             icon: CupertinoIcons.bell,
             onTap: disabled ? null : () => act(() => model.mute(!model.muted)),

@@ -12,6 +12,7 @@ import 'album_art_cache.dart';
 import 'lyrics.dart';
 import 'playback_memory.dart';
 import 'storage.dart';
+import 'media_cache.dart';
 import 'stream_options.dart';
 import 'track.dart';
 
@@ -42,20 +43,34 @@ abstract interface class QualityPlayback {
   });
 }
 
-class NativeStudio implements StudioBackend, QualityPlayback {
+abstract interface class MediaCaching {
+  MediaCache get mediaCache;
+  Future<File?> cachedTrack(StudioTrack track, String quality);
+  Future<File> cacheTrack(StudioTrack track, String quality);
+}
+
+class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
   NativeStudio(
     Directory directory,
     this.output, {
     this.online,
     this.memory,
     AlbumArtCache? albumArt,
-  }) : _art = albumArt ?? AlbumArtCache(directory);
+  }) : _art = albumArt ?? AlbumArtCache(directory) {
+    mediaCache = MediaCache(
+      directory,
+      (endpoint, parameters) => _cloud.call(endpoint, parameters),
+      scope: () => _cloud.sessionCookies['MUSIC_U'] ?? '',
+    );
+  }
   @override
   final AudioOutput output;
   final NeteaseMusic Function()? online;
   final PlaybackMemory? memory;
   void Function()? onSignedOut;
   final AlbumArtCache _art;
+  @override
+  late final MediaCache mediaCache;
   final _verificationKey = Object();
   NeteaseMusic? _service;
   NeteaseMusic get _cloud => _service ??=
@@ -107,6 +122,18 @@ class NativeStudio implements StudioBackend, QualityPlayback {
     String level, {
     bool requireMatch = false,
   }) async {
+    final cached = await cachedTrack(track, level);
+    if (cached != null) {
+      try {
+        await output.playFile(cached);
+        streamLevel = level;
+        trial = false;
+        trialDuration = null;
+        return;
+      } on Exception {
+        // A cache entry can be cleared or become unreadable before the decoder opens it.
+      }
+    }
     final entries = _body(
       await _cloud.playbackUrl(track.remoteId, level: level),
     )['data'];
@@ -149,6 +176,14 @@ class NativeStudio implements StudioBackend, QualityPlayback {
         ? Duration(milliseconds: ((end - start) * 1000).round())
         : null;
   }
+
+  @override
+  Future<File?> cachedTrack(StudioTrack track, String quality) =>
+      mediaCache.cached(track, quality);
+
+  @override
+  Future<File> cacheTrack(StudioTrack track, String quality) =>
+      mediaCache.store(track, quality);
 
   Json _body(Json response) {
     final body = response['body'];
@@ -204,6 +239,7 @@ class NativeStudio implements StudioBackend, QualityPlayback {
   @override
   Future<void> close() async {
     _art.close();
+    mediaCache.close();
     _service?.close();
     await output.close();
   }
@@ -226,6 +262,7 @@ Future<NativeStudio> openStudio({Directory? storage}) async {
     memory: PlaybackMemory(directory),
   );
   try {
+    await studio.mediaCache.restoreLimit();
     if (Platform.isWindows || Platform.isAndroid) {
       await SessionVault(directory).attach(studio._cloud);
     }

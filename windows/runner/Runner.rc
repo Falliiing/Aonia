@@ -89,13 +89,26 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
+#ifdef AONIA_DESIGN_PREVIEW
+            VALUE "CompanyName", "Aonia Preview" "\0"
+            VALUE "FileDescription", "Aonia Design Preview" "\0"
+#else
             VALUE "CompanyName", "com.aonia" "\0"
             VALUE "FileDescription", "aonia" "\0"
+#endif
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "aonia" "\0"
+#ifdef AONIA_DESIGN_PREVIEW
+            VALUE "LegalCopyright", "Aonia Preview" "\0"
+#else
             VALUE "LegalCopyright", "Copyright (C) 2026 com.aonia. All rights reserved." "\0"
+#endif
             VALUE "OriginalFilename", "aonia.exe" "\0"
+#ifdef AONIA_DESIGN_PREVIEW
+            VALUE "ProductName", "Aonia Design Preview" "\0"
+#else
             VALUE "ProductName", "aonia" "\0"
+#endif
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

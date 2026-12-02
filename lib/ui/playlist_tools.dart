@@ -311,7 +311,8 @@ class _PlaylistSidebarState extends State<PlaylistSidebar> {
                     : library == null
                     ? const Center(child: GlassActivity())
                     : uid == null
-                    ? Center(
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(13, 12, 8, 0),
                         child: Text(
                           '登录后查看歌单',
                           style: type(13, color: colors.muted),

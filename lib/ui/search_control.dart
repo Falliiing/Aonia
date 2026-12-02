@@ -120,33 +120,19 @@ class _SearchControlState extends State<SearchControl>
                   height: edge,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        colors.surface.withValues(alpha: .94),
-                        Color.lerp(
-                          colors.surface,
-                          colors.accentWash,
-                          .48,
-                        )!.withValues(alpha: .84),
-                      ],
+                    color: Color.lerp(
+                      colors.fill.withValues(alpha: .46),
+                      colors.surface.withValues(alpha: .92),
+                      progress,
                     ),
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
                       color: Color.lerp(
                         colors.line,
-                        colors.accent,
-                        progress * .3,
-                      )!.withValues(alpha: .72),
+                        colors.lyricInk,
+                        progress * .22,
+                      )!.withValues(alpha: .67),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.ink.withValues(alpha: .05),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
                   child: Stack(
                     children: [

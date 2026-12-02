@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/physics.dart';
 
@@ -168,10 +166,8 @@ class FloatingChrome extends StatelessWidget {
                       const Offset(-6, 7),
                     ),
                   ),
-                  AnimatedPositioned.fromRect(
+                  Positioned.fromRect(
                     rect: transport,
-                    duration: motionTime(context, 230),
-                    curve: cleanEase,
                     child: Transform.translate(
                       key: const ValueKey('float-transport-lift'),
                       offset: Offset(0, 14 * (1 - amount)),
@@ -294,129 +290,4 @@ class _HoverKeyState extends State<_HoverKey> {
       ),
     );
   }
-}
-
-class FloatingSleeve extends StatefulWidget {
-  const FloatingSleeve({
-    super.key,
-    required this.cover,
-    required this.edge,
-    required this.vinyl,
-  });
-  final Widget cover;
-  final double edge;
-  final bool vinyl;
-  @override
-  State<FloatingSleeve> createState() => _FloatingSleeveState();
-}
-
-class _FloatingSleeveState extends State<FloatingSleeve> {
-  Offset tilt = Offset.zero;
-  @override
-  Widget build(BuildContext context) {
-    final radius = (widget.edge * .13).clamp(11.0, 28.0);
-    final reduce = quiet(context);
-    return MouseRegion(
-      onHover: (event) {
-        if (!reduce) {
-          setState(
-            () => tilt = Offset(
-              (2 * event.localPosition.dx / widget.edge - 1).clamp(-1, 1),
-              (2 * event.localPosition.dy / widget.edge - 1).clamp(-1, 1),
-            ),
-          );
-        }
-      },
-      onExit: (_) => setState(() => tilt = Offset.zero),
-      child: TweenAnimationBuilder<Offset>(
-        tween: Tween(end: reduce ? Offset.zero : tilt),
-        duration: motionTime(context, 180),
-        curve: cleanEase,
-        builder: (context, lean, art) => Stack(
-          fit: StackFit.expand,
-          clipBehavior: Clip.none,
-          children: [
-            if (widget.vinyl)
-              Transform.translate(
-                offset: Offset(widget.edge * (.215 + lean.distance * .035), 0),
-                child: Transform.scale(
-                  scale: .94,
-                  child: CustomPaint(painter: _Vinyl(lean.dx)),
-                ),
-              ),
-            Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, .0012)
-                ..rotateX(-lean.dy * .055)
-                ..rotateY(lean.dx * .065),
-              child: art,
-            ),
-          ],
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xff13151b).withValues(alpha: .19),
-                blurRadius: widget.edge * .085,
-                offset: Offset(0, widget.edge * .031),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: SizedBox.expand(
-              key: const ValueKey('floating-cover'),
-              child: widget.cover,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Vinyl extends CustomPainter {
-  const _Vinyl(this.tilt);
-  final double tilt;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero), radius = size.shortestSide / 2;
-    final bounds = Rect.fromCircle(center: center, radius: radius);
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..shader = SweepGradient(
-          transform: GradientRotation(-.55 + tilt * .15),
-          colors: const [
-            Color(0xff242427),
-            Color(0xff646469),
-            Color(0xff19191d),
-            Color(0xff434349),
-            Color(0xff242427),
-          ],
-          stops: const [0, .16, .40, .69, 1],
-        ).createShader(bounds),
-    );
-    final groove = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .65
-      ..color = const Color(0x29ffffff);
-    for (double band = .40; band < .98; band += .06) {
-      canvas.drawCircle(center, radius * band, groove);
-    }
-    canvas.drawArc(
-      bounds.deflate(1),
-      -.36 * math.pi,
-      .46 * math.pi,
-      false,
-      groove..color = const Color(0x8affffff),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Vinyl old) => old.tilt != tilt;
 }
