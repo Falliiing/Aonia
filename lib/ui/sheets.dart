@@ -25,6 +25,7 @@ import 'water_scene.dart';
 import 'full_player.dart';
 import 'artist_page.dart';
 import 'floating_player.dart';
+import 'player_ambience.dart';
 import 'player_presence.dart';
 import 'queue_modes.dart';
 import 'record_widgets.dart';
@@ -997,6 +998,11 @@ class _PlayerSheetState extends State<PlayerSheet> {
                 Positioned.fill(
                   child: AlbumBackdrop(art: track.art, panel: true),
                 ),
+                Positioned.fill(
+                  child: PlayerAmbience(
+                    playing: studio.playing && !widget.resizing,
+                  ),
+                ),
                 touch
                     ? foreground
                     : _DesktopPlayerSheet(
@@ -1541,17 +1547,47 @@ class TrackLyrics extends StatefulWidget {
 }
 
 class _LyricsState extends State<TrackLyrics> {
+  late int _accountRevision = widget.studio.accountRevision;
   late Future<List<LyricLine>> _lines = load();
   Future<List<LyricLine>> load({bool retry = false}) =>
       widget.studio.lyricsFor(widget.track, retry: retry).then(parseLyrics);
 
   @override
+  void initState() {
+    super.initState();
+    widget.studio.addListener(_checkAccount);
+  }
+
+  void _checkAccount() {
+    final revision = widget.studio.accountRevision;
+    if (widget.track.cloudLyricSource == null || revision == _accountRevision) {
+      return;
+    }
+    setState(() {
+      _accountRevision = revision;
+      _lines = load();
+    });
+  }
+
+  @override
   void didUpdateWidget(TrackLyrics oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.studio != oldWidget.studio) {
+      oldWidget.studio.removeListener(_checkAccount);
+      widget.studio.addListener(_checkAccount);
+    }
     if (widget.track.id != oldWidget.track.id ||
+        widget.track.cloudLyricSource != oldWidget.track.cloudLyricSource ||
         widget.studio != oldWidget.studio) {
+      _accountRevision = widget.studio.accountRevision;
       _lines = load();
     }
+  }
+
+  @override
+  void dispose() {
+    widget.studio.removeListener(_checkAccount);
+    super.dispose();
   }
 
   @override
@@ -1562,6 +1598,11 @@ class _LyricsState extends State<TrackLyrics> {
     child: Semantics(
       label: widget.onBackToCover == null ? null : '显示封面',
       child: FutureBuilder(
+        key: ValueKey((
+          widget.track.id,
+          widget.track.cloudLyricSource,
+          widget.track.cloudLyricSource == null ? null : _accountRevision,
+        )),
         future: _lines,
         builder: (context, result) {
           if (result.connectionState != ConnectionState.done) {

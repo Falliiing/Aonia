@@ -52,7 +52,7 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   ui.FragmentShader? _shader, _railShader;
   int? _finger, _pending, _focus, _hover;
   VelocityTracker? _tracker;
-  bool _dragging = false, _queued = false;
+  bool _dragging = false;
   late int _destination = widget.index;
   double _width = 0, _ratio = 1, _start = 0, _dragTarget = 0;
   Offset _down = Offset.zero;
@@ -80,20 +80,19 @@ class _GlassNavState extends State<GlassNav> with TickerProviderStateMixin {
   }
 
   void _captureSoon() {
-    if (_queued || !mounted || _shader == null || widget.side >= 1) return;
-    _queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _queued = false;
-      if (!mounted || MediaQuery.highContrastOf(context)) return;
-      final target = _target.currentContext?.findRenderObject();
-      if (target is! RenderBox || !target.hasSize) return;
-      final next = widget.scene.sample(target, NavLens.capturePad, _ratio);
-      if (next != null) {
-        final old = _image.value;
-        _image.value = next;
-        old?.dispose();
-      }
-    });
+    if (!mounted || _shader == null || widget.side >= 1) return;
+    final scene = widget.scene;
+    scene.captureSoon(
+      target: _target,
+      padding: NavLens.capturePad,
+      ratio: (_) => _ratio,
+      isCurrent: () =>
+          mounted &&
+          widget.scene == scene &&
+          widget.side < 1 &&
+          !MediaQuery.highContrastOf(context),
+      pixels: _image,
+    );
   }
 
   void _inflate(double end, {bool pop = false}) {

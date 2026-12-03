@@ -124,6 +124,8 @@ class ArtistCredit {
   };
 }
 
+typedef CloudLyricSource = ({String uploadId, String? catalogId});
+
 class StudioTrack {
   const StudioTrack({
     required this.id,
@@ -132,14 +134,15 @@ class StudioTrack {
     this.credits = const [],
     this.album = '',
     this.duration = Duration.zero,
-
     this.art,
+    this.cloudLyricSource,
   });
   final String id, title, artist, album;
   final List<ArtistCredit> credits;
   final Duration duration;
 
   final String? art;
+  final CloudLyricSource? cloudLyricSource;
 
   String get credit => artist.isEmpty ? '未知艺术家' : artist;
   String get remoteId => id.substring('cloud:'.length);
@@ -153,7 +156,43 @@ class StudioTrack {
           ]
         : credits.map((item) => item.toRecord()).toList(),
     'al': {'name': album, 'picUrl': ?officialImage(art)},
+    if (cloudLyricSource case final source?)
+      'cloudLyricSource': {
+        'upload': source.uploadId,
+        'catalog': ?source.catalogId,
+      },
   };
+
+  static StudioTrack? fromCloudUpload(dynamic row) {
+    if (row is! Map) return null;
+    final simple = row['simpleSong'] is Map
+        ? row['simpleSong'] as Map
+        : const {};
+    final uploadId = ArtistCredit.identifier(row['songId']);
+    final catalogId = ArtistCredit.identifier(simple['id']);
+    bool named(dynamic value) => value is String && value.trim().isNotEmpty;
+    final artists = simple['ar'] ?? simple['artists'];
+    return fromCloud({
+      ...simple,
+      'id': uploadId ?? catalogId,
+      'name': [
+        simple['name'],
+        row['songName'],
+        row['fileName'],
+      ].where(named).firstOrNull,
+      if ((artists is! List || artists.isEmpty) && named(row['artist']))
+        'ar': [
+          {'name': row['artist']},
+        ],
+      if (simple['al'] == null &&
+          simple['album'] == null &&
+          named(row['album']))
+        'al': {'name': row['album']},
+      if (uploadId != null)
+        'cloudLyricSource': {'upload': uploadId, 'catalog': ?catalogId},
+    });
+  }
+
   static StudioTrack? fromCloud(dynamic record) {
     if (record is! Map ||
         !RegExp(r'^\d+$').hasMatch('${record['id']}') ||
@@ -170,6 +209,10 @@ class StudioTrack {
         : const <ArtistCredit>[];
     final album = record['al'] ?? record['album'];
     final millis = int.tryParse('${record['dt'] ?? record['duration']}') ?? 0;
+    final source = record['cloudLyricSource'];
+    final upload = source is Map
+        ? ArtistCredit.identifier(source['upload'])
+        : null;
     return StudioTrack(
       id: 'cloud:${record['id']}',
       title: record['name'],
@@ -179,6 +222,12 @@ class StudioTrack {
       duration: Duration(milliseconds: millis < 0 ? 0 : millis),
 
       art: _albumArt(record, album),
+      cloudLyricSource: upload == null || upload != '${record['id']}'
+          ? null
+          : (
+              uploadId: upload,
+              catalogId: ArtistCredit.identifier(source['catalog']),
+            ),
     );
   }
 }

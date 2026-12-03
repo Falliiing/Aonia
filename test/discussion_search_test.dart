@@ -194,7 +194,7 @@ void main() {
   );
 
   testWidgets(
-    'stock cover gives the whole card a blurred avatar instead of the mountain',
+    'a stock cover falls back to the avatar within the profile banner',
     (tester) async {
       const stock = 'https://p3.music.126.net/a/109951162868128395.jpg';
       await tester.pumpWidget(
@@ -214,10 +214,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(keyed('profile-cover-$stock'), findsNothing);
-      expect(keyed('profile-blurred-avatar'), findsOneWidget);
+      final avatar = keyed('profile-avatar-cover');
+      final banner = keyed('profile-banner');
+      expect(avatar, findsOneWidget);
+      expect(tester.getRect(avatar), tester.getRect(banner));
       expect(
-        tester.getSize(keyed('profile-blurred-avatar')),
-        tester.getSize(find.byType(ProfileCard)),
+        tester.getTopLeft(find.text('听众')).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(banner).dy),
       );
     },
   );

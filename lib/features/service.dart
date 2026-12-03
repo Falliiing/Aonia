@@ -74,16 +74,21 @@ class FeatureReply {
 
   List<StudioTrack> tracks(NeteaseEndpoint endpoint) {
     if (body is! Map || !ok) return [];
+    if (endpoint == NeteaseEndpoint.userCloud ||
+        endpoint == NeteaseEndpoint.userCloudDetail) {
+      final rows = data;
+      if (rows is List) {
+        return rows
+            .map(StudioTrack.fromCloudUpload)
+            .whereType<StudioTrack>()
+            .toList();
+      }
+    }
     final candidates = <dynamic>[
       body['songs'],
       if (body['result'] is Map) body['result']['songs'],
       if (body['playlist'] is Map) body['playlist']['tracks'],
       if (data is Map) data['dailySongs'],
-      if (endpoint == NeteaseEndpoint.userCloud && data is List)
-        [
-          for (final item in data)
-            if (item is Map) item['simpleSong'],
-        ],
       if (endpoint == NeteaseEndpoint.topSong ||
           endpoint == NeteaseEndpoint.personalFm)
         data,

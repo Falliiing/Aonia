@@ -17,6 +17,7 @@ import 'floating_wire.dart';
 import 'liquid_surface.dart';
 import 'playback_shortcuts.dart';
 import 'player_presence.dart';
+import 'player_ambience.dart';
 import 'sheets.dart';
 import 'water_scene.dart';
 import 'window_chrome.dart';
@@ -488,38 +489,46 @@ class FloatingStage extends StatelessWidget {
                   : ResizeImage.resizeIfNeeded(144, null, source),
               density: colors.dark ? .22 : .16,
               diffusion: 0,
-              child: PlayerPresence(
-                enabled: true,
-                initiallyIdle: true,
-                holdVisible: moving,
-                builder: (context, idle) => FloatingLayout(
-                  idle: idle,
-                  nativeMoving: moving,
-                  trackId: data.track,
-                  title: data.title,
-                  artist: data.artist,
-                  cover: art(480),
-                  lines: data.lines,
-                  active: data.active,
-                  playing: data.playing,
-                  position: data.position,
-                  loaded: data.loaded,
-                  previous: previous,
-                  next: next,
-                  onSeek: (index) => control('seek', index),
-                  controls: (transport) => FloatingChrome(
-                    transport: transport,
-                    idle: idle,
-                    playing: data.playing,
-                    previous: previous,
-                    next: next,
-                    toggle: data.track.isEmpty ? null : () => control('toggle'),
-                    drag: () => windowChannel.invokeMethod('drag'),
-                    resize: () => windowChannel.invokeMethod('resize'),
-                    dock: dock,
-                    close: close,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  PlayerAmbience(playing: data.playing && !moving),
+                  PlayerPresence(
+                    enabled: true,
+                    initiallyIdle: true,
+                    holdVisible: moving,
+                    builder: (context, idle) => FloatingLayout(
+                      idle: idle,
+                      nativeMoving: moving,
+                      trackId: data.track,
+                      title: data.title,
+                      artist: data.artist,
+                      cover: art(480),
+                      lines: data.lines,
+                      active: data.active,
+                      playing: data.playing,
+                      position: data.position,
+                      loaded: data.loaded,
+                      previous: previous,
+                      next: next,
+                      onSeek: (index) => control('seek', index),
+                      controls: (transport) => FloatingChrome(
+                        transport: transport,
+                        idle: idle,
+                        playing: data.playing,
+                        previous: previous,
+                        next: next,
+                        toggle: data.track.isEmpty
+                            ? null
+                            : () => control('toggle'),
+                        drag: () => windowChannel.invokeMethod('drag'),
+                        resize: () => windowChannel.invokeMethod('resize'),
+                        dock: dock,
+                        close: close,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ],

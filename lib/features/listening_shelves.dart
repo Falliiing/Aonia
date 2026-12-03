@@ -36,27 +36,9 @@ extension ListeningShelves on SocialApi {
       'limit': SocialApi.pageSize,
     });
     final rows = _list(body['data']);
-    StudioTrack? track(Map row) {
-      final simple = _map(row['simpleSong']);
-      return StudioTrack.fromCloud({
-        ...simple,
-        'id': socialId(row['songId']) ?? simple['id'],
-        'name': _text(simple['name']).isEmpty
-            ? row['songName'] ?? row['fileName']
-            : simple['name'],
-        if (_list(simple['ar'] ?? simple['artists']).isEmpty &&
-            row['artist'] is String)
-          'ar': [
-            {'name': row['artist']},
-          ],
-        if (simple['al'] == null && row['album'] is String)
-          'al': {'name': row['album']},
-      });
-    }
-
     final end = offset + rows.length;
     return SocialPage(
-      rows.whereType<Map>().map(track).whereType<StudioTrack>().toList(),
+      rows.map(StudioTrack.fromCloudUpload).whereType<StudioTrack>().toList(),
       next:
           rows.isNotEmpty &&
               (body['hasMore'] == true || end < _integer(body['count']))

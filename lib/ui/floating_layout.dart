@@ -298,6 +298,7 @@ class FloatingLayout extends StatelessWidget {
                       active: active,
                       density: LyricDensity.compact,
                       centered: true,
+                      playing: playing && !nativeMoving,
                       onSeek: onSeek,
                     )
                   : Align(

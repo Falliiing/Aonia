@@ -15,6 +15,7 @@ import 'package:flutter/rendering.dart'
 import '../studio/controller.dart';
 import '../studio/lyrics.dart';
 import 'design.dart';
+import 'player_ambience.dart';
 
 part 'lyric_scroll.dart';
 
@@ -47,11 +48,14 @@ class LyricView extends StatefulWidget {
 
 class _LyricViewState extends State<LyricView> {
   int active = -1;
+  bool playing = false;
   @override
   void initState() {
     super.initState();
     widget.studio.timeline.addListener(sync);
+    widget.studio.addListener(sync);
     active = activeLyric(widget.lines, widget.studio.timeline.value.position);
+    playing = widget.studio.playing;
   }
 
   void sync() {
@@ -59,7 +63,13 @@ class _LyricViewState extends State<LyricView> {
       widget.lines,
       widget.studio.timeline.value.position,
     );
-    if (next != active) setState(() => active = next);
+    final nowPlaying = widget.studio.playing;
+    if (next != active || nowPlaying != playing) {
+      setState(() {
+        active = next;
+        playing = nowPlaying;
+      });
+    }
   }
 
   @override
@@ -67,14 +77,18 @@ class _LyricViewState extends State<LyricView> {
     super.didUpdateWidget(oldWidget);
     if (widget.studio != oldWidget.studio) {
       oldWidget.studio.timeline.removeListener(sync);
+      oldWidget.studio.removeListener(sync);
       widget.studio.timeline.addListener(sync);
+      widget.studio.addListener(sync);
     }
     active = activeLyric(widget.lines, widget.studio.timeline.value.position);
+    playing = widget.studio.playing;
   }
 
   @override
   void dispose() {
     widget.studio.timeline.removeListener(sync);
+    widget.studio.removeListener(sync);
     super.dispose();
   }
 
@@ -85,6 +99,7 @@ class _LyricViewState extends State<LyricView> {
     textHitOnly: widget.textHitOnly,
     density: widget.density,
     centered: widget.centered,
+    playing: playing,
     onSeek: (index) => widget.studio.seek(widget.lines[index].time!),
   );
 }
@@ -98,12 +113,13 @@ class SyncedLyrics extends StatefulWidget {
     this.density = LyricDensity.standard,
     this.textHitOnly = false,
     this.centered = false,
+    this.playing = false,
   });
   final List<LyricLine> lines;
   final int active;
   final ValueChanged<int>? onSeek;
   final LyricDensity density;
-  final bool textHitOnly, centered;
+  final bool textHitOnly, centered, playing;
   @override
   State<SyncedLyrics> createState() => _SyncedLyricsState();
 }
@@ -114,7 +130,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
   Size viewport = Size.zero;
   double leadSpace = 0;
   int revision = 0;
-  bool browsing = false;
+  bool browsing = false, hovered = false;
   Timer? idle;
   final pointers = <int>{};
 
@@ -364,19 +380,22 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
           }),
         );
         final behavior = ScrollConfiguration.of(context);
+        void release(PointerEvent event) {
+          if (pointers.remove(event.pointer) && pointers.isEmpty) {
+            setState(() {});
+          }
+          scheduleFollow();
+        }
+
         final score = Listener(
           onPointerDown: (event) {
-            pointers.add(event.pointer);
+            if (pointers.add(event.pointer) && pointers.length == 1) {
+              setState(() {});
+            }
             idle?.cancel();
           },
-          onPointerUp: (event) {
-            pointers.remove(event.pointer);
-            scheduleFollow();
-          },
-          onPointerCancel: (event) {
-            pointers.remove(event.pointer);
-            scheduleFollow();
-          },
+          onPointerUp: release,
+          onPointerCancel: release,
           onPointerSignal: (event) {
             if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
               browse();
@@ -409,7 +428,7 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
             ),
           ),
         );
-        return Stack(
+        final content = Stack(
           fit: StackFit.expand,
           children: [
             TweenAnimationBuilder<double>(
@@ -420,9 +439,32 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
               ),
               duration: motionTime(context, 260),
               curve: cleanEase,
-              child: score,
-              builder: (_, amount, child) =>
-                  _ScoreEdgeFade(strength: amount, child: child!),
+              child: RepaintBoundary(child: score),
+              builder: (_, amount, child) => _ScoreEdgeFade(
+                strength: amount,
+                child: AmbientMotion(
+                  enabled:
+                      widget.playing &&
+                      widget.active >= 0 &&
+                      !browsing &&
+                      !hovered &&
+                      pointers.isEmpty,
+                  period: const Duration(seconds: 18),
+                  builder: (context, phase) => AnimatedBuilder(
+                    animation: phase,
+                    child: child,
+                    builder: (_, child) => Transform.translate(
+                      key: const ValueKey('lyrics-ambient-drift'),
+                      transformHitTests: false,
+                      offset: Offset(
+                        math.sin(phase.value * 2 * math.pi) * .85,
+                        math.sin(phase.value * 4 * math.pi) * .65,
+                      ),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
             ),
             Positioned(
               right: 6,
@@ -443,6 +485,17 @@ class _SyncedLyricsState extends State<SyncedLyrics> {
               ),
             ),
           ],
+        );
+        return MouseRegion(
+          onEnter: (event) {
+            if (event.kind == PointerDeviceKind.mouse && !hovered) {
+              setState(() => hovered = true);
+            }
+          },
+          onExit: (_) {
+            if (hovered) setState(() => hovered = false);
+          },
+          child: content,
         );
       },
     );

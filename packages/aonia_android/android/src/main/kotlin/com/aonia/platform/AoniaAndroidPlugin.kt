@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
@@ -14,6 +16,7 @@ class AoniaAndroidPlugin : FlutterPlugin, EventChannel.StreamHandler {
     private lateinit var context: Context
     private lateinit var routes: EventChannel
     private lateinit var account: MethodChannel
+    private lateinit var network: MethodChannel
     private var receiver: BroadcastReceiver? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -21,6 +24,17 @@ class AoniaAndroidPlugin : FlutterPlugin, EventChannel.StreamHandler {
         account = registerAccountProtection(binding.binaryMessenger)
         routes = EventChannel(binding.binaryMessenger, "aonia/audio-route")
         routes.setStreamHandler(this)
+        network = MethodChannel(binding.binaryMessenger, "aonia/network")
+        network.setMethodCallHandler { call, result ->
+            if (call.method != "unmetered") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val manager = context.getSystemService(ConnectivityManager::class.java)
+            val active = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+            result.success(active?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true &&
+                active.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        }
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
@@ -45,5 +59,6 @@ class AoniaAndroidPlugin : FlutterPlugin, EventChannel.StreamHandler {
         onCancel(null)
         routes.setStreamHandler(null)
         account.setMethodCallHandler(null)
+        network.setMethodCallHandler(null)
     }
 }

@@ -32,8 +32,6 @@ class AppearancePage extends StatelessWidget {
             32,
           ),
           children: [
-            if (studio?.mediaCache case final cache?)
-              _SettingsSection('自动缓存', child: CacheSettings(cache)),
             _SettingsSection(
               '显示与主题',
               child: Column(
@@ -69,6 +67,8 @@ class AppearancePage extends StatelessWidget {
                 ],
               ),
             ),
+            if (studio?.mediaCache case final cache?)
+              _SettingsSection('自动缓存', child: CacheSettings(cache)),
             _CustomAppearance(model),
             if (studio case final controller?)
               _SettingsSection(

@@ -1,14 +1,100 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 class WaterSceneLink extends ChangeNotifier {
+  WaterSceneLink() : this._(Platform.isAndroid);
+
+  @visibleForTesting
+  WaterSceneLink.withAsyncSnapshots() : this._(true);
+
+  WaterSceneLink._(this._asyncSnapshots) {
+    if (_asyncSnapshots) {
+      _lifecycle = AppLifecycleListener(
+        onStateChange: (state) {
+          _surfaceEpoch++;
+          if (state == AppLifecycleState.resumed && _source != null) {
+            notifyChanged();
+            WidgetsBinding.instance.ensureVisualUpdate();
+          }
+        },
+      );
+    }
+  }
+
+  final bool _asyncSnapshots;
+  final _pending = <GlobalKey>{};
+  AppLifecycleListener? _lifecycle;
   _SceneBoundary? _source;
-  bool _sampling = false;
+  bool _sampling = false, _disposed = false;
+  int _surfaceEpoch = 0;
+
   void notifyChanged() => notifyListeners();
 
-  ui.Image? sample(RenderBox target, double padding, double ratio) {
+  bool get _canSample =>
+      !_disposed &&
+      (!_asyncSnapshots ||
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+
+  void captureSoon({
+    required GlobalKey target,
+    required double padding,
+    required double Function(Size) ratio,
+    required bool Function() isCurrent,
+    required ValueNotifier<ui.Image?> pixels,
+  }) {
+    if (!_canSample || !_pending.add(target)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_canSample || !isCurrent()) {
+        _pending.remove(target);
+        return;
+      }
+      final box = target.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) {
+        _pending.remove(target);
+        return;
+      }
+
+      final epoch = _surfaceEpoch, source = _source;
+      void finish(ui.Image? image) {
+        _pending.remove(target);
+        if (!_canSample || !isCurrent()) {
+          image?.dispose();
+          return;
+        }
+        if (epoch != _surfaceEpoch || source != _source) {
+          image?.dispose();
+          captureSoon(
+            target: target,
+            padding: padding,
+            ratio: ratio,
+            isCurrent: isCurrent,
+            pixels: pixels,
+          );
+          WidgetsBinding.instance.ensureVisualUpdate();
+          return;
+        }
+        if (image == null) return;
+        final old = pixels.value;
+        pixels.value = image;
+        old?.dispose();
+      }
+
+      final result = _sample(box, padding, ratio(box.size));
+      if (result is Future<ui.Image?>) {
+        // Android can lose its GL context on lock. The async engine path
+        // defers snapshots while the GPU is unavailable; the sync path cannot.
+        unawaited(result.then(finish, onError: (Object _) => finish(null)));
+      } else {
+        finish(result);
+      }
+    });
+  }
+
+  FutureOr<ui.Image?> _sample(RenderBox target, double padding, double ratio) {
     final source = _source;
     if (source == null ||
         !source.attached ||
@@ -25,10 +111,18 @@ class WaterSceneLink extends ChangeNotifier {
     if (region.isEmpty || !region.isFinite) return null;
     _sampling = true;
     try {
-      return source.sample(region, ratio);
+      return source.sample(region, ratio, asynchronous: _asyncSnapshots);
     } finally {
       _sampling = false;
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _lifecycle?.dispose();
+    _pending.clear();
+    super.dispose();
   }
 }
 
@@ -97,8 +191,14 @@ class _SceneBoundary extends RenderRepaintBoundary {
     super.detach();
   }
 
-  ui.Image? sample(Rect region, double ratio) =>
-      (layer as OffsetLayer?)?.toImageSync(region, pixelRatio: ratio);
+  FutureOr<ui.Image?> sample(
+    Rect region,
+    double ratio, {
+    required bool asynchronous,
+  }) => asynchronous
+      ? (layer as OffsetLayer?)?.toImage(region, pixelRatio: ratio)
+      : (layer as OffsetLayer?)?.toImageSync(region, pixelRatio: ratio);
+
   @override
   OffsetLayer updateCompositedLayer({
     required covariant OffsetLayer? oldLayer,

@@ -62,4 +62,57 @@ void main() {
       expect(find.byKey(const ValueKey('edit-profile-cover')), findsNothing);
     },
   );
+
+  testWidgets('a narrow profile keeps its stats, archive and editor tappable', (
+    tester,
+  ) async {
+    final events = <Object>[];
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
+          child: Center(
+            child: SizedBox(
+              width: 288,
+              child: ProfileCard(
+                user: const SocialUser(
+                  '17',
+                  '一直在给歌单挑名字的长昵称听众',
+                  signature: '把路过的歌留在这里，也把收藏的唱片留在这里。',
+                  follows: 0,
+                  followers: 321072,
+                ),
+                total: Future.value('1260 小时'),
+                onArchive: () => events.add('archive'),
+                onConnections: events.add,
+                onEditCover: (_) => events.add('edit'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder keyed(String key) => find.byKey(ValueKey(key));
+    final following = keyed('connections-关注');
+    final archive = keyed('listening-archive');
+    expect(
+      tester.getBottomLeft(following).dy,
+      lessThan(tester.getTopLeft(archive).dy),
+    );
+    expect(find.text('0'), findsOneWidget);
+    expect(find.text('累计 1260 小时'), findsOneWidget);
+    for (final entry in [
+      following,
+      keyed('connections-粉丝'),
+      archive,
+      keyed('edit-profile-cover'),
+    ]) {
+      expect(tester.getSize(entry).height, greaterThanOrEqualTo(44));
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+    }
+    expect(events, [false, true, 'archive', 'edit']);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -92,7 +92,7 @@ void main() {
       await tapKey(tester, 'nav-3');
       expect(find.text('海盐'), findsOneWidget);
       expect(find.text('Lv.8'), findsOneWidget);
-      expect(find.text('2 小时'), findsOneWidget);
+      expect(find.text('累计 2 小时'), findsOneWidget);
       vip.complete(
         ok({
           'data': {'userId': '10', 'isSvip': true, 'redVipLevel': 5},
@@ -105,8 +105,7 @@ void main() {
       await tester.tap(find.text('加载更多'));
       await tester.pumpAndSettle();
       expect(find.text('本人笔记'), findsOneWidget);
-      await tester.tap(find.text('2 小时'));
-      await tester.pumpAndSettle();
+      await tapKey(tester, 'listening-archive');
       expect(find.text('最近听的歌'), findsOneWidget);
       await tapKey(tester, 'segment-唱片墙');
       await tester.tap(find.text('唱片集'));

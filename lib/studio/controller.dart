@@ -47,11 +47,13 @@ class StudioController extends ChangeNotifier {
     ]);
   }
   final StudioBackend backend;
-  String? _lyricId;
+  (String, CloudLyricSource?, int?)? _lyricKey;
   Future<String>? _lyrics;
   Future<String> lyricsFor(StudioTrack track, {bool retry = false}) {
-    if (_lyricId != track.id || retry || _lyrics == null) {
-      _lyricId = track.id;
+    final source = track.cloudLyricSource;
+    final key = (track.id, source, source == null ? null : accountRevision);
+    if (_lyricKey != key || retry || _lyrics == null) {
+      _lyricKey = key;
       _lyrics = backend.lyrics(track);
     }
     return _lyrics!;
@@ -315,13 +317,18 @@ class StudioController extends ChangeNotifier {
   Set<String> cloudFavoriteIds = {};
   StudioTrack? current;
   PlaybackPhase phase = PlaybackPhase.stopped;
-  bool ready = false, _closed = false, _switching = false;
+  bool ready = false, _closed = false;
+  StudioTrack? _preparingTrack;
+  StudioTrack? get preparingTrack => _preparingTrack;
+  bool get _switching => _preparingTrack != null;
   String? loadError;
   int noticeNumber = 0;
   String notice = '';
   Future<void> _commands = Future.value(), _writes = Future.value();
   bool get playing => phase == PlaybackPhase.playing;
   bool get switchingTrack => _switching;
+  bool _advancingQueue = false;
+  bool get advancingQueue => _advancingQueue;
   Future<void> togglePlayback() => _command(() => _setPlaying(!playing));
 
   Future<void> setSystemPlaying(bool wantPlay) =>
@@ -421,12 +428,18 @@ class StudioController extends ChangeNotifier {
     if (_closed || value == phase) return;
     _cachePosition = null;
     phase = value;
-    _changed();
     if (value == PlaybackPhase.completed &&
         !_switching &&
         together.allowAutomaticAdvance) {
-      unawaited(_advance(1, natural: true));
+      _advancingQueue = true;
+      unawaited(
+        _advance(1, natural: true).whenComplete(() {
+          _advancingQueue = false;
+          _changed();
+        }),
+      );
     }
+    _changed();
     if (value == PlaybackPhase.paused || value == PlaybackPhase.completed) {
       unawaited(flush());
     }
@@ -519,12 +532,13 @@ class StudioController extends ChangeNotifier {
     Duration? resumeAt,
     bool resetDecoder = false,
   }) async {
-    _switching = true;
+    _preparingTrack = track;
     _resetListening();
     final account = accountRevision;
     final continuation = current?.id == track.id && resumeAt != null;
     final previous = timeline.value;
     timeline.value = (position: Duration.zero, total: track.duration);
+    _changed();
     try {
       final output = backend.output;
       if (resetDecoder && output is PlaybackPositionProbe) {
@@ -571,7 +585,7 @@ class StudioController extends ChangeNotifier {
       if (!_closed) timeline.value = previous;
       rethrow;
     } finally {
-      _switching = false;
+      _preparingTrack = null;
       _changed();
       unawaited(flush());
     }
@@ -708,6 +722,13 @@ class StudioController extends ChangeNotifier {
             _bag.clear();
             _history.clear();
           }
+        }
+        if (track.cloudLyricSource != null &&
+            track.cloudLyricSource != current?.cloudLyricSource) {
+          current = track;
+          queue = List.unmodifiable([
+            for (final item in queue) item.id == track.id ? track : item,
+          ]);
         }
         if (playing) {
           await backend.output.pause();

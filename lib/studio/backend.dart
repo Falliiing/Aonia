@@ -213,13 +213,56 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
 
   @override
   Future<String> lyrics(StudioTrack track) async {
-    final reply = _body(await _cloud.lyrics(track.remoteId));
-    String text(dynamic entry) => entry is Map && entry['lyric'] is String
-        ? entry['lyric'] as String
-        : '';
-    final standard = text(reply['lrc']);
+    final source = track.cloudLyricSource;
+    if (source == null) {
+      return _lyricText(_body(await _cloud.lyrics(track.remoteId)));
+    }
+
+    String uploaded = '';
+    try {
+      final viewer = await SocialApi(_cloud.call).me();
+      if (viewer != null) {
+        final response = FeatureReply(
+          await _cloud.operations.cloudLyricGet({
+            'uid': viewer.id,
+            'sid': source.uploadId,
+          }),
+        );
+        if (response.ok) {
+          uploaded = _lyricText(response.data);
+          if (uploaded.isEmpty) uploaded = _lyricText(response.body);
+          final lines = parseLyrics(uploaded);
+          if (lines.firstOrNull?.time != null) return uploaded;
+          if (lines.isEmpty) uploaded = '';
+        } else if (!{
+          404,
+          405,
+        }.contains(response.code ?? response.envelope['status'])) {
+          response.requireSuccess();
+        }
+      }
+    } on Exception {
+      if (source.catalogId == null) rethrow;
+    }
+    if (source.catalogId case final id?) {
+      final catalog = _lyricText(_body(await _cloud.lyrics(id)));
+      if (parseLyrics(catalog).firstOrNull?.time != null || uploaded.isEmpty) {
+        return catalog;
+      }
+    }
+    return uploaded;
+  }
+
+  String _lyricText(dynamic body) {
+    if (body is! Map || body['nolyric'] == true) return '';
+    String text(dynamic entry) => switch (entry) {
+      {'lyric': final String lyric} => lyric,
+      final String lyric => lyric,
+      _ => '',
+    };
+    final standard = text(body['lrc'] ?? body['lyric']);
     if (parseLyrics(standard).firstOrNull?.time != null) return standard;
-    final wordTimed = text(reply['yrc']);
+    final wordTimed = text(body['yrc'] ?? body['klyric']);
     return parseLyrics(wordTimed).firstOrNull?.time != null
         ? wordTimed
         : standard;

@@ -13,6 +13,7 @@ import 'cover_swipe.dart';
 import 'design.dart';
 import 'artist_page.dart';
 import 'lyric_view.dart';
+import 'player_ambience.dart';
 import 'record_widgets.dart';
 import 'record_sleeve.dart';
 import 'sheets.dart';
@@ -107,6 +108,7 @@ class _FullPlayer extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 AlbumBackdrop(art: track.art),
+                PlayerAmbience(playing: studio.playing),
                 SafeArea(
                   child: Column(
                     children: [
