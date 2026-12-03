@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +31,7 @@ class StudioController extends ChangeNotifier {
       backend.output.position.listen((value) {
         if (!_closed && !_restored) {
           timeline.value = (position: value, total: timeline.value.total);
+          _observeListening(value);
           final bucket = value.inSeconds ~/ 5;
           if (current != null && !_switching && bucket != _checkpoint) {
             _checkpoint = bucket;
@@ -140,6 +140,7 @@ class StudioController extends ChangeNotifier {
 
   void refreshAccount() {
     if (_closed) return;
+    _resetListening();
     _viewer = null;
     ++_likesRevision;
     _likeSync = null;
@@ -174,12 +175,18 @@ class StudioController extends ChangeNotifier {
     }
     final track = current, position = timeline.value.position, resume = playing;
     if (track != null && !_restored) {
-      await output.playAtQuality(track, level, requireMatch: true);
-      if (_closed) return;
-      await _applyRate();
-      await backend.output.seek(position);
-      if (!resume) await backend.output.pause();
-      phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
+      _cacheSeeking = true;
+      try {
+        await output.playAtQuality(track, level, requireMatch: true);
+        if (_closed) return;
+        await _applyRate();
+        await backend.output.seek(position);
+        if (!resume) await backend.output.pause();
+        phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
+      } finally {
+        _resetListening();
+        _cacheSeeking = false;
+      }
     }
     output.quality = level;
     _changed();
@@ -227,18 +234,51 @@ class StudioController extends ChangeNotifier {
     unawaited(flush());
   });
 
-  Future<File?> cachedTrack(StudioTrack track, [String? level]) =>
-      backend is MediaCaching
-      ? (backend as MediaCaching).cachedTrack(track, level ?? quality)
-      : Future.value(null);
+  MediaCache? get mediaCache => _caching?.mediaCache;
+  MediaCaching? get _caching =>
+      backend is MediaCaching ? backend as MediaCaching : null;
+  Duration? _cachePosition;
+  Duration _heard = Duration.zero;
+  bool _cacheSeeking = false;
 
-  Future<File> cacheTrack(StudioTrack track, [String? level]) =>
-      backend is MediaCaching
-      ? (backend as MediaCaching).cacheTrack(track, level ?? quality)
-      : Future.error(const StudioError('当前版本不支持歌曲缓存'));
+  void _resetListening() {
+    _cachePosition = null;
+    _heard = Duration.zero;
+  }
 
-  MediaCache? get mediaCache =>
-      backend is MediaCaching ? (backend as MediaCaching).mediaCache : null;
+  void _observeListening(Duration position) {
+    final track = current, player = _caching;
+    if (track == null ||
+        player == null ||
+        trial ||
+        !playing ||
+        _switching ||
+        _cacheSeeking) {
+      return;
+    }
+    final previous = _cachePosition;
+    _cachePosition = position;
+    if (previous == null) return;
+    final step = position - previous;
+    // Sample decoded progress. A skipped interval or a seek cannot qualify a song.
+    if (step <= Duration.zero || step > const Duration(seconds: 2)) return;
+    final before = _heard.inSeconds;
+    _heard += step;
+    if (_heard.inSeconds > before) {
+      final level = player.cacheStreamFor(track);
+      if (level != null) {
+        unawaited(
+          player.mediaCache.consider(
+            track,
+            level,
+            _heard,
+            favorite: liked(track),
+          ),
+        );
+      }
+    }
+  }
+
   final volume = ValueNotifier(1.0);
   Future<void>? _volumeWrite;
   double _appliedVolume = 1;
@@ -371,6 +411,7 @@ class StudioController extends ChangeNotifier {
 
   void _streamError(Object error) {
     if (!_closed) {
+      _cachePosition = null;
       phase = PlaybackPhase.stopped;
       _say('播放中断，请重试');
     }
@@ -378,6 +419,7 @@ class StudioController extends ChangeNotifier {
 
   void _onPhase(PlaybackPhase value) {
     if (_closed || value == phase) return;
+    _cachePosition = null;
     phase = value;
     _changed();
     if (value == PlaybackPhase.completed &&
@@ -478,6 +520,7 @@ class StudioController extends ChangeNotifier {
     bool resetDecoder = false,
   }) async {
     _switching = true;
+    _resetListening();
     final account = accountRevision;
     final continuation = current?.id == track.id && resumeAt != null;
     final previous = timeline.value;
@@ -803,7 +846,15 @@ class StudioController extends ChangeNotifier {
     final value = Duration(
       milliseconds: target.inMilliseconds.clamp(0, total.inMilliseconds),
     );
-    if (!_restored) await backend.output.seek(value);
+    if (!_restored) {
+      _cacheSeeking = true;
+      try {
+        await backend.output.seek(value);
+      } finally {
+        _cachePosition = null;
+        _cacheSeeking = false;
+      }
+    }
     if (!_closed) timeline.value = (position: value, total: total);
     if (report) together.playbackChanged(seek: true);
     await flush();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/netease.dart';
@@ -45,8 +46,7 @@ abstract interface class QualityPlayback {
 
 abstract interface class MediaCaching {
   MediaCache get mediaCache;
-  Future<File?> cachedTrack(StudioTrack track, String quality);
-  Future<File> cacheTrack(StudioTrack track, String quality);
+  String? cacheStreamFor(StudioTrack track);
 }
 
 class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
@@ -56,11 +56,13 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
     this.online,
     this.memory,
     AlbumArtCache? albumArt,
+    Future<bool> Function()? unmetered,
   }) : _art = albumArt ?? AlbumArtCache(directory) {
     mediaCache = MediaCache(
       directory,
       (endpoint, parameters) => _cloud.call(endpoint, parameters),
-      scope: () => _cloud.sessionCookies['MUSIC_U'] ?? '',
+      scope: () => _cacheScope,
+      unmetered: unmetered ?? _unmeteredNetwork,
     );
   }
   @override
@@ -114,6 +116,17 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
   @override
   bool trial = false;
   Duration? trialDuration;
+  String get _cacheScope => _cloud.sessionCookies['MUSIC_U'] ?? '';
+  String? _streamTrack, _streamScope;
+  @override
+  String? cacheStreamFor(StudioTrack track) =>
+      _streamTrack == track.id &&
+          !trial &&
+          streamLevel == quality &&
+          _streamScope == _cacheScope
+      ? streamLevel
+      : null;
+
   @override
   Future<void> play(StudioTrack track) => playAtQuality(track, quality);
   @override
@@ -122,18 +135,20 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
     String level, {
     bool requireMatch = false,
   }) async {
-    final cached = await cachedTrack(track, level);
+    final cached = await mediaCache.cached(track, level);
     if (cached != null) {
       try {
         await output.playFile(cached);
         streamLevel = level;
         trial = false;
         trialDuration = null;
+        _streamTrack = _streamScope = null;
         return;
       } on Exception {
         // A cache entry can be cleared or become unreadable before the decoder opens it.
       }
     }
+    final scope = _cacheScope;
     final entries = _body(
       await _cloud.playbackUrl(track.remoteId, level: level),
     )['data'];
@@ -165,6 +180,8 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
     await (speaker as NetworkAudioOutput).playUrl(Uri.parse(url));
     streamLevel = actual;
     trial = preview;
+    _streamTrack = track.id;
+    _streamScope = scope;
     final start = preview ? num.tryParse('${info['start'] ?? 0}') : null;
     final end = preview ? num.tryParse('${info['end']}') : null;
     trialDuration =
@@ -176,14 +193,6 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
         ? Duration(milliseconds: ((end - start) * 1000).round())
         : null;
   }
-
-  @override
-  Future<File?> cachedTrack(StudioTrack track, String quality) =>
-      mediaCache.cached(track, quality);
-
-  @override
-  Future<File> cacheTrack(StudioTrack track, String quality) =>
-      mediaCache.store(track, quality);
 
   Json _body(Json response) {
     final body = response['body'];
@@ -244,6 +253,12 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
     await output.close();
   }
 }
+
+Future<bool> _unmeteredNetwork() async =>
+    (Platform.isWindows || Platform.isAndroid) &&
+    (await const MethodChannel('aonia/network')
+            .invokeMethod<bool>('unmetered') ??
+        false);
 
 class StudioError implements Exception {
   const StudioError(this.message);

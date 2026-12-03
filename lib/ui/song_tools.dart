@@ -69,12 +69,6 @@ Future<void> songTools(
           CupertinoIcons.link,
           () => Navigator.pop(context, 'copy'),
         ),
-        if (studio.mediaCache != null)
-          MenuLine(
-            '缓存歌曲',
-            CupertinoIcons.tray_arrow_down,
-            () => Navigator.pop(context, 'cache'),
-          ),
         MenuLine(
           '下载歌曲',
           CupertinoIcons.arrow_down_circle,
@@ -155,18 +149,6 @@ Future<void> songTools(
       case 'download':
         final message = await downloadSong(studio, track);
         if (message != null) studio.notifyUser(message);
-      case 'cache':
-        final level = studio.current?.id == track.id && !studio.trial
-            ? studio.streamLevel ?? studio.quality
-            : studio.quality;
-        final existing = await studio.cachedTrack(track, level);
-        if (existing != null) {
-          studio.notifyUser('已缓存 · ${qualityLabel(level)}');
-          return;
-        }
-        studio.notifyUser('正在缓存 · ${track.title}');
-        await studio.cacheTrack(track, level);
-        studio.notifyUser('已缓存 · ${qualityLabel(level)}');
     }
   } catch (error) {
     studio.notifyUser(switch (error) {

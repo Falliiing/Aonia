@@ -16,10 +16,16 @@ class MediaCache {
     FeatureCall call, {
     String Function()? scope,
     http.Client? client,
-  }) : this._(directory, call, scope ?? _publicScope, client);
+    Future<bool> Function()? unmetered,
+  }) : this._(directory, call, scope ?? _publicScope, client, unmetered);
 
-  MediaCache._(Directory directory, this.call, this._scope, this._client)
-    : _audio = Directory.fromUri(
+  MediaCache._(
+    Directory directory,
+    this.call,
+    this._scope,
+    this._client,
+    this._unmetered,
+  ) : _audio = Directory.fromUri(
         directory.absolute.uri.resolve('audio-cache/'),
       ),
       _preference = AtomicStore(
@@ -30,6 +36,7 @@ class MediaCache {
   final String Function() _scope;
   final Directory _audio;
   final AtomicStore _preference;
+  final Future<bool> Function()? _unmetered;
   http.Client? _client;
   static const mib = 1024 * 1024;
   static const limits = [
@@ -39,12 +46,21 @@ class MediaCache {
     1024 * mib,
     2048 * mib,
   ];
-  static const defaultLimit = 512 * mib, maximumFile = 128 * mib;
+  static const defaultLimit = 512 * mib;
+  static const _automaticFile = 32 * mib;
+  static const _networkInterval = Duration(seconds: 3);
+  static const _retryInterval = Duration(minutes: 2);
   static const _formats = {'mp3', 'flac', 'm4a', 'aac', 'wav', 'ogg', 'mp4'};
   static final _filename = RegExp(
     r'^[0-9a-f]{64}\.(mp3|flac|m4a|aac|wav|ogg|mp4)$',
   );
-  final _downloads = <String, Future<File>>{};
+  Completer<void>? _abort;
+  final _attempted = <String, Duration>{};
+  final _clock = Stopwatch();
+  Duration _networkWaitUntil = Duration.zero;
+  final _changes = StreamController<void>.broadcast();
+  Stream<void> get changes => _changes.stream;
+  Future<void>? _automatic;
   Future<void> _mutations = Future.value();
   int _limit = defaultLimit, _generation = 0;
   bool _closed = false;
@@ -54,6 +70,46 @@ class MediaCache {
   String _key(String scope, StudioTrack track, String level) => sha256
       .convert(utf8.encode(jsonEncode([scope, track.remoteId, level])))
       .toString();
+
+  /// Admit the current song only after meaningful playback, not merely a seek
+  /// or a queue entry. Favorites qualify earlier. No background queue is kept.
+  Future<void>? consider(
+    StudioTrack track,
+    String level,
+    Duration heard, {
+    required bool favorite,
+  }) {
+    final network = _unmetered;
+    if (_closed || network == null || _automatic != null) return null;
+    const floor = Duration(seconds: 5);
+    final ceiling = Duration(seconds: favorite ? 15 : 45);
+    final fraction = track.duration ~/ (favorite ? 3 : 2);
+    final threshold = track.duration == Duration.zero || fraction > ceiling
+        ? ceiling
+        : fraction >= floor || track.duration <= floor
+        ? fraction
+        : floor;
+    if (heard < threshold) return null;
+
+    _clock.start();
+    final scope = _scope(), generation = _generation;
+    if (_clock.elapsed < _networkWaitUntil) return null;
+    final key = _key(scope, track, level);
+    final previous = _attempted[key], now = _clock.elapsed;
+    if (previous != null && now - previous < _retryInterval) return null;
+    return _automatic =
+        _download(
+          track,
+          level,
+          key,
+          () => !_closed && generation == _generation && scope == _scope(),
+          network: network,
+        ).then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(
+          () {
+            _automatic = null;
+          },
+        );
+  }
 
   Future<File?> cached(StudioTrack track, String level) async {
     if (_closed) return null;
@@ -81,29 +137,13 @@ class MediaCache {
     return null;
   }
 
-  Future<File> store(StudioTrack track, String level) {
-    if (_closed) return Future.error(const FeatureFailure('歌曲缓存不可用'));
-    final scope = _scope(), generation = _generation;
-    final key = _key(scope, track, level), operation = '$generation:$key';
-    return _downloads.putIfAbsent(
-      operation,
-      () => _download(
-        track,
-        level,
-        key,
-        () => !_closed && generation == _generation && scope == _scope(),
-      ).whenComplete(() {
-        _downloads.remove(operation);
-      }),
-    );
-  }
-
-  Future<File> _download(
+  Future<void> _download(
     StudioTrack track,
     String level,
     String key,
-    bool Function() active,
-  ) async {
+    bool Function() active, {
+    required Future<bool> Function() network,
+  }) async {
     void check() {
       if (!active()) throw const FeatureFailure('歌曲缓存已取消');
     }
@@ -112,13 +152,34 @@ class MediaCache {
     check();
     final existing = await _find(key);
     check();
-    if (existing != null) return existing;
+    if (existing != null) return;
+    Future<bool> allowed() async {
+      try {
+        final value = await network().timeout(const Duration(seconds: 2));
+        if (value) {
+          _networkWaitUntil = Duration.zero;
+        } else {
+          _networkWaitUntil = _clock.elapsed + const Duration(seconds: 15);
+        }
+        return value;
+      } on Exception {
+        _networkWaitUntil = _clock.elapsed + const Duration(seconds: 15);
+        return false;
+      }
+    }
+
+    if (!await allowed()) throw const FeatureFailure('当前网络不适合自动缓存');
+    check();
+    _attempted.remove(key);
+    if (_attempted.length >= 512) _attempted.remove(_attempted.keys.first);
+    _attempted[key] = _clock.elapsed;
     final reply = FeatureReply(
       await call(NeteaseEndpoint.songDownloadUrlV1, {
         'id': track.remoteId,
         'level': level,
       }),
     )..requireSuccess();
+    check();
     final item = reply.data is List
         ? (reply.data as List).firstOrNull
         : reply.data;
@@ -134,13 +195,14 @@ class MediaCache {
       throw const FeatureFailure('当前账号未获得此音质的完整下载授权');
     }
     final expected = int.tryParse('${item['size']}');
-    if (expected != null && (expected <= 0 || expected > maximumFile)) {
+    if (expected != null && (expected <= 0 || expected > _automaticFile)) {
       throw const FeatureFailure('歌曲超出可缓存大小');
     }
     final uri = Uri.parse(url);
     final fromUrl = uri.pathSegments.lastOrNull?.split('.').last.toLowerCase();
     final format = '${item['type'] ?? fromUrl}'.toLowerCase();
     if (!_formats.contains(format)) throw const FeatureFailure('不支持缓存此音频格式');
+    if (!await allowed()) throw const FeatureFailure('当前网络不适合自动缓存');
     check();
     await _audio.create(recursive: true);
     final target = File.fromUri(_audio.uri.resolve('$key.$format'));
@@ -148,8 +210,21 @@ class MediaCache {
       '${target.path}.${DateTime.now().microsecondsSinceEpoch}.part',
     );
     const timeout = Duration(seconds: 20);
-    final abort = Completer<void>();
+    final abort = _abort = Completer<void>();
+    var probing = false;
+    bool permitted = true;
+    final watch = Timer.periodic(_networkInterval, (timer) async {
+      if (probing || abort.isCompleted) return;
+      probing = true;
+      permitted = active() && await allowed();
+      probing = false;
+      if ((!permitted || !active()) && !abort.isCompleted) {
+        timer.cancel();
+        abort.complete();
+      }
+    });
     try {
+      check();
       final request = http.AbortableRequest(
         'GET',
         uri,
@@ -162,7 +237,7 @@ class MediaCache {
       final stream = StreamIterator(response.stream.timeout(timeout));
       try {
         if (response.statusCode != HttpStatus.ok ||
-            (response.contentLength ?? 0) > maximumFile ||
+            (response.contentLength ?? 0) > _automaticFile ||
             (response.headers['content-type'] ?? '').startsWith('text/')) {
           throw const FeatureFailure('歌曲缓存下载失败，请重试');
         }
@@ -170,8 +245,11 @@ class MediaCache {
         try {
           while (await stream.moveNext()) {
             check();
+            if (!permitted) throw const FeatureFailure('自动缓存已停止');
             length += stream.current.length;
-            if (length > maximumFile) throw const FeatureFailure('歌曲超出可缓存大小');
+            if (length > _automaticFile) {
+              throw const FeatureFailure('歌曲超出可缓存大小');
+            }
             await output.writeFrom(stream.current);
           }
         } finally {
@@ -180,22 +258,32 @@ class MediaCache {
       } finally {
         await stream.cancel();
       }
+      final declared = response.contentLength;
       if (length == 0 ||
-          (expected ?? response.contentLength ?? length) != length) {
+          (expected != null && expected != length) ||
+          (declared != null && declared != length)) {
         throw const FeatureFailure('未收到完整歌曲数据');
       }
-      return await _mutate(() async {
+      if (!permitted || !await allowed()) {
+        throw const FeatureFailure('自动缓存已停止');
+      }
+      await _mutate(() async {
         check();
+        if (!permitted) throw const FeatureFailure('自动缓存已停止');
         if (!await _prune(incoming: length)) {
           throw const FeatureFailure('缓存空间不足，请增加上限或停止播放后重试');
         }
         check();
-        return stage.rename(target.path);
+        if (!permitted) throw const FeatureFailure('自动缓存已停止');
+        await stage.rename(target.path);
+        _notifyChange();
       });
     } on TimeoutException {
       throw const FeatureFailure('歌曲缓存超时，请重试');
     } finally {
-      abort.complete();
+      watch.cancel();
+      _cancelTransfer();
+      _abort = null;
       try {
         if (await stage.exists()) await stage.delete();
       } on FileSystemException {
@@ -219,19 +307,20 @@ class MediaCache {
     }
   }
 
-  Future<int> size() async {
+  Future<int> size() => _mutate(() async {
     var total = 0;
     await for (final file in _files()) {
       total += (await file.stat()).size;
     }
     return total;
-  }
+  });
 
   Future<void> setLimit(int bytes) => _mutate(() async {
     if (!limits.contains(bytes)) throw ArgumentError.value(bytes, 'bytes');
     await _preference.write(utf8.encode('$bytes'));
     _limit = bytes;
     await _prune();
+    _notifyChange();
   });
 
   Future<void> restoreLimit() async {
@@ -272,18 +361,31 @@ class MediaCache {
 
   Future<void> clear() {
     ++_generation;
+    _cancelTransfer();
     return _mutate(() async {
       var complete = true;
       await for (final file in _files()) {
         if (!await _delete(file)) complete = false;
       }
+      _notifyChange();
       if (!complete) throw const FeatureFailure('部分歌曲正在使用，请切换歌曲或退出播放后重试');
     });
   }
 
+  void _notifyChange() {
+    if (!_closed) _changes.add(null);
+  }
+
+  void _cancelTransfer() {
+    if (_abort case final abort? when !abort.isCompleted) abort.complete();
+  }
+
   void close() {
+    if (_closed) return;
     _closed = true;
     ++_generation;
+    _cancelTransfer();
     _client?.close();
+    unawaited(_changes.close());
   }
 }

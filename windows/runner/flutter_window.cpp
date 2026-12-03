@@ -8,11 +8,26 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <winrt/Windows.Networking.Connectivity.h>
 #include <windowsx.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
+bool UnmeteredNetwork() {
+  using namespace winrt::Windows::Networking::Connectivity;
+  try {
+    const auto connection = NetworkInformation::GetInternetConnectionProfile();
+    if (!connection || connection.GetNetworkConnectivityLevel() !=
+                           NetworkConnectivityLevel::InternetAccess) return false;
+    const auto cost = connection.GetConnectionCost();
+    return cost && cost.NetworkCostType() == NetworkCostType::Unrestricted &&
+           !cost.Roaming() && !cost.OverDataLimit() && !cost.ApproachingDataLimit();
+  } catch (const winrt::hresult_error&) {
+    return false;
+  }
+}
+
 struct ParentWindow {
   DWORD pid;
   HWND window;
@@ -249,6 +264,12 @@ bool FlutterWindow::OnCreate() {
     taskbar_player_ = std::make_unique<TaskbarPlayer>(GetHandle(), flutter_controller_->engine()->messenger());
     account_channel_ = AccountProtection(flutter_controller_->engine()->messenger());
     recognition_channel_ = RecognitionChannel(GetHandle(), flutter_controller_->engine()->messenger());
+    network_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+        flutter_controller_->engine()->messenger(), "aonia/network", &flutter::StandardMethodCodec::GetInstance());
+    network_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+      if (call.method_name() == "unmetered") result->Success(flutter::EncodableValue(UnmeteredNetwork()));
+      else result->NotImplemented();
+    });
   }
   const HWND view = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(view);
@@ -362,6 +383,8 @@ void FlutterWindow::OnDestroy() {
   tray_.reset();
   if (recognition_channel_) recognition_channel_->SetMethodCallHandler(nullptr);
   recognition_channel_.reset();
+  if (network_channel_) network_channel_->SetMethodCallHandler(nullptr);
+  network_channel_.reset();
   taskbar_player_.reset();
   account_channel_.reset();
   window_channel_.reset();

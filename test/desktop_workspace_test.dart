@@ -182,6 +182,7 @@ void main() {
       await tester.pumpAndSettle();
       await tapKey(tester, 'mini-more');
       expect(find.text('下载歌曲'), findsOneWidget);
+      expect(find.text('缓存歌曲'), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tapKey(tester, 'mini-fullscreen');

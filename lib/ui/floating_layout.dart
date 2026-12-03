@@ -196,8 +196,8 @@ class FloatingLayout extends StatelessWidget {
             frame.cover,
             CoverSwipe(
               trackId: trackId,
-              previous: previous,
-              next: next,
+              previous: _remote(previous),
+              next: _remote(next),
               child: RecordSleeve(
                 key: ValueKey(trackId),
                 coverKey: const ValueKey('floating-cover'),
@@ -374,3 +374,10 @@ class FloatingLayout extends StatelessWidget {
     },
   );
 }
+
+Future<void>? Function()? _remote(VoidCallback? send) => send == null
+    ? null
+    : () {
+        send();
+        return null;
+      };

@@ -3,6 +3,8 @@ package com.aonia.aonia
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Environment
 import io.flutter.plugin.common.MethodChannel
@@ -40,6 +42,13 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/network").setMethodCallHandler { call, result ->
+            if (call.method != "unmetered") { result.notImplemented(); return@setMethodCallHandler }
+            val manager = getSystemService(ConnectivityManager::class.java)
+            val active = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+            result.success(active?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true &&
+                active.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        }
         val recognitionChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/recognition")
         recognitionChannel.setMethodCallHandler { call, result ->
             when (call.method) {

@@ -77,7 +77,7 @@ void main() {
               child: Center(
                 child: CoverSwipe(
                   trackId: 'song',
-                  next: () => skips++,
+                  next: () async => skips++,
                   child: SizedBox.square(key: art, dimension: 220),
                 ),
               ),
@@ -110,6 +110,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(skips, 1);
   });
+
+  testWidgets('cover remains continuous while the next track loads', (
+    tester,
+  ) async {
+    final current = ValueNotifier('first');
+    final request = Completer<void>();
+    addTearDown(current.dispose);
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Center(
+          child: ValueListenableBuilder<String>(
+            valueListenable: current,
+            builder: (context, track, _) => CoverSwipe(
+              key: const ValueKey('transition-cover'),
+              trackId: track,
+              next: () => request.future,
+              child: SizedBox.square(
+                dimension: 220,
+                child: ColoredBox(
+                  key: ValueKey('cover-$track'),
+                  color: track == 'first'
+                      ? const Color(0xff176e52)
+                      : const Color(0xff00649b),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final cover = find.byKey(const ValueKey('transition-cover'));
+    await tester.drag(cover, const Offset(-100, 0));
+    await tester.pump();
+    final start = tester.getCenter(cover).dx;
+    final released = tester.getCenter(keyed('cover-first')).dx;
+    expect(released, lessThan(start));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.getCenter(keyed('cover-first')).dx, closeTo(released, .01));
+    expect(keyed('cover-second'), findsNothing);
+    current.value = 'second';
+    request.complete();
+    await tester.pump();
+    expect(keyed('cover-first'), findsOneWidget);
+    expect(keyed('cover-second'), findsOneWidget);
+    expect(tester.getCenter(keyed('cover-first')).dx, closeTo(released, .01));
+    expect(tester.getCenter(keyed('cover-second')).dx, greaterThan(start));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.getCenter(keyed('cover-first')).dx, lessThan(released));
+    expect(tester.getCenter(keyed('cover-second')).dx, greaterThan(start));
+    await tester.pumpAndSettle();
+    expect(keyed('cover-first'), findsNothing);
+    expect(tester.getCenter(keyed('cover-second')).dx, closeTo(start, .01));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a failed cover swipe keeps the current artwork and springs home',
+    (tester) async {
+      var requests = 0;
+      final artwork = ValueNotifier('first');
+      addTearDown(artwork.dispose);
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(
+            child: ValueListenableBuilder<String>(
+              valueListenable: artwork,
+              builder: (context, track, _) => CoverSwipe(
+                trackId: track,
+                next: () async {
+                  requests++;
+                  throw StateError('not playable');
+                },
+                child: SizedBox.square(
+                  key: ValueKey('failed-cover-$track'),
+                  dimension: 220,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final cover = find.byType(CoverSwipe);
+      await tester.drag(cover, const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(keyed('failed-cover-first'), findsOneWidget);
+      expect(
+        tester.getCenter(keyed('failed-cover-first')).dx,
+        closeTo(tester.getCenter(cover).dx, .01),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'space reaches playback on workspace and fullscreen but not search',
@@ -227,6 +320,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(actions, ['next']);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
 
   test(

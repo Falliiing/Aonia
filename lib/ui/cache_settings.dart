@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/service.dart';
@@ -15,9 +17,42 @@ class CacheSettings extends StatefulWidget {
 }
 
 class _CacheSettingsState extends State<CacheSettings> {
-  late Future<int> usage = widget.cache.size();
+  late Future<int> usage;
+  late StreamSubscription<void> _changes;
   bool busy = false;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchCache();
+  }
+
+  @override
+  void didUpdateWidget(CacheSettings oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cache != widget.cache) {
+      unawaited(_changes.cancel());
+      _watchCache();
+    }
+  }
+
+  void _watchCache() {
+    usage = widget.cache.size();
+    _changes = widget.cache.changes.listen((_) {
+      if (!mounted) return;
+      final nextUsage = widget.cache.size();
+      setState(() {
+        usage = nextUsage;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes.cancel());
+    super.dispose();
+  }
 
   Future<void> update(Future<void> Function() work) async {
     if (busy) return;

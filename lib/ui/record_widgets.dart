@@ -474,13 +474,10 @@ class MiniPlayer extends StatelessWidget {
                 children: [
                   CoverSwipe.forStudio(
                     studio,
-                    child: softSwap(
-                      context,
-                      child: _SpinningDisc(
-                        key: ValueKey(current.id),
-                        studio: studio,
-                        track: current,
-                      ),
+                    child: _SpinningDisc(
+                      key: ValueKey(current.id),
+                      studio: studio,
+                      track: current,
                     ),
                   ),
                   if (box.maxWidth >= 220) ...[

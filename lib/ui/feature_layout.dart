@@ -24,11 +24,13 @@ class FeatureFrame extends StatelessWidget {
     this.onBack,
     this.showHeading = true,
     this.player,
+    this.maxWidth = 860,
   });
   final String name;
   final Widget child;
   final Widget? trailing;
   final StudioController? player;
+  final double maxWidth;
   final VoidCallback? onBack;
   final bool showHeading;
   @override
@@ -40,7 +42,7 @@ class FeatureFrame extends StatelessWidget {
       child: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860),
+            constraints: BoxConstraints(maxWidth: maxWidth),
             child: Column(
               children: [
                 if (showHeading)

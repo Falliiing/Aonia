@@ -52,6 +52,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> account_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> recognition_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> network_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
   std::unique_ptr<TaskbarPlayer> taskbar_player_;
   std::unique_ptr<TrayIcon> tray_;

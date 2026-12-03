@@ -21,6 +21,7 @@ class AppearancePage extends StatelessWidget {
 
     return FeatureFrame(
       name: '设置',
+      maxWidth: 1152,
       child: LayoutBuilder(
         builder: (context, bounds) => ListView(
           key: const ValueKey('settings-scroll'),
@@ -31,6 +32,8 @@ class AppearancePage extends StatelessWidget {
             32,
           ),
           children: [
+            if (studio?.mediaCache case final cache?)
+              _SettingsSection('自动缓存', child: CacheSettings(cache)),
             _SettingsSection(
               '显示与主题',
               child: Column(
@@ -69,7 +72,42 @@ class AppearancePage extends StatelessWidget {
             _CustomAppearance(model),
             if (studio case final controller?)
               _SettingsSection(
-                '账号与播放',
+                '账号',
+                child: StudioRow(
+                  title: '账号管理',
+                  leading: Icon(
+                    CupertinoIcons.person_crop_circle,
+                    color: palette(context).muted,
+                  ),
+                  onTap: () async {
+                    try {
+                      final user = await controller.viewer;
+                      if (!context.mounted) return;
+                      await Navigator.push(
+                        context,
+                        featureRoute(
+                          context,
+                          QrAccountPage(
+                            call: controller.backend.runFeature,
+                            signedIn: user != null,
+                            onAccountChanged: controller.refreshAccount,
+                          ),
+                        ),
+                      );
+                    } catch (_) {
+                      controller.notifyUser('无法获取账号状态');
+                    }
+                  },
+                ),
+              ),
+            if (ReleaseScope.of(context) case final releases?)
+              _SettingsSection(
+                '软件更新',
+                child: ReleaseSettings(model: releases, showHeading: false),
+              ),
+            if (studio case final controller?)
+              _SettingsSection(
+                '实验与开发',
                 child: Column(
                   children: [
                     ListenableBuilder(
@@ -96,33 +134,6 @@ class AppearancePage extends StatelessWidget {
                     ),
                     const _SettingDivider(),
                     StudioRow(
-                      title: '账号管理',
-                      leading: Icon(
-                        CupertinoIcons.person_crop_circle,
-                        color: palette(context).muted,
-                      ),
-                      onTap: () async {
-                        try {
-                          final user = await controller.viewer;
-                          if (!context.mounted) return;
-                          await Navigator.push(
-                            context,
-                            featureRoute(
-                              context,
-                              QrAccountPage(
-                                call: controller.backend.runFeature,
-                                signedIn: user != null,
-                                onAccountChanged: controller.refreshAccount,
-                              ),
-                            ),
-                          );
-                        } catch (_) {
-                          controller.notifyUser('无法获取账号状态');
-                        }
-                      },
-                    ),
-                    const _SettingDivider(),
-                    StudioRow(
                       key: const ValueKey('features'),
                       title: '音乐服务',
                       detail: '开发者模式',
@@ -141,13 +152,6 @@ class AppearancePage extends StatelessWidget {
                   ],
                 ),
               ),
-            if (studio?.mediaCache case final cache?)
-              _SettingsSection('歌曲缓存', child: CacheSettings(cache)),
-            if (ReleaseScope.of(context) case final releases?)
-              _SettingsSection(
-                '软件更新',
-                child: ReleaseSettings(model: releases, showHeading: false),
-              ),
           ],
         ),
       ),
@@ -161,25 +165,38 @@ class _SettingsSection extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      border: Border(bottom: BorderSide(color: palette(context).rule)),
-    ),
-    padding: const EdgeInsets.symmetric(vertical: 19),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Semantics(
-            header: true,
-            child: Text(title, style: type(20, weight: FontWeight.w700)),
-          ),
-        ),
-        child,
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final heading = Semantics(
+      header: true,
+      child: Text(title, style: type(20, weight: FontWeight.w700)),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette(context).rule)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 19),
+      child: LayoutBuilder(
+        builder: (context, bounds) => bounds.maxWidth >= 900
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 280,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 5, right: 16),
+                      child: heading,
+                    ),
+                  ),
+                  Expanded(child: child),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [heading, const SizedBox(height: 12), child],
+              ),
+      ),
+    );
+  }
 }
 
 class _SettingDivider extends StatelessWidget {

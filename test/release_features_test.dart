@@ -1,11 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:aonia/api/netease.dart';
-import 'package:aonia/features/service.dart';
+import 'package:aonia/library/local_player.dart' show PlaybackPhase;
+import 'package:aonia/studio/backend.dart';
 import 'package:aonia/studio/controller.dart';
 import 'package:aonia/studio/media_cache.dart';
 import 'package:aonia/studio/search_history.dart';
+import 'package:aonia/studio/track.dart';
+import 'package:aonia/ui/appearance.dart';
+import 'package:aonia/ui/appearance_page.dart';
+import 'package:aonia/ui/release_settings.dart';
 import 'package:aonia/ui/sheets.dart';
+import 'package:aonia/updates/releases.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +25,53 @@ Future<Directory> scratch() async {
   final directory = await Directory.systemTemp.createTemp('aonia-release-test');
   addTearDown(() => directory.delete(recursive: true));
   return directory;
+}
+
+class _ListeningCache extends MediaCache {
+  _ListeningCache() : super(Directory.systemTemp, fixtureDiscovery);
+
+  final candidates = <(String, Duration, bool)>[];
+  final usageChanges = StreamController<void>.broadcast();
+  int bytes = 0;
+
+  @override
+  Future<void>? consider(
+    StudioTrack track,
+    String level,
+    Duration heard, {
+    required bool favorite,
+  }) {
+    candidates.add((track.id, heard, favorite));
+    return null;
+  }
+
+  @override
+  Stream<void> get changes => usageChanges.stream;
+
+  @override
+  Future<int> size() async => bytes;
+
+  @override
+  void close() {
+    unawaited(usageChanges.close());
+    super.close();
+  }
+}
+
+class _CachingStudio extends TestStudio implements MediaCaching {
+  @override
+  final _ListeningCache mediaCache = _ListeningCache();
+  bool streamEligible = true;
+
+  @override
+  String? cacheStreamFor(StudioTrack track) =>
+      streamEligible ? 'standard' : null;
+
+  @override
+  Future<void> close() {
+    mediaCache.close();
+    return super.close();
+  }
 }
 
 void main() {
@@ -43,6 +97,96 @@ void main() {
       expect(items.first, '查询 19');
     },
   );
+
+  test('only decoded playback advances cache listening time', () async {
+    final backend = _CachingStudio(), studio = StudioController(backend);
+    addTearDown(() async {
+      studio.dispose();
+      await studio.flush();
+    });
+    final first = fixtureTracks.first.id, second = fixtureTracks[1].id;
+    final candidates = backend.mediaCache.candidates;
+    const one = Duration(seconds: 1), two = Duration(seconds: 2);
+    void sample(int seconds) =>
+        backend.output.positions.add(Duration(seconds: seconds));
+
+    await studio.play(fixtureTracks.first, fixtureTracks);
+    sample(0);
+    sample(1);
+    expect(candidates, [(first, one, false)]);
+    await studio.seek(const Duration(seconds: 55));
+    sample(55);
+    await studio.setSystemPlaying(false);
+    for (final second in [56, 57, 58]) {
+      sample(second);
+    }
+    expect(candidates, hasLength(1));
+    await studio.setSystemPlaying(true);
+    expect(studio.phase, PlaybackPhase.playing);
+    sample(59);
+    sample(60);
+    expect(candidates.last, (first, two, false));
+
+    await studio.skip(1);
+    studio.cloudFavoriteIds.add(second);
+    sample(0);
+    sample(1);
+    expect(candidates.last, (second, one, true));
+    backend.streamEligible = false;
+    sample(2);
+    expect(candidates, hasLength(3));
+  });
+
+  testWidgets('settings prioritize automatic cache and refresh usage live', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = _CachingStudio(), studio = StudioController(backend);
+    final appearance = Appearance();
+    final releases = ReleaseUpdates(
+      client: MockClient((_) async => http.Response('', 404)),
+    );
+    addTearDown(() {
+      studio.dispose();
+      appearance.dispose();
+      releases.dispose();
+    });
+    await tester.pumpWidget(
+      AppearanceScope(
+        appearance: appearance,
+        child: ReleaseScope(
+          model: releases,
+          child: CupertinoApp(home: AppearancePage(studio: studio)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    const sections = ['自动缓存', '显示与主题', '颜色与字体', '账号', '软件更新', '实验与开发'];
+    var previous = 0.0;
+    for (final section in sections) {
+      final top = tester.getTopLeft(find.text(section)).dy;
+      expect(top, greaterThan(previous));
+      previous = top;
+    }
+    expect(find.text('0 MB'), findsOneWidget);
+    backend.mediaCache.bytes = MediaCache.mib;
+    backend.mediaCache.usageChanges.add(null);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('1.0 MB'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('cache-limit')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('cache-clear')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'narrow search wraps history, deletes selections and reuses a query',
@@ -130,6 +274,7 @@ void main() {
         });
       },
       scope: () => session,
+      unmetered: () async => true,
       client: MockClient((request) async {
         downloads++;
         expect(request.followRedirects, isFalse);
@@ -140,14 +285,19 @@ void main() {
       }),
     );
     addTearDown(cache.close);
-    final both = await Future.wait([
-      cache.store(track, 'standard'),
-      cache.store(track, 'standard'),
-    ]);
-    expect(both.first.path, both.last.path);
-    expect(await both.first.readAsBytes(), bytes);
+    Future<void>? consider() => cache.consider(
+      track,
+      'standard',
+      const Duration(seconds: 45),
+      favorite: false,
+    );
+    final pending = consider();
+    expect(pending, isNotNull);
+    expect(consider(), isNull);
+    await pending;
+    expect(consider(), isNull);
     expect(await cache.size(), bytes.length);
-    expect(await cache.cached(track, 'standard'), isNotNull);
+    expect(await (await cache.cached(track, 'standard'))!.readAsBytes(), bytes);
     expect(await cache.cached(track, 'lossless'), isNull);
     expect(calls, 1);
     expect(downloads, 1);
@@ -155,17 +305,13 @@ void main() {
     session = 'two';
     expect(await cache.cached(track, 'standard'), isNull);
     trial = true;
-    await expectLater(
-      cache.store(track, 'standard'),
-      throwsA(isA<FeatureFailure>()),
-    );
+    await consider()!;
     expect(downloads, 1);
+    session = 'three';
     trial = false;
     truncated = true;
-    await expectLater(
-      cache.store(track, 'standard'),
-      throwsA(isA<FeatureFailure>()),
-    );
+    await consider()!;
+    expect(downloads, 2);
     expect(await cache.cached(track, 'standard'), isNull);
     await cache.setLimit(MediaCache.limits.first);
     final reopened = MediaCache(directory, cache.call);
@@ -175,4 +321,106 @@ void main() {
     await cache.clear();
     expect(await cache.size(), 0);
   });
+
+  test(
+    'automatic caching waits for listening thresholds and an unmetered link',
+    () async {
+      final directory = await scratch();
+      final track = fixtureTracks.first;
+      var requests = 0, transfers = 0;
+      var unmetered = true;
+      final cache = MediaCache(
+        directory,
+        (_, _) async {
+          requests++;
+          return ok({});
+        },
+        client: MockClient((_) async {
+          transfers++;
+          return http.Response('audio', 200);
+        }),
+        unmetered: () async => unmetered,
+      );
+      addTearDown(cache.close);
+
+      expect(
+        cache.consider(
+          track,
+          'standard',
+          const Duration(seconds: 44),
+          favorite: false,
+        ),
+        isNull,
+      );
+      expect(
+        cache.consider(
+          track,
+          'standard',
+          const Duration(seconds: 14),
+          favorite: true,
+        ),
+        isNull,
+      );
+      final favorite = cache.consider(
+        track,
+        'standard',
+        const Duration(seconds: 15),
+        favorite: true,
+      );
+      expect(favorite, isNotNull);
+      await favorite;
+      expect(requests, 1);
+      unmetered = false;
+      await cache.consider(
+        fixtureTracks[1],
+        'standard',
+        const Duration(seconds: 45),
+        favorite: false,
+      )!;
+      expect(requests, 1);
+      expect(transfers, 0);
+    },
+  );
+
+  test(
+    'clearing during automatic eligibility cannot leave a late cache file',
+    () async {
+      final directory = await scratch();
+      final started = Completer<void>(), continueRequest = Completer<void>();
+      const bytes = [23, 45, 67, 89];
+      final track = fixtureTracks.first;
+      final cache = MediaCache(
+        directory,
+        (_, args) async => ok({
+          'data': {
+            'code': 200,
+            'url': 'https://m8.music.126.net/a.mp3',
+            'id': int.parse(track.remoteId),
+            'level': args['level'],
+            'type': 'mp3',
+            'size': bytes.length,
+          },
+        }),
+        unmetered: () async => true,
+        client: MockClient((_) async {
+          started.complete();
+          await continueRequest.future;
+          return http.Response.bytes(bytes, 200);
+        }),
+      );
+      addTearDown(cache.close);
+      final pending = cache.consider(
+        track,
+        'standard',
+        const Duration(seconds: 45),
+        favorite: false,
+      )!;
+      await started.future;
+      await cache.clear();
+      continueRequest.complete();
+      await pending;
+      expect(await cache.cached(track, 'standard'), isNull);
+      expect(await cache.size(), 0);
+    },
+  );
 }
