@@ -5,6 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../features/service.dart';
 import '../studio/media_cache.dart';
 import 'design.dart';
+import 'feature_layout.dart';
 import 'glass_popover.dart';
 import 'social_widgets.dart';
 
@@ -141,25 +142,13 @@ class _CacheSettingsState extends State<CacheSettings> {
         onTap: busy
             ? null
             : () async {
-                final confirmed = await showCupertinoDialog<bool>(
-                  context: context,
-                  builder: (context) => CupertinoAlertDialog(
-                    title: const Text('清理歌曲缓存？'),
-                    content: const Text('不会删除手动下载的歌曲或播放记录。'),
-                    actions: [
-                      CupertinoDialogAction(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('取消'),
-                      ),
-                      CupertinoDialogAction(
-                        isDestructiveAction: true,
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('清理'),
-                      ),
-                    ],
-                  ),
+                final confirmed = await confirmFeature(
+                  context,
+                  '清理歌曲缓存',
+                  detail: '不会删除手动下载的歌曲或播放记录。',
+                  submit: '清理缓存',
                 );
-                if (mounted && confirmed == true) {
+                if (mounted && confirmed) {
                   await update(widget.cache.clear);
                 }
               },

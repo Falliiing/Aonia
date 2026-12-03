@@ -3,24 +3,34 @@ package com.aonia.aonia
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import io.flutter.plugin.common.MethodChannel
 import com.ryanheise.audioservice.AudioServiceActivity
+import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : AudioServiceActivity() {
     private val updates by lazy { AndroidUpdate(this) }
-    private val recognition by lazy { Recognition(this) }
+    private val recognitionDelegate = lazy { Recognition(this) }
+    private val recognition by recognitionDelegate
+    private val activityChannels = mutableListOf<MethodChannel>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // The media service and each Activity use the same engine and live player.
+        AudioServicePlugin.getFlutterEngine(this)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun getCachedEngineId(): String = AudioServicePlugin.getFlutterEngineId()
+    override fun shouldDestroyEngineWithHost() = false
+    override fun shouldRestoreAndSaveState() = false
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == recognition.permissionCode) recognition.granted()
     }
-
-    override fun onDestroy() { recognition.cancel(); super.onDestroy() }
 
     override fun onPostResume() {
         super.onPostResume()
@@ -42,14 +52,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/network").setMethodCallHandler { call, result ->
-            if (call.method != "unmetered") { result.notImplemented(); return@setMethodCallHandler }
-            val manager = getSystemService(ConnectivityManager::class.java)
-            val active = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
-            result.success(active?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true &&
-                active.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
-        }
-        val recognitionChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/recognition")
+        fun channel(name: String) = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/$name")
+            .also { activityChannels.add(it) }
+        val recognitionChannel = channel("recognition")
         recognitionChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "capture" -> {
@@ -63,11 +68,11 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/update").setMethodCallHandler { call, result ->
+        channel("update").setMethodCallHandler { call, result ->
             if (call.method == "install") updates.install(call.argument<String>("version").orEmpty(), result)
             else result.notImplemented()
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/download").setMethodCallHandler { call, result ->
+        channel("download").setMethodCallHandler { call, result ->
             if (call.method != "save") { result.notImplemented(); return@setMethodCallHandler }
             val uri = Uri.parse(call.argument<String>("url") ?: "")
             val name = call.argument<String>("name") ?: ""
@@ -84,5 +89,12 @@ class MainActivity : AudioServiceActivity() {
                 result.success(null)
             } catch (error: Exception) { result.error("download", "System download unavailable", null) }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        if (recognitionDelegate.isInitialized()) recognition.cancel()
+        activityChannels.forEach { it.setMethodCallHandler(null) }
+        activityChannels.clear()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

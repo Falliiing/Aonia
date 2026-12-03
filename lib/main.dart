@@ -35,7 +35,13 @@ import 'ui/water_scene.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isAndroid) androidPlayback().ignore();
+  if (Platform.isAndroid) {
+    // Leave room for the decoder even after browsing cover-heavy pages.
+    PaintingBinding.instance.imageCache
+      ..maximumSizeBytes = 40 * 1024 * 1024
+      ..maximumSize = 160;
+    androidPlayback().ignore();
+  }
   runApp(const AoniaApp());
 }
 

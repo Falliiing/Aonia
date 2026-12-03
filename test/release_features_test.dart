@@ -33,6 +33,7 @@ class _ListeningCache extends MediaCache {
   final candidates = <(String, Duration, bool)>[];
   final usageChanges = StreamController<void>.broadcast();
   int bytes = 0;
+  int clears = 0;
 
   @override
   Future<void>? consider(
@@ -50,6 +51,13 @@ class _ListeningCache extends MediaCache {
 
   @override
   Future<int> size() async => bytes;
+
+  @override
+  Future<void> clear() async {
+    clears++;
+    bytes = 0;
+    usageChanges.add(null);
+  }
 
   @override
   void close() {
@@ -137,56 +145,69 @@ void main() {
     expect(candidates, hasLength(3));
   });
 
-  testWidgets('settings prioritize automatic cache and refresh usage live', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1440, 1640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final backend = _CachingStudio(), studio = StudioController(backend);
-    final appearance = Appearance();
-    final releases = ReleaseUpdates(
-      client: MockClient((_) async => http.Response('', 404)),
-    );
-    addTearDown(() {
-      studio.dispose();
-      appearance.dispose();
-      releases.dispose();
-    });
-    await tester.pumpWidget(
-      AppearanceScope(
-        appearance: appearance,
-        child: ReleaseScope(
-          model: releases,
-          child: CupertinoApp(home: AppearancePage(studio: studio)),
+  testWidgets(
+    'theme stays above cache; only the Aonia confirmation clears it',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = _CachingStudio(), studio = StudioController(backend);
+      final appearance = Appearance();
+      final releases = ReleaseUpdates(
+        client: MockClient((_) async => http.Response('', 404)),
+      );
+      addTearDown(() {
+        studio.dispose();
+        appearance.dispose();
+        releases.dispose();
+      });
+      await tester.pumpWidget(
+        AppearanceScope(
+          appearance: appearance,
+          child: ReleaseScope(
+            model: releases,
+            child: CupertinoApp(home: AppearancePage(studio: studio)),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    const sections = ['自动缓存', '显示与主题', '颜色与字体', '账号', '软件更新', '实验与开发'];
-    var previous = 0.0;
-    for (final section in sections) {
-      final top = tester.getTopLeft(find.text(section)).dy;
-      expect(top, greaterThan(previous));
-      previous = top;
-    }
-    expect(find.text('0 MB'), findsOneWidget);
-    backend.mediaCache.bytes = MediaCache.mib;
-    backend.mediaCache.usageChanges.add(null);
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(find.text('1.0 MB'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('cache-limit')).hitTestable(),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('cache-clear')).hitTestable(),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      const sections = ['显示与主题', '自动缓存', '颜色与字体', '账号', '软件更新', '实验与开发'];
+      var previous = 0.0;
+      for (final section in sections) {
+        final top = tester.getTopLeft(find.text(section)).dy;
+        expect(top, greaterThan(previous));
+        previous = top;
+      }
+      expect(find.text('0 MB'), findsOneWidget);
+      backend.mediaCache.bytes = MediaCache.mib;
+      backend.mediaCache.usageChanges.add(null);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('1.0 MB'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cache-limit')).hitTestable(),
+        findsOneWidget,
+      );
+      final clear = find.byKey(const ValueKey('cache-clear')).hitTestable();
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      expect(find.text('确认清理歌曲缓存？'), findsOneWidget);
+      expect(find.text('不会删除手动下载的歌曲或播放记录。'), findsOneWidget);
+      expect(find.byType(CupertinoAlertDialog), findsNothing);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(backend.mediaCache.clears, 0);
+      expect(find.text('1.0 MB'), findsOneWidget);
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('feature-confirm')));
+      await tester.pumpAndSettle();
+      expect(backend.mediaCache.clears, 1);
+      expect(find.text('0 MB'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'narrow search wraps history, deletes selections and reuses a query',

@@ -39,7 +39,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
   final pixels = ValueNotifier<ui.Image?>(null);
   ui.FragmentShader? shader;
   Animation<double>? route;
-  bool queued = false, high = false, loading = false;
+  bool high = false, loading = false;
   double ratio = 1;
   ImageStream? artwork;
   late final artworkListener = ImageStreamListener((info, _) {
@@ -86,27 +86,19 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
   }
 
   void captureSoon() {
-    if (queued || !mounted || high || shader == null || widget.scene == null) {
-      return;
-    }
-    queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      queued = false;
-      if (!mounted || high || shader == null) return;
-      final box = target.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return;
-      final area =
-          box.size + const Offset(glassCapturePad * 2, glassCapturePad * 2);
-      final scale = math.min(
-        ratio,
-        math.sqrt(1000000 / (area.width * area.height)),
-      );
-      final image = widget.scene?.sample(box, glassCapturePad, scale);
-      if (image == null) return;
-      final old = pixels.value;
-      pixels.value = image;
-      old?.dispose();
-    });
+    if (!mounted || high || shader == null) return;
+    final scene = widget.scene;
+    scene?.captureSoon(
+      target: target,
+      padding: glassCapturePad,
+      ratio: (size) {
+        final area =
+            size + const Offset(glassCapturePad * 2, glassCapturePad * 2);
+        return math.min(ratio, math.sqrt(1000000 / (area.width * area.height)));
+      },
+      isCurrent: () => mounted && !high && widget.scene == scene,
+      pixels: pixels,
+    );
   }
 
   @override

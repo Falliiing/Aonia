@@ -9,6 +9,7 @@ import 'package:aonia/studio/lyrics.dart';
 import 'package:aonia/studio/recent_history.dart';
 import 'package:aonia/studio/playback_memory.dart';
 import 'package:aonia/studio/system_playback.dart';
+import 'package:aonia/studio/track.dart';
 import 'package:aonia/ui/lyric_view.dart';
 import 'package:aonia/ui/profile_card.dart';
 import 'package:audio_service/audio_service.dart';
@@ -47,7 +48,122 @@ class _StalledStudio extends TestStudio {
   _StalledAudio get output => decoder;
 }
 
+class _DelayedNextStudio extends TestStudio {
+  final nextRequested = Completer<void>();
+  final nextAvailable = Completer<void>();
+  @override
+  Future<void> play(StudioTrack track) async {
+    if (track == fixtureTracks[1]) {
+      nextRequested.complete();
+      await nextAvailable.future;
+    }
+    await super.play(track);
+  }
+}
+
+class _PreparingStudio extends TestStudio {
+  final pending = Completer<void>();
+  final started = Completer<void>();
+
+  @override
+  Future<void> play(StudioTrack track) async {
+    started.complete();
+    await pending.future;
+    await super.play(track);
+  }
+}
+
 void main() {
+  for (final fail in [false, true]) {
+    test(
+      'Android takes foreground before a slow first source (fail: $fail)',
+      () async {
+        final backend = _PreparingStudio();
+        final studio = StudioController(backend);
+        final handler = AndroidTransport()..studio = studio;
+        final bridge = SystemPlayback(studio, handler);
+        addTearDown(() {
+          bridge.dispose();
+          studio.dispose();
+        });
+        final track = fixtureTracks.first;
+        final playing = studio.play(track, fixtureTracks);
+        await backend.started.future;
+        expect(handler.mediaItem.value?.id, track.id);
+        expect(handler.playbackState.value.playing, isTrue);
+        expect(
+          handler.playbackState.value.processingState,
+          AudioProcessingState.loading,
+        );
+        expect(studio.playing, isFalse);
+
+        backend.denyPlayback = fail;
+        backend.pending.complete();
+        await playing;
+        expect(handler.playbackState.value.playing, !fail);
+        expect(handler.mediaItem.value?.id, fail ? null : track.id);
+        expect(
+          handler.playbackState.value.processingState,
+          fail ? AudioProcessingState.idle : AudioProcessingState.ready,
+        );
+      },
+    );
+  }
+
+  test(
+    'media playback survives UI reattachment and a delayed natural advance',
+    () async {
+      final backend = _DelayedNextStudio();
+      final studio = StudioController(backend);
+      final handler = AndroidTransport()..studio = studio;
+      final bridge = SystemPlayback(studio, handler);
+      final first = fixtureTracks.first;
+      addTearDown(() {
+        bridge.dispose();
+        studio.dispose();
+      });
+      await studio.initialize();
+      var updates = 0;
+      void page() => updates++;
+      studio.addListener(page);
+      await studio.play(first, fixtureTracks.take(2).toList());
+      studio.removeListener(page);
+      final before = updates;
+      await handler
+          .play(); // A redundant media play request must not reload the output.
+      backend.output.positions.add(const Duration(seconds: 17));
+      expect(updates, before);
+      expect(handler.playbackState.value.playing, isTrue);
+      backend.output.phases.add(PlaybackPhase.completed);
+      await backend.nextRequested.future;
+      expect(handler.playbackState.value.playing, isTrue);
+      expect(handler.mediaItem.value?.id, first.id);
+      final advanced = Completer<void>();
+      void resumed() {
+        page();
+        if (studio.current == fixtureTracks[1] && !advanced.isCompleted) {
+          advanced.complete();
+        }
+      }
+
+      studio.addListener(resumed);
+      backend.nextAvailable.complete();
+      await advanced.future;
+      studio.removeListener(resumed);
+      expect(backend.played, [first.id, fixtureTracks[1].id]);
+      expect(backend.output.calls, isNot(contains('pause')));
+      expect(handler.mediaItem.value?.id, fixtureTracks[1].id);
+      expect(handler.playbackState.value.playing, isTrue);
+      backend.output.phases.add(PlaybackPhase.completed);
+      await Future<void>.delayed(Duration.zero);
+      expect(handler.playbackState.value.playing, isFalse);
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.completed,
+      );
+    },
+  );
+
   testWidgets(
     'a stalled Android notification resume rebuilds the decoder once; pause cancels the probe',
     (tester) async {

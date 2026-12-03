@@ -49,7 +49,18 @@ class SystemPlayback {
   int generation = 0;
 
   void sync() {
-    if (closed || studio.switchingTrack) return;
+    if (closed) return;
+    if (studio.preparingTrack case final track?) {
+      if (transport case final AndroidTransport mobile) {
+        if (mobile.prepareTrack(track)) last = null;
+      }
+      return;
+    }
+    // A natural track boundary is not a pause. Keep the existing foreground
+    // service while the next source is negotiated, including with no UI.
+    if (studio.advancingQueue && studio.phase == PlaybackPhase.completed) {
+      return;
+    }
     final track = studio.current;
     if (trackId != track?.id) {
       trackId = track?.id;
@@ -172,16 +183,34 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
   late StudioController studio;
   bool engaged = false;
   int _request = 0;
+  int? _pauseRequest;
   bool _requestedPlay = false;
   Future<void> _buttonCommands = Future.value();
+
+  bool prepareTrack(StudioTrack track) {
+    if (playbackState.value.playing) return false;
+    // Take the foreground while the user is still in the app, before a slow
+    // stream lookup can cross the lock-screen boundary on Android 12+.
+    mediaItem.add(_recentItem(track, includeArt: false));
+    playbackState.add(
+      PlaybackState(
+        controls: [MediaControl.pause],
+        androidCompactActionIndices: const [0],
+        processingState: AudioProcessingState.loading,
+        playing: true,
+      ),
+    );
+    return true;
+  }
+
   @override
   void publish(MediaFrame frame) {
     if (frame.playing) engaged = true;
     if (frame.id == null || !engaged) {
-      if (engaged) {
+      if (engaged || playbackState.value.playing) {
         engaged = false;
         mediaItem.add(null);
-        unawaited(super.stop());
+        playbackState.add(PlaybackState());
       }
       return;
     }
@@ -234,24 +263,25 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
   @override
   Future<void> play() async {
     final track = studio.current;
-    if (track == null) return;
+    if (track == null || studio.playing && _pauseRequest == null) return;
     final request = ++_request;
     _requestedPlay = true;
     final position = studio.timeline.value.position;
     final old = playbackState.value;
-    if (!studio.playing) {
-      if (!engaged) mediaItem.add(_recentItem(track));
-      playbackState.add(
-        old.copyWith(
-          processingState: AudioProcessingState.loading,
-          playing: true,
-        ),
-      );
-    }
+    if (!engaged) mediaItem.add(_recentItem(track, includeArt: false));
+    playbackState.add(
+      old.copyWith(
+        processingState: AudioProcessingState.loading,
+        playing: true,
+      ),
+    );
     await studio.setSystemPlaying(true);
     if (request != _request) return;
     if (!studio.playing) {
-      playbackState.add(old.copyWith(playing: false));
+      if (!engaged) mediaItem.add(null);
+      if (playbackState.value.playing) {
+        playbackState.add(old.copyWith(playing: false));
+      }
     } else if (studio.backend.output case final PlaybackPositionProbe output) {
       unawaited(_confirm(request, track, position, output));
     }
@@ -304,14 +334,17 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
     }
   }
 
-  MediaItem _recentItem(StudioTrack track) => MediaItem(
-    id: track.id,
-    title: track.title,
-    artist: track.credit,
-    album: track.album,
-    duration: track.duration,
-    artUri: track.art == null ? null : Uri.tryParse(track.art!),
-  );
+  MediaItem _recentItem(StudioTrack track, {bool includeArt = true}) =>
+      MediaItem(
+        id: track.id,
+        title: track.title,
+        artist: track.credit,
+        album: track.album,
+        duration: track.duration,
+        artUri: includeArt && track.art != null
+            ? Uri.tryParse(track.art!)
+            : null,
+      );
 
   @override
   Future<List<MediaItem>> getChildren(
@@ -357,10 +390,14 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
       playFromMediaId(mediaItem.id);
   @override
   Future<void> pause() async {
-    ++_request;
+    final request = _pauseRequest = ++_request;
     _requestedPlay = false;
-    await studio.setSystemPlaying(false);
-    if (!studio.playing && playbackState.value.playing) {
+    try {
+      await studio.setSystemPlaying(false);
+    } finally {
+      if (_pauseRequest == request) _pauseRequest = null;
+    }
+    if (request == _request && !studio.playing && playbackState.value.playing) {
       playbackState.add(
         playbackState.value.copyWith(
           playing: false,
@@ -378,7 +415,8 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
     // than toggling against the notification's optimistic playback state.
     final task = _buttonCommands.then(
       (_) => switch (button) {
-        MediaButton.media => studio.playing ? pause() : play(),
+        MediaButton.media =>
+          studio.playing || studio.switchingTrack ? pause() : play(),
         MediaButton.next => skipToNext(),
         MediaButton.previous => skipToPrevious(),
       },
