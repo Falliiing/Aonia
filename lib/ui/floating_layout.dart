@@ -3,10 +3,9 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../studio/lyrics.dart';
-import 'cover_swipe.dart';
 import 'design.dart';
+import 'floating_motion.dart';
 import 'lyric_view.dart';
-import 'record_sleeve.dart';
 
 enum _Composition { caption, sleeve, ribbon, spread }
 
@@ -139,25 +138,18 @@ class FloatingLayout extends StatelessWidget {
     required this.lines,
     required this.active,
     this.loaded = true,
-    this.playing = false,
-    this.position = Duration.zero,
     this.onSeek,
-    this.previous,
-    this.next,
     this.chrome = true,
     this.idle = false,
-    this.nativeMoving = false,
     this.controls,
   });
   final String trackId, title, artist;
   final Widget cover;
   final List<LyricLine> lines;
   final int active;
-  final bool chrome, loaded, idle, playing, nativeMoving;
-  final Duration position;
+  final bool chrome, loaded, idle;
   final Widget Function(Rect transport)? controls;
   final ValueChanged<int>? onSeek;
-  final VoidCallback? previous, next;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -179,7 +171,7 @@ class FloatingLayout extends StatelessWidget {
           AnimatedPositioned.fromRect(
             key: ValueKey(id),
             rect: rect,
-            duration: nativeMoving ? Duration.zero : motionTime(context, 260),
+            duration: motionTime(context, 320),
             curve: stateEase,
             child: child,
           );
@@ -194,16 +186,10 @@ class FloatingLayout extends StatelessWidget {
           cell(
             'float-cover-cell',
             frame.cover,
-            CoverSwipe(
-              trackId: trackId,
-              previous: _remote(previous),
-              next: _remote(next),
-              child: RecordSleeve(
-                key: ValueKey(trackId),
-                coverKey: const ValueKey('floating-cover'),
+            RepaintBoundary(
+              child: FloatingSleeve(
                 cover: cover,
-                playing: playing,
-                position: position,
+                edge: frame.cover.width,
                 vinyl: !caption && !ribbon,
               ),
             ),
@@ -374,10 +360,3 @@ class FloatingLayout extends StatelessWidget {
     },
   );
 }
-
-Future<void>? Function()? _remote(VoidCallback? send) => send == null
-    ? null
-    : () {
-        send();
-        return null;
-      };

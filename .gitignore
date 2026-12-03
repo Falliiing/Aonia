@@ -47,3 +47,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local build logs and machine-specific release script
+/build_log*.txt
+/build_windows_release.bat

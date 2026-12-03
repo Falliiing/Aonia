@@ -16,6 +16,7 @@ import 'package:aonia/ui/recent_plays.dart';
 import 'package:aonia/ui/lyric_view.dart';
 import 'package:aonia/ui/record_widgets.dart';
 import 'package:aonia/ui/social_profile.dart';
+import 'package:aonia/ui/vinyl_player.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -262,55 +263,6 @@ void main() {
     );
   });
 
-  test('guest follows room track changes and paused seeks without echoing commands', () async {
-    var remote = <String, Object>{
-      'targetSongId': 101,
-      'playStatus': 'PLAY',
-      'progress': 12000,
-      'serverSeq': 3,
-    };
-    final commands = <Json>[];
-    final backend = TestStudio()
-      ..featureCall = (endpoint, args) async => switch (endpoint) {
-        NeteaseEndpoint.loginStatus => login(peer),
-        NeteaseEndpoint.listentogetherStatus => ok({'data': roomState()}),
-        NeteaseEndpoint.listentogetherRoomCheck => ok({
-          'data': {'playInfo': remote},
-        }),
-        NeteaseEndpoint.songDetail => ok({'songs': fixtureRecords}),
-        NeteaseEndpoint.listentogetherPlayCommand => () {
-          commands.add(args);
-          return ok({});
-        }(),
-        _ => ok({}),
-      };
-    final studio = StudioController(backend);
-    addTearDown(studio.dispose);
-    await studio.together.setEnabled(true);
-    expect(studio.together.allowAutomaticAdvance, isFalse);
-    expect(studio.current!.remoteId, '101');
-    expect(studio.playing, isTrue);
-    expect(studio.timeline.value.position.inMilliseconds, closeTo(12000, 200));
-
-    remote = {
-      'songId': 102,
-      'playStatus': 'PAUSE',
-      'progress': 6000,
-      'serverSeq': 4,
-    };
-    await studio.together.refresh();
-    expect(studio.current!.remoteId, '102');
-    expect(studio.playing, isFalse);
-    expect(studio.timeline.value.position.inMilliseconds, 6000);
-    remote = {...remote, 'progress': 6210, 'serverSeq': 5};
-    await studio.together.refresh();
-    expect(studio.timeline.value.position.inMilliseconds, 6210);
-    remote = {...remote, 'progress': 100, 'serverSeq': 4};
-    await studio.together.refresh();
-    expect(studio.timeline.value.position.inMilliseconds, 6210);
-    expect(commands, isEmpty);
-  });
-
   test('custom colors parse exact RGB values and reject invalid channels', () {
     for (final value in [
       '#0AC8FF',
@@ -460,59 +412,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'an early recognition result stops capture without a second match',
-    (tester) async {
-      const channel = MethodChannel('aonia/recognition');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final capture = Completer<String>();
-      int? token;
-      var stopped = 0;
-      final durations = <Object?>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'capture') {
-          token = call.arguments as int;
-          return capture.future;
-        }
-        if (call.method == 'cancel') stopped++;
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final studio = StudioController(
-        TestStudio()
-          ..featureCall = (_, args) async {
-            durations.add(args['duration']);
-            return ok({
-              'data': {
-                'result': [
-                  {'song': fixtureRecords.first},
-                ],
-              },
-            });
-          },
-      );
-      addTearDown(studio.dispose);
-      await tester.pumpWidget(CupertinoApp(home: RecognitionPage(studio)));
-      await tester.tap(keyed('recognize-start'));
-      await tester.pump();
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        channel.name,
-        channel.codec.encodeMethodCall(
-          MethodCall('candidate', {'token': token, 'fingerprint': 'QUJDRA=='}),
-        ),
-        (_) {},
-      );
-      await tester.pumpAndSettle();
-      expect(stopped, 1);
-      expect(durations, [8]);
-      expect(keyed('track-cloud:101'), findsOneWidget);
-      capture.complete('QUJDRA==');
-      await tester.pumpAndSettle();
-      expect(durations, [8]);
-    },
-  );
-
   testWidgets('portrait full player gives most of the viewport to lyrics', (
     tester,
   ) async {
@@ -536,21 +435,17 @@ void main() {
     );
     unawaited(openFullPlayer(host, studio));
     await tester.pumpAndSettle();
-    expect(
-      tester.getSize(keyed('portrait-song-header')).height,
-      inInclusiveRange(90, 106),
-    );
+    expect(find.byType(VinylDisc), findsOneWidget);
     expect(
       tester.getSize(keyed('lyrics-lines')).height,
-      greaterThan(844 * .55),
+      greaterThan(600 * .4),
     );
     tester.view.physicalSize = const Size(844, 390);
     await tester.pumpAndSettle();
     final score = tester.widget<SyncedLyrics>(find.byType(SyncedLyrics));
     expect(score.density, LyricDensity.landscape);
     expect(score.centered, isTrue);
-    expect(tester.getSize(keyed('landscape-cover')).width, greaterThan(200));
-    expect(tester.getSize(keyed('landscape-byline')).height, lessThan(34));
+    expect(tester.getSize(find.byType(VinylDisc)).width, greaterThan(200));
     final line = find.text('灯火');
     expect(tester.widget<Text>(line).textAlign, TextAlign.center);
     expect(

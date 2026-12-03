@@ -3,8 +3,6 @@ package com.aonia.aonia
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Environment
 import io.flutter.plugin.common.MethodChannel
@@ -24,7 +22,6 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
-        if (packageName.endsWith(".designpreview")) return
         if (android.os.Build.VERSION.SDK_INT < 33) return
         val permission = android.Manifest.permission.POST_NOTIFICATIONS
         val preferences = getSharedPreferences("startup-permissions", Context.MODE_PRIVATE)
@@ -42,26 +39,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/network").setMethodCallHandler { call, result ->
-            if (call.method != "unmetered") { result.notImplemented(); return@setMethodCallHandler }
-            val manager = getSystemService(ConnectivityManager::class.java)
-            val active = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }
-            result.success(active?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true &&
-                active.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
-        }
-        val recognitionChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/recognition")
-        recognitionChannel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "capture" -> {
-                    val token = call.arguments as? Int
-                    if (token == null) result.error("invalid", "无效的识别请求", null)
-                    else recognition.capture(result) { fingerprint ->
-                        recognitionChannel.invokeMethod("candidate", mapOf("token" to token, "fingerprint" to fingerprint))
-                    }
-                }
-                "cancel" -> { recognition.cancel(); result.success(null) }
-                else -> result.notImplemented()
-            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/recognition").setMethodCallHandler { call, result ->
+            when(call.method) { "capture" -> recognition.capture(result); "cancel" -> { recognition.cancel(); result.success(null) }; else -> result.notImplemented() }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aonia/update").setMethodCallHandler { call, result ->
             if (call.method == "install") updates.install(call.argument<String>("version").orEmpty(), result)

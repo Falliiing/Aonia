@@ -3,281 +3,211 @@ import 'package:file_selector/file_selector.dart';
 
 import '../studio/controller.dart';
 import 'appearance.dart';
-import 'cache_settings.dart';
 import 'design.dart';
 import 'feature_account.dart';
 import 'feature_center.dart' show FeatureCenter;
 import 'feature_layout.dart';
+import 'liquid_surface.dart';
 import 'release_settings.dart';
 
 class AppearancePage extends StatelessWidget {
   const AppearancePage({super.key, this.studio});
   final StudioController? studio;
-
   @override
   Widget build(BuildContext context) {
     final model = AppearanceScope.of(context)!;
     const modes = [null, Brightness.light, Brightness.dark];
-
     return FeatureFrame(
       name: '设置',
-      maxWidth: 1152,
-      child: LayoutBuilder(
-        builder: (context, bounds) => ListView(
-          key: const ValueKey('settings-scroll'),
-          padding: EdgeInsets.fromLTRB(
-            bounds.maxWidth < 540 ? 16 : 26,
-            8,
-            bounds.maxWidth < 540 ? 16 : 26,
-            32,
-          ),
-          children: [
-            if (studio?.mediaCache case final cache?)
-              _SettingsSection('自动缓存', child: CacheSettings(cache)),
-            _SettingsSection(
-              '显示与主题',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const _SettingLabel('显示模式'),
-                  ModeSelector(
-                    const ['系统', '浅色', '深色'],
-                    modes.indexOf(model.brightness),
-                    (index) => model.change(modes[index], model.tint),
-                  ),
-                  const SizedBox(height: 18),
-                  const _SettingLabel('主题色'),
-                  Wrap(
-                    spacing: 5,
-                    runSpacing: 6,
-                    children: [
-                      for (final tint in StudioTint.values)
-                        _TintSwatch(model, tint),
-                    ],
-                  ),
-                  const SizedBox(height: 17),
-                  const _SettingLabel('玻璃浓度'),
-                  ModeSelector(
-                    GlassFinish.values.map((finish) => finish.label).toList(),
-                    model.finish.index,
-                    (index) => model.change(
-                      model.brightness,
-                      model.tint,
-                      material: GlassFinish.values[index],
-                    ),
-                  ),
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          Container(
+            height: 110,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(27),
+              gradient: LinearGradient(
+                colors: [
+                  model.accent(false),
+                  model.accent(true),
+                  palette(context).fill,
                 ],
               ),
             ),
-            _CustomAppearance(model),
-            if (studio case final controller?)
-              _SettingsSection(
-                '账号',
-                child: StudioRow(
-                  title: '账号管理',
-                  leading: Icon(
-                    CupertinoIcons.person_crop_circle,
-                    color: palette(context).muted,
-                  ),
-                  onTap: () async {
-                    try {
-                      final user = await controller.viewer;
-                      if (!context.mounted) return;
-                      await Navigator.push(
-                        context,
-                        featureRoute(
-                          context,
-                          QrAccountPage(
-                            call: controller.backend.runFeature,
-                            signedIn: user != null,
-                            onAccountChanged: controller.refreshAccount,
-                          ),
-                        ),
-                      );
-                    } catch (_) {
-                      controller.notifyUser('无法获取账号状态');
-                    }
-                  },
+            child: LiquidSurface(
+              radius: 26,
+              density: .55,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
                 ),
-              ),
-            if (ReleaseScope.of(context) case final releases?)
-              _SettingsSection(
-                '软件更新',
-                child: ReleaseSettings(model: releases, showHeading: false),
-              ),
-            if (studio case final controller?)
-              _SettingsSection(
-                '实验与开发',
-                child: Column(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ListenableBuilder(
-                      listenable: controller.together,
-                      builder: (context, _) => StudioRow(
-                        title: '一起听 · 实验功能',
-                        detail: '尚不完善',
-                        leading: Icon(
-                          CupertinoIcons.headphones,
-                          color: palette(context).muted,
-                        ),
-                        trailing: CupertinoSwitch(
-                          value: controller.together.enabled,
-                          activeTrackColor: palette(context).accent,
-                          onChanged: (value) async {
-                            try {
-                              await controller.together.setEnabled(value);
-                            } catch (_) {
-                              controller.notifyUser('未能保存一起听设置');
-                            }
-                          },
-                        ),
-                      ),
+                    Icon(
+                      CupertinoIcons.waveform,
+                      color: palette(context).accent,
                     ),
-                    const _SettingDivider(),
-                    StudioRow(
-                      key: const ValueKey('features'),
-                      title: '音乐服务',
-                      detail: '开发者模式',
-                      leading: Icon(
-                        CupertinoIcons.square_grid_2x2,
-                        color: palette(context).muted,
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        featureRoute(
-                          context,
-                          FeatureCenter(studio: controller),
-                        ),
-                      ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '${model.rgb == null ? model.tint.label : '自定义'} · ${model.finish.label}',
+                      style: type(16, weight: FontWeight.w600),
                     ),
                   ],
                 ),
               ),
+            ),
+          ),
+          const SizedBox(height: 26),
+          Text('显示模式', style: type(22, weight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ModeSelector(
+              const ['系统', '浅色', '深色'],
+              modes.indexOf(model.brightness),
+              (index) => model.change(modes[index], model.tint),
+            ),
+          ),
+          const SizedBox(height: 30),
+          Text('主题色', style: type(22, weight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 14,
+            runSpacing: 10,
+            children: [
+              for (final tint in StudioTint.values)
+                SpringTap(
+                  key: ValueKey('tint-${tint.name}'),
+                  label: tint.label,
+                  selected: model.rgb == null && model.tint == tint,
+                  onTap: () =>
+                      model.change(model.brightness, tint, preset: true),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: palette(context).dark
+                                ? tint.dark
+                                : tint.light,
+                            shape: BoxShape.circle,
+                          ),
+                          child: softSwap(
+                            context,
+                            child: model.rgb == null && model.tint == tint
+                                ? Icon(
+                                    CupertinoIcons.checkmark,
+                                    color: palette(context).paper,
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(tint.label, style: type(13)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 26),
+          _CustomAppearance(model),
+          const SizedBox(height: 26),
+          Text('玻璃浓度', style: type(22, weight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ModeSelector(
+              GlassFinish.values.map((finish) => finish.label).toList(),
+              model.finish.index,
+              (index) => model.change(
+                model.brightness,
+                model.tint,
+                material: GlassFinish.values[index],
+              ),
+            ),
+          ),
+          const SizedBox(height: 30),
+          Text('全屏黑胶', style: type(22, weight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ModeSelector(
+              VinylDiscAnchor.values.map((anchor) => anchor.label).toList(),
+              model.discAnchor.index,
+              (index) => model.setDiscAnchor(VinylDiscAnchor.values[index]),
+            ),
+          ),
+          if (ReleaseScope.of(context) case final releases?) ...[
+            const SizedBox(height: 30),
+            ReleaseSettings(model: releases),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsSection extends StatelessWidget {
-  const _SettingsSection(this.title, {required this.child});
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final heading = Semantics(
-      header: true,
-      child: Text(title, style: type(20, weight: FontWeight.w700)),
-    );
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette(context).rule)),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 19),
-      child: LayoutBuilder(
-        builder: (context, bounds) => bounds.maxWidth >= 900
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 280,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 5, right: 16),
-                      child: heading,
-                    ),
-                  ),
-                  Expanded(child: child),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [heading, const SizedBox(height: 12), child],
-              ),
-      ),
-    );
-  }
-}
-
-class _SettingDivider extends StatelessWidget {
-  const _SettingDivider();
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    child: Container(height: 1, color: palette(context).rule),
-  );
-}
-
-class _SettingLabel extends StatelessWidget {
-  const _SettingLabel(this.label);
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(
-      label,
-      style: type(13, color: palette(context).muted, weight: FontWeight.w600),
-    ),
-  );
-}
-
-class _TintSwatch extends StatelessWidget {
-  const _TintSwatch(this.model, this.tint);
-  final Appearance model;
-  final StudioTint tint;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = palette(context);
-    final selected = model.rgb == null && model.tint == tint;
-    return SpringTap(
-      key: ValueKey('tint-${tint.name}'),
-      label: tint.label,
-      selected: selected,
-      hint: false,
-      onTap: () => model.change(model.brightness, tint, preset: true),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: motionTime(context, 195),
-              width: 42,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected ? colors.ink : clear,
-                  width: 1.5,
-                ),
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.dark ? tint.dark : tint.light,
-                  shape: BoxShape.circle,
-                ),
-                child: SizedBox.square(
-                  dimension: 32,
-                  child: AnimatedOpacity(
-                    duration: motionTime(context, 160),
-                    opacity: selected ? 1 : 0,
-                    child: Icon(
-                      CupertinoIcons.checkmark,
-                      size: 15,
-                      color: colors.paper,
-                    ),
-                  ),
+          if (studio case final controller?) ...[
+            const SizedBox(height: 24),
+            ListenableBuilder(
+              listenable: controller.together,
+              builder: (context, _) => StudioRow(
+                title: '一起听',
+                detail: '开启后，启动时恢复房间',
+                leading: const Icon(CupertinoIcons.headphones),
+                trailing: CupertinoSwitch(
+                  value: controller.together.enabled,
+                  onChanged: (value) async {
+                    try {
+                      await controller.together.setEnabled(value);
+                    } catch (_) {
+                      controller.notifyUser('未能保存一起听设置');
+                    }
+                  },
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(tint.label, style: type(11, color: colors.muted)),
+            StudioRow(
+              title: '账号管理',
+              leading: const Icon(CupertinoIcons.person_crop_circle),
+              onTap: () async {
+                try {
+                  final user = await controller.viewer;
+                  if (context.mounted) {
+                    await Navigator.push(
+                      context,
+                      featureRoute(
+                        context,
+                        QrAccountPage(
+                          call: controller.backend.runFeature,
+                          signedIn: user != null,
+                          onAccountChanged: controller.refreshAccount,
+                        ),
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  controller.notifyUser('无法获取账号状态');
+                }
+              },
+            ),
+            StudioRow(
+              key: const ValueKey('features'),
+              title: '音乐服务（开发者模式）',
+              leading: const Icon(CupertinoIcons.square_grid_2x2),
+              onTap: () => Navigator.push(
+                context,
+                featureRoute(context, FeatureCenter(studio: controller)),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -286,7 +216,6 @@ class _TintSwatch extends StatelessWidget {
 class _CustomAppearance extends StatefulWidget {
   const _CustomAppearance(this.model);
   final Appearance model;
-
   @override
   State<_CustomAppearance> createState() => _CustomAppearanceState();
 }
@@ -299,7 +228,6 @@ class _CustomAppearanceState extends State<_CustomAppearance> {
   );
   String? error;
   bool loading = false;
-
   @override
   void dispose() {
     color.dispose();
@@ -346,83 +274,69 @@ class _CustomAppearanceState extends State<_CustomAppearance> {
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
-    return _SettingsSection(
-      '颜色与字体',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _SettingLabel('自定义颜色 · RGB'),
-          Row(
-            children: [
-              Expanded(
-                child: GlassInput(
-                  key: const ValueKey('theme-rgb'),
-                  controller: color,
-                  placeholder: '#RRGGBB 或 R,G,B',
-                  decoration: fieldDecoration(context),
-                  onSubmitted: (_) => apply(),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: GlassInput(
+                key: const ValueKey('theme-rgb'),
+                controller: color,
+                placeholder: '#RRGGBB 或 R,G,B',
+                decoration: fieldDecoration(context),
+                onSubmitted: (_) => apply(),
               ),
-              const SizedBox(width: 8),
+            ),
+            RoundTool(
+              label: '应用颜色',
+              icon: CupertinoIcons.checkmark,
+              onTap: apply,
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        StudioRow(
+          title: '界面字体',
+          detail: model.fontName ?? '系统默认',
+          leading: const Icon(CupertinoIcons.textformat),
+          onTap: loading ? null : pick,
+          trailing: model.fontId == null
+              ? null
+              : RoundTool(
+                  label: '恢复系统字体',
+                  icon: CupertinoIcons.arrow_counterclockwise,
+                  onTap: model.resetFont,
+                ),
+        ),
+        StudioRow(
+          title: '字号',
+          detail: '${(model.fontScale * 100).round()}%',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               RoundTool(
-                label: '应用颜色',
-                icon: CupertinoIcons.checkmark,
-                fill: palette(context).accentWash,
-                onTap: apply,
+                label: '缩小字号',
+                icon: CupertinoIcons.minus,
+                size: 36,
+                onTap: model.fontScale <= .8
+                    ? null
+                    : () => model.setScale(model.fontScale - .05),
+              ),
+              RoundTool(
+                label: '放大字号',
+                icon: CupertinoIcons.plus,
+                size: 36,
+                onTap: model.fontScale >= 1.5
+                    ? null
+                    : () => model.setScale(model.fontScale + .05),
               ),
             ],
           ),
-          const SizedBox(height: 11),
-          StudioRow(
-            title: '界面字体',
-            detail: model.fontName ?? '系统默认',
-            leading: Icon(
-              CupertinoIcons.textformat,
-              color: palette(context).muted,
-            ),
-            onTap: loading ? null : pick,
-            trailing: model.fontId == null
-                ? null
-                : RoundTool(
-                    label: '恢复系统字体',
-                    icon: CupertinoIcons.arrow_counterclockwise,
-                    onTap: model.resetFont,
-                  ),
-          ),
-          const _SettingDivider(),
-          StudioRow(
-            title: '字号',
-            detail: '${(model.fontScale * 100).round()}%',
-            leading: Icon(
-              CupertinoIcons.textformat_size,
-              color: palette(context).muted,
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RoundTool(
-                  label: '缩小字号',
-                  icon: CupertinoIcons.minus,
-                  size: 36,
-                  onTap: model.fontScale <= .8
-                      ? null
-                      : () => model.setScale(model.fontScale - .05),
-                ),
-                RoundTool(
-                  label: '放大字号',
-                  icon: CupertinoIcons.plus,
-                  size: 36,
-                  onTap: model.fontScale >= 1.5
-                      ? null
-                      : () => model.setScale(model.fontScale + .05),
-                ),
-              ],
-            ),
-          ),
-          if (error != null)
-            Text(error!, style: type(13, color: palette(context).error)),
-        ],
-      ),
+        ),
+        if (error != null)
+          Text(error!, style: type(13, color: palette(context).error)),
+      ],
     );
   }
 }

@@ -12,7 +12,6 @@ namespace {
 constexpr unsigned int capture_seconds = 15;
 constexpr unsigned int fingerprint_rate = 8000;
 constexpr size_t sample_count = capture_seconds * fingerprint_rate;
-constexpr size_t early_samples = 8 * fingerprint_rate;
 }
 
 HRESULT PlaybackCapture::Start() {
@@ -55,10 +54,9 @@ double PlaybackCapture::Sample(const BYTE* data) const {
   int32_t sample; memcpy(&sample, data, sizeof(sample)); return sample / 2147483648.0;
 }
 
-HRESULT PlaybackCapture::Poll(std::wstring* encoded, bool* finished) {
+HRESULT PlaybackCapture::Poll(std::wstring* encoded) {
   if (GetTickCount64() >= deadline_) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-  const size_t checkpoint = early_sent_ ? sample_count : early_samples;
-  while (pcm_.size() < checkpoint) {
+  while (pcm_.size() < sample_count) {
     BYTE* data = nullptr; UINT32 frames = 0; DWORD flags = 0;
     const HRESULT read = input_->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
     if (read == AUDCLNT_S_BUFFER_EMPTY) return S_FALSE;
@@ -80,12 +78,10 @@ HRESULT PlaybackCapture::Poll(std::wstring* encoded, bool* finished) {
     if (FAILED(release)) return release;
     if (!frames) return S_FALSE;
   }
-  *finished = checkpoint == sample_count;
-  early_sent_ = true;
   DWORD length = 0;
   const auto* bytes = reinterpret_cast<const BYTE*>(pcm_.data());
   constexpr DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
-  const DWORD byte_count = static_cast<DWORD>(checkpoint * sizeof(int16_t));
+  const DWORD byte_count = static_cast<DWORD>(pcm_.size() * sizeof(int16_t));
   if (!CryptBinaryToStringW(bytes, byte_count, flags, nullptr, &length)) return E_FAIL;
   encoded->resize(length);
   if (!CryptBinaryToStringW(bytes, byte_count, flags, encoded->data(), &length)) return E_FAIL;

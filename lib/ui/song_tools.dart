@@ -2,7 +2,6 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../features/service.dart';
-import '../studio/backend.dart';
 import '../studio/controller.dart';
 import '../studio/song_download.dart';
 import '../studio/stream_options.dart';
@@ -47,12 +46,6 @@ Future<void> songTools(
             CupertinoIcons.waveform,
             () => Navigator.pop(context, 'quality'),
           ),
-          if (studio.supportsPlaybackRate)
-            MenuLine(
-              '倍速播放 · ${speedLabel(studio.effectiveSpeed)}',
-              CupertinoIcons.speedometer,
-              () => Navigator.pop(context, 'speed'),
-            ),
         ],
         MenuLine(
           '添加到歌单',
@@ -112,31 +105,11 @@ Future<void> songTools(
                   CupertinoIcons.headphones,
                   () => Navigator.pop(context, entry.key),
                   selected: (studio.streamLevel ?? studio.quality) == entry.key,
-                  trailing: qualityEntitlements[entry.key],
                 ),
             ],
           ),
         );
         if (level != null) await studio.changeQuality(level);
-      case 'speed':
-        final inRoom = studio.together.room != null;
-        final speed = await glassPopover<double>(
-          context,
-          anchor,
-          title: inRoom ? '一起听 · 固定 1x' : '倍速播放',
-          builder: (context) => Column(
-            children: [
-              for (final speed in inRoom ? const [1.0] : playbackSpeeds)
-                MenuLine(
-                  speedLabel(speed),
-                  CupertinoIcons.speedometer,
-                  () => Navigator.pop(context, speed),
-                  selected: studio.effectiveSpeed == speed,
-                ),
-            ],
-          ),
-        );
-        if (speed != null && !inRoom) await studio.setPlaybackRate(speed);
       case 'add':
         await addToPlaylist(context, studio, track, anchor);
       case 'copy':
@@ -151,9 +124,6 @@ Future<void> songTools(
         if (message != null) studio.notifyUser(message);
     }
   } catch (error) {
-    studio.notifyUser(switch (error) {
-      FeatureFailure(:final message) || StudioError(:final message) => message,
-      _ => '操作失败，请重试',
-    });
+    studio.notifyUser(error is FeatureFailure ? error.message : '操作失败，请重试');
   }
 }

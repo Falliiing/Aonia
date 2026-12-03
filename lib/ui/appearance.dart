@@ -33,6 +33,18 @@ enum GlassFinish {
   final double densityOffset;
 }
 
+/// 全屏黑胶唱片的停靠样式。
+enum VinylDiscAnchor {
+  /// 唱片位于右侧、垂直居中。
+  rightCenter('唱片居右'),
+
+  /// 唱片位于右上角，溢出屏幕边缘被裁切。
+  topRight('唱片右上');
+
+  const VinylDiscAnchor(this.label);
+  final String label;
+}
+
 class Appearance extends ChangeNotifier {
   Appearance({this.directory});
   final Directory? directory;
@@ -44,6 +56,7 @@ class Appearance extends ChangeNotifier {
   int? rgb;
   double fontScale = 1;
   String? fontId, fontName;
+  VinylDiscAnchor discAnchor = VinylDiscAnchor.rightCenter;
   static String? activeFont;
   static final _loaded = <String>{};
   Color accent(bool dark) =>
@@ -120,6 +133,11 @@ class Appearance extends ChangeNotifier {
     save();
   }
 
+  void setDiscAnchor(VinylDiscAnchor value) {
+    discAnchor = value;
+    save();
+  }
+
   int _revision = 0;
   bool _closed = false;
   Future<void> _writes = Future.value();
@@ -143,6 +161,11 @@ class Appearance extends ChangeNotifier {
               .where((value) => value.name == data['finish'])
               .firstOrNull ??
           GlassFinish.balanced;
+      discAnchor =
+          VinylDiscAnchor.values
+              .where((value) => value.name == data['discAnchor'])
+              .firstOrNull ??
+          VinylDiscAnchor.rightCenter;
       rgb = data['rgb'] is int && data['rgb'] >= 0 && data['rgb'] <= 0xffffff
           ? data['rgb']
           : null;
@@ -185,6 +208,7 @@ class Appearance extends ChangeNotifier {
       'brightness': brightness?.name,
       'tint': tint.name,
       'finish': finish.name,
+      'discAnchor': discAnchor.name,
       'rgb': rgb,
       'fontScale': fontScale,
       'fontId': fontId,

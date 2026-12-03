@@ -5,7 +5,7 @@ import 'nav_geometry.dart';
 
 bool desktopWorkspace(Size size) =>
     size.width >= 760 && size.height >= 370 && size.width / size.height >= 1.16;
-double sidebarWidth(double width) => (width * .182).clamp(184.0, 232.0);
+double sidebarWidth(double width) => (width * .192).clamp(184.0, 228.0);
 
 class DockPath {
   DockPath(this.size, this.side, {this.verticalCount = 4, this.slots = 4});

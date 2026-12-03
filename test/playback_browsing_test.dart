@@ -43,7 +43,6 @@ void main() {
         await tester.pumpAndSettle();
         final pane = keyed('lyrics-lines');
         final controller = tester.widget<ListView>(pane).controller!;
-        final position = controller.position;
         double opacity(int index) => tester
             .widget<Opacity>(
               find
@@ -71,7 +70,6 @@ void main() {
         }
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
-        expect(controller.position, same(position));
         expect(opacity(13), inExclusiveRange(.07, 1));
         await tester.pumpAndSettle();
         expect(opacity(13), 1);
@@ -93,7 +91,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 1));
         await tester.pumpAndSettle();
         expect(keyed('lyrics-follow'), findsNothing);
-        expect(controller.position, same(position));
         expect(
           tester.getRect(pane).contains(tester.getCenter(keyed('lyric-11'))),
           isTrue,

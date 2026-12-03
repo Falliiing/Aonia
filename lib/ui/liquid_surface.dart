@@ -194,7 +194,7 @@ class _LiquidSurfaceState extends State<LiquidSurface> {
                       high
                           ? fill
                           : Color.alphaBlend(
-                              white.withValues(alpha: colors.dark ? .048 : .14),
+                              white.withValues(alpha: colors.dark ? .065 : .22),
                               fill,
                             ),
                       fill,
@@ -240,7 +240,6 @@ class _CastShadow extends CustomPainter {
   final bool dark;
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || elevation <= 0) return;
     final rect = Offset.zero & size;
     final shape = RRect.fromRectAndRadius(
       rect,
@@ -258,14 +257,7 @@ class _CastShadow extends CustomPainter {
       Paint()
         ..color = const Color(0xff242734)
             .withValues(alpha: (dark ? .30 : .14) * elevation)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 5 + 6 * elevation),
-    );
-    canvas.drawRRect(
-      shape.shift(Offset(0, elevation)),
-      Paint()
-        ..color = const Color(0xff20252f)
-            .withValues(alpha: (dark ? .13 : .055) * elevation)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3 + 4 * elevation),
     );
     canvas.restore();
   }
@@ -337,17 +329,17 @@ class _OpticalEdge extends CustomPainter {
       shape.deflate(.65),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0
+        ..strokeWidth = 1.3
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: colors.high
               ? [colors.ink, colors.ink]
               : [
-                  white.withValues(alpha: colors.dark ? .40 : .92),
+                  white.withValues(alpha: colors.dark ? .58 : .96),
                   white.withValues(alpha: .18),
                   white.withValues(alpha: colors.dark ? .10 : .25),
-                  white.withValues(alpha: colors.dark ? .25 : .70),
+                  white.withValues(alpha: colors.dark ? .40 : .86),
                 ],
           stops: colors.high ? null : const [0, .29, .70, 1],
         ).createShader(rect),

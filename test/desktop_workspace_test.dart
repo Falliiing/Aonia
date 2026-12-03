@@ -2,8 +2,8 @@ import 'package:aonia/api/netease.dart';
 import 'package:aonia/features/service.dart';
 import 'package:aonia/features/social.dart';
 import 'package:aonia/studio/track.dart';
-import 'package:aonia/ui/full_player.dart';
 import 'package:aonia/ui/sheets.dart';
+import 'package:aonia/ui/vinyl_player.dart';
 import 'package:aonia/ui/window_chrome.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -182,18 +182,17 @@ void main() {
       await tester.pumpAndSettle();
       await tapKey(tester, 'mini-more');
       expect(find.text('下载歌曲'), findsOneWidget);
-      expect(find.text('缓存歌曲'), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tapKey(tester, 'mini-fullscreen');
-      expect(find.byType(TiltCover), findsOneWidget);
+      expect(find.byType(VinylDisc), findsOneWidget);
       expect(
-        tester.getCenter(find.byType(TiltCover)).dx,
-        lessThan(tester.getCenter(keyed('lyrics-lines')).dx),
+        tester.getCenter(find.byType(VinylDisc)).dx,
+        greaterThan(tester.getCenter(keyed('lyrics-lines')).dx),
       );
       expect(
-        tester.getCenter(keyed('full-progress')).dy,
-        greaterThan(tester.getCenter(find.byType(TiltCover)).dy),
+        tester.getCenter(keyed('vinyl-progress')).dy,
+        greaterThan(tester.getCenter(find.byType(VinylDisc)).dy),
       );
       await tapKey(tester, 'lyric-1');
       expect(backend.output.calls.last, 'seek:20000');

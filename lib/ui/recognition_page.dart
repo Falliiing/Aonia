@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -18,126 +20,69 @@ class RecognitionPage extends StatefulWidget {
 
 class _RecognitionPageState extends State<RecognitionPage> {
   static const channel = MethodChannel('aonia/recognition');
-  static const earlySeconds = 8, captureSeconds = 15;
-  static int _nextToken = 0;
+  static const captureSeconds = 15;
   int generation = 0;
   String? stage, message;
   List<StudioTrack> songs = [];
-  Future<void>? earlyMatch;
-
-  bool active(int token) => mounted && token == generation && stage != null;
-
-  void stopCapture() => channel.invokeMethod<void>('cancel').ignore();
 
   void cancel() {
     generation++;
-    if (stage != null) stopCapture();
+    if (stage == '正在聆听…') {
+      unawaited(channel.invokeMethod<void>('cancel').catchError((Object _) {}));
+    }
     stage = null;
   }
 
   @override
-  void initState() {
-    super.initState();
-    channel.setMethodCallHandler((call) async {
-      final value = call.arguments;
-      final token = generation;
-      if (call.method != 'candidate' ||
-          value is! Map ||
-          value['token'] != token ||
-          !active(token) ||
-          earlyMatch != null) {
-        return;
-      }
-      earlyMatch = checkEarly(token, value['fingerprint']);
-    });
-  }
-
-  @override
   void dispose() {
-    channel.setMethodCallHandler(null);
     cancel();
     super.dispose();
   }
 
-  Future<void> checkEarly(int token, Object? fingerprint) async {
-    try {
-      final found = await match(
-        fingerprint,
-        earlySeconds,
-        const Duration(seconds: 6),
-      );
-      if (active(token) && found.isNotEmpty) {
-        stopCapture();
-        finish(found);
-      }
-    } on Exception {
-      // Short clips can lack enough acoustics; continue with the full sample.
-    }
-  }
-
-  Future<List<StudioTrack>> match(
-    Object? fingerprint,
-    int seconds,
-    Duration deadline,
-  ) async {
-    if (fingerprint is! String ||
-        !RegExp(r'^[A-Za-z0-9+/]{4,16384}={0,2}$').hasMatch(fingerprint)) {
-      throw const FeatureFailure('未能生成指纹，请重试');
-    }
-    final reply = FeatureReply(
-      await widget.studio.backend
-          .runFeature(NeteaseEndpoint.audioMatch, {
-            'duration': seconds,
-            'audioFP': fingerprint,
-          })
-          .timeout(deadline),
-    );
-    reply.requireSuccess();
-    final data = reply.data, rows = data is Map ? data['result'] : null;
-    return [
-      if (rows is List)
-        for (final row in rows.whereType<Map>())
-          ?StudioTrack.fromCloud(row['song']),
-    ];
-  }
-
-  void finish(List<StudioTrack> found) {
-    ++generation;
-    setState(() {
-      stage = null;
-      songs = found;
-      message = found.isEmpty ? '未找到匹配，试试副歌部分' : '已识别';
-    });
-  }
-
   Future<void> start() async {
-    final token = generation = ++_nextToken;
+    final token = ++generation;
     setState(() {
       songs = [];
-      earlyMatch = null;
       stage = '正在聆听…';
       message = null;
     });
     try {
       final fingerprint = await channel
-          .invokeMethod<String>('capture', token)
+          .invokeMethod<String>('capture')
           .timeout(const Duration(minutes: 2));
-      if (!active(token)) return;
+      if (!mounted || token != generation) return;
+      if (fingerprint == null ||
+          !RegExp(r'^[A-Za-z0-9+/]{4,16384}={0,2}$').hasMatch(fingerprint)) {
+        throw const FeatureFailure('未能生成指纹，请重试');
+      }
       setState(() => stage = '正在匹配歌曲…');
-      await earlyMatch;
-      if (!active(token)) return;
-      final found = await match(
-        fingerprint,
-        captureSeconds,
-        const Duration(seconds: 18),
+      final reply = FeatureReply(
+        await widget.studio.backend
+            .runFeature(NeteaseEndpoint.audioMatch, {
+              'duration': captureSeconds,
+              'audioFP': fingerprint,
+            })
+            .timeout(const Duration(seconds: 18)),
       );
-      if (active(token)) finish(found);
+      reply.requireSuccess();
+      final data = reply.data, rows = data is Map ? data['result'] : null;
+      final found = [
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
+            ?StudioTrack.fromCloud(row['song']),
+      ];
+      if (mounted && token == generation) {
+        setState(() {
+          songs = found;
+          message = found.isEmpty ? '未找到匹配，试试副歌部分' : null;
+        });
+      }
     } catch (error) {
-      if (active(token)) {
+      if (mounted && token == generation) {
         if (stage == '正在聆听…') {
-          await earlyMatch;
-          if (!active(token)) return;
-          stopCapture();
+          unawaited(
+            channel.invokeMethod<void>('cancel').catchError((Object _) {}),
+          );
         }
         setState(
           () => message = error is PlatformException
@@ -188,7 +133,7 @@ class _RecognitionPageState extends State<RecognitionPage> {
         const SizedBox(height: 6),
         Center(
           child: Text(
-            '最多采集 $captureSeconds 秒设备音频，仅发送指纹',
+            '采集 $captureSeconds 秒设备音频，仅发送指纹',
             style: type(13, color: palette(context).muted),
           ),
         ),

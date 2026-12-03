@@ -158,8 +158,8 @@ void main() {
       addTearDown(() async {
         bridge.dispose();
         await noisy.close();
-        studio.dispose();
         await studio.flush();
+        studio.dispose();
         await root.delete(recursive: true);
       });
       expect(handler.mediaItem.value, isNull);

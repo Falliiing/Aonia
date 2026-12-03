@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/netease.dart';
@@ -13,7 +12,6 @@ import 'album_art_cache.dart';
 import 'lyrics.dart';
 import 'playback_memory.dart';
 import 'storage.dart';
-import 'media_cache.dart';
 import 'stream_options.dart';
 import 'track.dart';
 
@@ -44,35 +42,20 @@ abstract interface class QualityPlayback {
   });
 }
 
-abstract interface class MediaCaching {
-  MediaCache get mediaCache;
-  String? cacheStreamFor(StudioTrack track);
-}
-
-class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
+class NativeStudio implements StudioBackend, QualityPlayback {
   NativeStudio(
     Directory directory,
     this.output, {
     this.online,
     this.memory,
     AlbumArtCache? albumArt,
-    Future<bool> Function()? unmetered,
-  }) : _art = albumArt ?? AlbumArtCache(directory) {
-    mediaCache = MediaCache(
-      directory,
-      (endpoint, parameters) => _cloud.call(endpoint, parameters),
-      scope: () => _cacheScope,
-      unmetered: unmetered ?? _unmeteredNetwork,
-    );
-  }
+  }) : _art = albumArt ?? AlbumArtCache(directory);
   @override
   final AudioOutput output;
   final NeteaseMusic Function()? online;
   final PlaybackMemory? memory;
   void Function()? onSignedOut;
   final AlbumArtCache _art;
-  @override
-  late final MediaCache mediaCache;
   final _verificationKey = Object();
   NeteaseMusic? _service;
   NeteaseMusic get _cloud => _service ??=
@@ -116,17 +99,6 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
   @override
   bool trial = false;
   Duration? trialDuration;
-  String get _cacheScope => _cloud.sessionCookies['MUSIC_U'] ?? '';
-  String? _streamTrack, _streamScope;
-  @override
-  String? cacheStreamFor(StudioTrack track) =>
-      _streamTrack == track.id &&
-          !trial &&
-          streamLevel == quality &&
-          _streamScope == _cacheScope
-      ? streamLevel
-      : null;
-
   @override
   Future<void> play(StudioTrack track) => playAtQuality(track, quality);
   @override
@@ -135,20 +107,6 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
     String level, {
     bool requireMatch = false,
   }) async {
-    final cached = await mediaCache.cached(track, level);
-    if (cached != null) {
-      try {
-        await output.playFile(cached);
-        streamLevel = level;
-        trial = false;
-        trialDuration = null;
-        _streamTrack = _streamScope = null;
-        return;
-      } on Exception {
-        // A cache entry can be cleared or become unreadable before the decoder opens it.
-      }
-    }
-    final scope = _cacheScope;
     final entries = _body(
       await _cloud.playbackUrl(track.remoteId, level: level),
     )['data'];
@@ -180,8 +138,6 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
     await (speaker as NetworkAudioOutput).playUrl(Uri.parse(url));
     streamLevel = actual;
     trial = preview;
-    _streamTrack = track.id;
-    _streamScope = scope;
     final start = preview ? num.tryParse('${info['start'] ?? 0}') : null;
     final end = preview ? num.tryParse('${info['end']}') : null;
     trialDuration =
@@ -248,17 +204,10 @@ class NativeStudio implements StudioBackend, QualityPlayback, MediaCaching {
   @override
   Future<void> close() async {
     _art.close();
-    mediaCache.close();
     _service?.close();
     await output.close();
   }
 }
-
-Future<bool> _unmeteredNetwork() async =>
-    (Platform.isWindows || Platform.isAndroid) &&
-    (await const MethodChannel('aonia/network')
-            .invokeMethod<bool>('unmetered') ??
-        false);
 
 class StudioError implements Exception {
   const StudioError(this.message);
@@ -277,7 +226,6 @@ Future<NativeStudio> openStudio({Directory? storage}) async {
     memory: PlaybackMemory(directory),
   );
   try {
-    await studio.mediaCache.restoreLimit();
     if (Platform.isWindows || Platform.isAndroid) {
       await SessionVault(directory).attach(studio._cloud);
     }

@@ -7,7 +7,6 @@ import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'design.dart';
 import 'artist_page.dart';
-import 'cover_swipe.dart';
 import 'queue_modes.dart';
 import 'cloud_art.dart';
 import 'song_tools.dart';
@@ -144,9 +143,9 @@ class TrackRow extends StatelessWidget {
                   hint: false,
                   hoverTint: false,
                   child: Padding(
-                    padding: EdgeInsets.symmetric(
+                    padding: const EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: compact ? 6 : 8,
+                      vertical: 8,
                     ),
                     child: Row(
                       children: [
@@ -191,21 +190,20 @@ class TrackRow extends StatelessWidget {
                                 track,
                                 backend: studio.backend,
                                 online: onlineArt,
-                                size: compact ? 42 : 50,
-                                radius: compact ? 11 : 13,
+                                size: compact ? 44 : 50,
                               ),
                               softSwap(
                                 context,
                                 child: !active
                                     ? const SizedBox.shrink()
                                     : Container(
-                                        width: compact ? 42 : 50,
-                                        height: compact ? 42 : 50,
+                                        width: compact ? 44 : 50,
+                                        height: compact ? 44 : 50,
                                         alignment: Alignment.center,
                                         decoration: BoxDecoration(
                                           color: const Color(0x66000000),
                                           borderRadius: BorderRadius.circular(
-                                            compact ? 11 : 13,
+                                            15,
                                           ),
                                         ),
                                         child: softSwap(
@@ -214,7 +212,7 @@ class TrackRow extends StatelessWidget {
                                             key: ValueKey(studio.playing),
                                             studio.playing
                                                 ? CupertinoIcons.waveform
-                                                : CupertinoIcons.play_fill,
+                                                : CupertinoIcons.pause_fill,
                                             color: white,
                                             size: 20,
                                           ),
@@ -234,8 +232,8 @@ class TrackRow extends StatelessWidget {
                                 duration: motionTime(context, stateDuration),
                                 curve: stateEase,
                                 style: type(
-                                  compact ? 15 : 16,
-                                  color: active ? colors.lyricInk : colors.ink,
+                                  17,
+                                  color: active ? colors.accent : colors.ink,
                                   weight: FontWeight.w600,
                                 ),
                                 child: Text(
@@ -244,12 +242,8 @@ class TrackRow extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              ArtistByline(
-                                track,
-                                studio,
-                                size: compact ? 12 : 13,
-                                flush: true,
-                              ),
+                              const SizedBox(height: 3),
+                              ArtistByline(track, studio),
                               if (statistic != null)
                                 Text(
                                   statistic!,
@@ -337,25 +331,19 @@ class _TrackHoverState extends State<_TrackHover> {
     onEnter: (_) => setState(() => hovered = true),
     onExit: (_) => setState(() => hovered = false),
     child: AnimatedContainer(
-      duration: motionTime(context, 165),
+      duration: motionTime(context, 230),
       curve: cleanEase,
       decoration: BoxDecoration(
         color: palette(context).accent.withValues(
           alpha: hovered
-              ? .085
+              ? .075
               : widget.active
               ? .035
               : 0,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(21),
       ),
-      child: AnimatedScale(
-        scale: hovered ? 1.004 : 1,
-        duration: motionTime(context, 165),
-        curve: cleanEase,
-        alignment: Alignment.centerLeft,
-        child: _TrackScope(hovered: hovered, child: widget.child),
-      ),
+      child: _TrackScope(hovered: hovered, child: widget.child),
     ),
   );
 }
@@ -379,10 +367,7 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: Semantics(
-          header: true,
-          child: Text(title, style: type(22, weight: FontWeight.w700)),
-        ),
+        child: Text(title, style: type(23, weight: FontWeight.w700)),
       ),
       ?trailing,
     ],
@@ -438,17 +423,16 @@ class MiniPlayer extends StatelessWidget {
     final current = studio.current!, colors = palette(context);
     return LiquidSurface(
       key: const ValueKey('mini-glass'),
-      radius: 29,
+      radius: 35,
       scene: scene,
-      density: colors.dark ? .62 : .52,
-      diffusion: 16,
+      density: colors.dark ? .40 : .28,
+      diffusion: 11,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         child: LayoutBuilder(
           builder: (context, box) {
-            final wide = box.maxWidth >= 480;
-            final tiny = box.maxWidth < 302;
-            final buttonSize = wide || tiny ? 36.0 : 40.0;
+            final wide = box.maxWidth >= 450,
+                buttonSize = box.maxWidth < 345 ? 32.0 : 40.0;
             Widget tool(
               String id,
               String label,
@@ -470,17 +454,17 @@ class MiniPlayer extends StatelessWidget {
               onTap: onOpen,
               hint: false,
               child: Row(
-                mainAxisSize: MainAxisSize.max,
+                mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
                 children: [
-                  CoverSwipe.forStudio(
-                    studio,
+                  softSwap(
+                    context,
                     child: _SpinningDisc(
                       key: ValueKey(current.id),
                       studio: studio,
                       track: current,
                     ),
                   ),
-                  if (box.maxWidth >= 220) ...[
+                  if (wide) ...[
                     const SizedBox(width: 10),
                     Expanded(
                       child: softSwap(
@@ -499,12 +483,7 @@ class MiniPlayer extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: type(15, weight: FontWeight.w700),
                             ),
-                            ArtistByline(
-                              current,
-                              studio,
-                              size: 12,
-                              flush: true,
-                            ),
+                            ArtistByline(current, studio, size: 12),
                           ],
                         ),
                       ),
@@ -513,78 +492,55 @@ class MiniPlayer extends StatelessWidget {
                 ],
               ),
             );
-            final progress = PlayerProgress(
-              key: ValueKey(current.id),
-              studio: studio,
-              compact: true,
-              controlKey: 'mini-progress',
-            );
-            final queue = tool(
-              'queue',
-              '播放队列',
-              CupertinoIcons.music_note_list,
-              (context, anchor) => openQueuePopover(context, anchor, studio),
-            );
-            final more = tool(
-              'more',
-              '更多',
-              CupertinoIcons.ellipsis,
-              (context, anchor) => songTools(
-                context,
-                studio,
-                current,
-                anchor,
-                playbackOptions: true,
-                fullscreen: () => openFullPlayer(context, studio),
-              ),
-            );
-            if (!wide) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: record),
-                      TransportControls(
-                        studio: studio,
-                        compact: true,
-                        dock: true,
-                        previous: !tiny,
-                      ),
-                      queue,
-                      more,
-                    ],
-                  ),
-                  progress,
-                ],
-              );
-            }
             return Row(
               children: [
-                Expanded(child: record),
+                wide ? Expanded(child: record) : record,
                 Expanded(
-                  flex: 2,
+                  flex: wide ? 2 : 1,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TransportControls(
+                      Transform.translate(
+                        offset: const Offset(0, 4),
+                        child: TransportControls(studio: studio, compact: true),
+                      ),
+                      PlayerProgress(
+                        key: ValueKey(current.id),
                         studio: studio,
                         compact: true,
-                        dock: true,
+                        controlKey: 'mini-progress',
                       ),
-                      progress,
                     ],
                   ),
                 ),
+                if (wide)
+                  tool(
+                    'fullscreen',
+                    '全屏播放',
+                    CupertinoIcons.fullscreen,
+                    (context, _) => openFullPlayer(context, studio),
+                  ),
                 tool(
-                  'fullscreen',
-                  '全屏播放',
-                  CupertinoIcons.fullscreen,
-                  (context, _) => openFullPlayer(context, studio),
+                  'queue',
+                  '播放队列',
+                  CupertinoIcons.music_note_list,
+                  (context, anchor) =>
+                      openQueuePopover(context, anchor, studio),
                 ),
-                queue,
                 VolumeButton(studio: studio, id: 'mini', size: buttonSize),
-                more,
+                tool(
+                  'more',
+                  '更多',
+                  CupertinoIcons.ellipsis,
+                  (context, anchor) => songTools(
+                    context,
+                    studio,
+                    current,
+                    anchor,
+                    playbackOptions: true,
+                    fullscreen: () => openFullPlayer(context, studio),
+                  ),
+                ),
               ],
             );
           },
@@ -600,23 +556,18 @@ class TransportControls extends StatelessWidget {
     required this.studio,
     this.compact = false,
     this.fullscreen = false,
-    this.dock = false,
-    this.previous = true,
   });
   final StudioController studio;
-  final bool compact, fullscreen, dock, previous;
+  final bool compact, fullscreen;
   @override
   Widget build(BuildContext context) {
-    final colors = palette(context);
     final size = fullscreen
-            ? (compact ? 44.0 : 48.0)
+            ? 48.0
             : compact
-            ? dock
-                  ? 36.0
-                  : 32.0
+            ? 32.0
             : 44.0,
         icon = fullscreen
-            ? (compact ? 17.0 : 24.0)
+            ? 24.0
             : compact
             ? 16.0
             : 21.0;
@@ -625,41 +576,34 @@ class TransportControls extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (previous)
-            RoundTool(
-              label: '上一首',
-              size: size,
-              iconSize: icon,
-              icon: CupertinoIcons.backward_end_fill,
-              onTap: studio.canSkip(-1) ? () => studio.skip(-1) : null,
-            ),
-          if (fullscreen && !compact) const SizedBox(width: 8),
+          RoundTool(
+            label: '上一首',
+            size: size,
+            iconSize: icon,
+            icon: CupertinoIcons.backward_end_fill,
+            onTap: studio.queue.length < 2 ? null : () => studio.skip(-1),
+          ),
+          if (fullscreen) const SizedBox(width: 8),
           RoundTool(
             label: studio.playing ? '暂停播放' : '继续播放',
             size: size,
             iconSize: icon + 3,
-            fill: fullscreen
-                ? colors.ink
-                : dock
-                ? colors.accentWash
-                : null,
-            color: fullscreen
-                ? colors.paper
-                : dock
-                ? colors.lyricInk
-                : null,
+            fill: fullscreen ? palette(context).accentWash : null,
+            color: fullscreen ? palette(context).lyricInk : null,
             icon: studio.playing
                 ? CupertinoIcons.pause_fill
                 : CupertinoIcons.play_fill,
-            onTap: studio.togglePlayback,
+            onTap: () => studio.toggle(studio.current!, studio.queue),
           ),
-          if (fullscreen && !compact) const SizedBox(width: 8),
+          if (fullscreen) const SizedBox(width: 8),
           RoundTool(
             label: '下一首',
             size: size,
             iconSize: icon,
             icon: CupertinoIcons.forward_end_fill,
-            onTap: studio.canSkip(1) ? () => studio.skip(1) : null,
+            onTap: studio.queue.length < 2 && !studio.privateFm
+                ? null
+                : () => studio.skip(1),
           ),
         ],
       ),

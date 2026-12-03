@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -67,14 +68,10 @@ class ProfileCard extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, bounds) {
         final wide = bounds.maxWidth > 540;
-        final avatarSize = wide ? 88.0 : 72.0;
-        final cornerSpace = (bounds.maxWidth - avatarSize) / 2 - 20;
-        final separateCorner = cornerSpace < 90 && onArchive != null;
-        final foldWidth = separateCorner
-            ? 126.0
-            : cornerSpace.clamp(90.0, wide ? 144.0 : 126.0);
-        final scaler = MediaQuery.textScalerOf(context);
-        final foldHeight = 24 + scaler.scale(11) * 1.15 + scaler.scale(15);
+        final corner =
+            (146.0 + (MediaQuery.textScalerOf(context).scale(14) - 14) * 3)
+                .clamp(146.0, math.max(146.0, bounds.maxWidth * .5))
+                .toDouble();
         return ClipRRect(
           borderRadius: radius,
           child: Stack(
@@ -135,29 +132,23 @@ class ProfileCard extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: colors.high
-                          ? const [
-                              Color(0xe0111722),
-                              Color(0xb30c1019),
-                              Color(0xc0101722),
-                              Color(0xd0101722),
-                            ]
+                          ? const [Color(0xa5111722), Color(0xec0c1019)]
                           : const [
-                              Color(0x50101722),
-                              Color(0x78101722),
-                              Color(0xa5101722),
-                              Color(0xb5101722),
+                              Color(0x12102029),
+                              Color(0x35121c29),
+                              Color(0x98101722),
                             ],
-                      stops: const [0, .38, .68, 1],
+                      stops: colors.high ? null : const [0, .36, 1],
                     ),
                   ),
                 ),
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                  18,
-                  separateCorner ? foldHeight + 20 : 19,
-                  18,
-                  16,
+                  22,
+                  wide ? 27 : corner * .42,
+                  22,
+                  22,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -166,7 +157,7 @@ class ProfileCard extends StatelessWidget {
                       width: double.infinity,
                       child: Center(
                         child: SizedBox.square(
-                          dimension: avatarSize,
+                          dimension: wide ? 106 : 96,
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
@@ -188,7 +179,7 @@ class ProfileCard extends StatelessWidget {
                                 ),
                                 child: SocialImage(
                                   account?.avatar,
-                                  size: wide ? 66 : 54,
+                                  size: wide ? 75 : 68,
                                 ),
                               ),
                               FutureBuilder<String?>(
@@ -248,7 +239,7 @@ class ProfileCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 5),
                     Wrap(
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
@@ -261,7 +252,7 @@ class ProfileCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: type(
-                            wide ? 23 : 20,
+                            26,
                             weight: FontWeight.w700,
                             color: white,
                           ),
@@ -308,12 +299,12 @@ class ProfileCard extends StatelessWidget {
                           style: type(13, color: const Color(0xfff0f1f3)),
                         ),
                       ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 16),
                     if (account != null)
                       Wrap(
                         alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 10,
+                        spacing: 18,
                         children: [
                           _Stat(
                             '关注',
@@ -369,7 +360,7 @@ class ProfileCard extends StatelessWidget {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: radius,
-                      border: Border.all(color: white.withValues(alpha: .24)),
+                      border: Border.all(color: white.withValues(alpha: .38)),
                     ),
                   ),
                 ),
@@ -393,16 +384,20 @@ class ProfileCard extends StatelessWidget {
                 ),
               if (onArchive != null)
                 Positioned(
-                  right: 12,
-                  top: 12,
-                  width: foldWidth,
-                  height: foldHeight,
+                  right: 0,
+                  top: 0,
+                  width: corner,
+                  height: corner,
                   child: FutureBuilder<String?>(
                     future: total,
                     builder: (context, snapshot) => _ArchiveCorner(
-                      value: snapshot.data,
-                      loading:
-                          snapshot.connectionState == ConnectionState.waiting,
+                      value:
+                          snapshot.data ??
+                          (snapshot.connectionState == ConnectionState.waiting
+                              ? '读取中'
+                              : snapshot.hasError
+                              ? socialError(snapshot.error)
+                              : null),
                       guest: account == null,
                       onTap: onArchive!,
                     ),
@@ -491,15 +486,12 @@ class _FoldShape extends CustomClipper<Path> {
   Path getClip(Size size) {
     final width = size.width, height = size.height;
     return Path()
-      ..moveTo(9, 0)
-      ..lineTo(width - 17, 0)
-      ..quadraticBezierTo(width, 0, width, 17)
-      ..lineTo(width, height - 14)
-      ..quadraticBezierTo(width, height, width - 14, height)
-      ..lineTo(27, height)
-      ..quadraticBezierTo(20, height, 17, height - 8)
-      ..lineTo(2, 12)
-      ..quadraticBezierTo(-2, 0, 9, 0)
+      ..moveTo(12, 0)
+      ..lineTo(width, 0)
+      ..lineTo(width, height - 12)
+      ..quadraticBezierTo(width, height + 4, width - 12, height - 8)
+      ..lineTo(6, 9)
+      ..quadraticBezierTo(-4, 0, 12, 0)
       ..close();
   }
 
@@ -510,86 +502,58 @@ class _FoldShape extends CustomClipper<Path> {
 class _ArchiveCorner extends StatelessWidget {
   const _ArchiveCorner({
     required this.value,
-    required this.loading,
     required this.guest,
     required this.onTap,
   });
   final String? value;
-  final bool loading, guest;
+  final bool guest;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => ClipPath(
     clipper: const _FoldShape(),
-    child: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xe03c4757), Color(0xdc121b29)],
+    child: BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0x77365963), Color(0xac243a48), Color(0x99597681)],
+          ),
         ),
-      ),
-      child: SpringTap(
-        key: const ValueKey('listening-archive'),
-        label: '听歌档案，累计听歌${value ?? (guest ? '，登录后查看' : '时长暂不可用')}',
-        hint: false,
-        onTap: onTap,
-        hoverTint: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(27, 8, 10, 8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    children: [
-                      const Icon(
-                        CupertinoIcons.headphones,
-                        color: Color(0xffe6eaf1),
-                        size: 13,
+        child: SpringTap(
+          key: const ValueKey('listening-archive'),
+          label: '听歌档案，累计听歌${value ?? (guest ? '，登录后查看' : '时长暂不可用')}',
+          hint: false,
+          onTap: onTap,
+          child: Align(
+            alignment: const Alignment(.79, -.66),
+            child: FractionallySizedBox(
+              widthFactor: .55,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(CupertinoIcons.headphones, color: white, size: 16),
+                  const SizedBox(height: 3),
+                  Text('累计听歌', style: type(10, color: white)),
+                  const SizedBox(height: 2),
+                  softSwap(
+                    context,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        value ?? (guest ? '登录查看' : '暂无统计'),
+                        key: ValueKey(value ?? guest),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type(13, color: white, weight: FontWeight.w700),
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '累计听歌',
-                        style: type(
-                          11,
-                          height: 1.15,
-                          color: const Color(0xffe6eaf1),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 2),
-              Flexible(
-                child: softSwap(
-                  context,
-                  alignment: Alignment.centerRight,
-                  child: FittedBox(
-                    key: ValueKey((value, loading, guest)),
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      value ??
-                          (loading
-                              ? '读取中'
-                              : guest
-                              ? '登录查看'
-                              : '暂无统计'),
-                      maxLines: 1,
-                      style: mono(
-                        15,
-                        color: white,
-                      ).copyWith(height: 1.1, fontWeight: FontWeight.w700),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

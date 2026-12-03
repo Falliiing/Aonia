@@ -9,7 +9,6 @@ plugins {
 val signingFile = System.getenv("AONIA_ANDROID_SIGNING")?.let { file(it) } ?: rootProject.file("key.properties")
 val releaseKey = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use { load(it) } }
 val signingReady = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !releaseKey.getProperty(it).isNullOrBlank() }
-val aoniaDesignPreview = project.findProperty("aoniaDesignPreview") == "true"
 val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
     doLast { check(signingReady) { "Aonia release signing is required. Set AONIA_ANDROID_SIGNING to the release keystore properties file." } }
 }
@@ -27,8 +26,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = if (aoniaDesignPreview) "com.aonia.aonia.designpreview" else "com.aonia.aonia"
-        manifestPlaceholders["appLabel"] = if (aoniaDesignPreview) "Aonia · 视觉预览" else "Aonia"
+        applicationId = "com.aonia.aonia"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

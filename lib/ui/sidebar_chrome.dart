@@ -17,8 +17,7 @@ class SidebarPlate extends StatelessWidget {
       scene: scene,
       radius: 28,
       diffusion: 10,
-      density: colors.dark ? .52 : .29,
-      elevation: .55,
+      density: colors.dark ? .42 : .30,
       child: const SizedBox.expand(),
     );
   }
@@ -35,11 +34,11 @@ class RailSelection extends StatelessWidget {
       scene: scene,
       movement: movement,
       radius: 16,
-      density: colors.dark ? .41 : .57,
+      density: .22,
       diffusion: 3,
       elevation: .25,
       child: ColoredBox(
-        color: colors.accent.withValues(alpha: colors.dark ? .09 : .055),
+        color: colors.accent.withValues(alpha: colors.dark ? .16 : .08),
         child: const SizedBox.expand(),
       ),
     );
@@ -78,7 +77,7 @@ class SidebarAccount extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: Row(
               children: [
-                SocialImage(user?.avatar, size: 38),
+                SocialImage(user?.avatar, size: 34),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -92,11 +91,11 @@ class SidebarAccount extends StatelessWidget {
                         style: type(14, weight: FontWeight.w700),
                       ),
                       Text(
-                        user == null ? '扫码登录' : '个人主页',
+                        '个人主页',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: type(
-                          12,
+                          11,
                           color: selected ? colors.accent : colors.muted,
                         ),
                       ),

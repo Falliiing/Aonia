@@ -18,14 +18,11 @@ constexpr wchar_t page[] = L"https://recognition.aonia.invalid/index.html";
 struct Capture : std::enable_shared_from_this<Capture> {
   HWND window;
   int serial = 0;
-  int32_t candidate_token = 0;
-  flutter::MethodChannel<flutter::EncodableValue>* channel;
   ComPtr<ICoreWebView2Controller> controller;
   std::unique_ptr<Reply> reply;
   std::unique_ptr<PlaybackCapture> audio;
   static constexpr UINT_PTR timer_id = 0xac84;
-  Capture(HWND parent, flutter::MethodChannel<flutter::EncodableValue>* bridge)
-      : window(parent), channel(bridge) {}
+  explicit Capture(HWND parent) : window(parent) {}
   void StopAudio() {
     KillTimer(window, timer_id);
     RemovePropW(window, L"Aonia.PlaybackCapture");
@@ -37,14 +34,12 @@ struct Capture : std::enable_shared_from_this<Capture> {
     auto* session = static_cast<Capture*>(GetPropW(window, L"Aonia.PlaybackCapture"));
     if (!session || !session->audio) return;
     std::wstring pcm;
-    bool finished = false;
-    const HRESULT status = session->audio->Poll(&pcm, &finished);
+    const HRESULT status = session->audio->Poll(&pcm);
     if (status == S_FALSE) return;
+    session->StopAudio();
     if (FAILED(status)) { session->End({}, status == HRESULT_FROM_WIN32(ERROR_TIMEOUT) ? "没有捕获到设备播放的音乐" : "输出设备已断开或不支持捕获"); return; }
-    if (finished) session->StopAudio();
-    const auto sample = (finished ? L"15:" : L"8:") + pcm;
     ComPtr<ICoreWebView2> browser;
-    if (FAILED(session->controller->get_CoreWebView2(&browser)) || FAILED(browser->PostWebMessageAsString(sample.c_str()))) session->End({}, "未能传递音频指纹采样");
+    if (FAILED(session->controller->get_CoreWebView2(&browser)) || FAILED(browser->PostWebMessageAsString(pcm.c_str()))) session->End({}, "未能传递音频指纹采样");
   }
 
   void End(const std::string& value, const char* error = nullptr) {
@@ -94,26 +89,10 @@ struct Capture : std::enable_shared_from_this<Capture> {
       if (text == L"!ready" && !session->audio) {
         session->audio = std::make_unique<PlaybackCapture>();
         if (FAILED(session->audio->Start()) || !SetPropW(session->window, L"Aonia.PlaybackCapture", session.get()) || !SetTimer(session->window, timer_id, 16, Tick)) session->End({}, "无法捕获默认播放设备，请检查系统音频输出");
-      } else if (const bool early = text.rfind(L"8:", 0) == 0;
-                 early || text.rfind(L"15:", 0) == 0) {
-        const auto fingerprint = text.substr(early ? 2 : 3);
-        if (fingerprint.size() < 4 || fingerprint.size() > 16384 ||
-            fingerprint.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") != std::wstring::npos) {
-          if (!early) session->End({}, "未能生成播放音频指纹");
-          return S_OK;
-        }
+      } else if (text.size() >= 4 && text.size() <= 16384 && text.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") == std::wstring::npos) {
         std::string encoded;
-        encoded.reserve(fingerprint.size());
-        for (auto character : fingerprint) encoded.push_back(static_cast<char>(character));
-        if (early) {
-          using Value = flutter::EncodableValue;
-          session->channel->InvokeMethod("candidate", std::make_unique<Value>(flutter::EncodableMap{
-              {Value("token"), Value(session->candidate_token)},
-              {Value("fingerprint"), Value(encoded)},
-          }));
-        } else {
-          session->End(encoded);
-        }
+        for (auto character : text) encoded.push_back(static_cast<char>(character));
+        session->End(encoded);
       } else session->End({}, text == L"!silence" ? "设备没有播放可捕获的音乐" : "未能生成播放音频指纹");
       return S_OK;
     });
@@ -121,10 +100,9 @@ struct Capture : std::enable_shared_from_this<Capture> {
     return browser->Navigate(page);
   }
 
-  void Start(std::unique_ptr<Reply> result, int32_t request_token) {
+  void Start(std::unique_ptr<Reply> result) {
     if (reply) { result->Error("busy", "已有识别正在进行"); return; }
     reply = std::move(result);
-    candidate_token = request_token;
     const int token = ++serial;
     auto weak = weak_from_this();
     PWSTR local = nullptr;
@@ -154,13 +132,9 @@ struct Capture : std::enable_shared_from_this<Capture> {
 
 std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> RecognitionChannel(HWND window, flutter::BinaryMessenger* messenger) {
   auto channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(messenger, "aonia/recognition", &flutter::StandardMethodCodec::GetInstance());
-  auto capture = std::make_shared<Capture>(window, channel.get());
+  auto capture = std::make_shared<Capture>(window);
   channel->SetMethodCallHandler([capture](const auto& call, auto result) {
-    if (call.method_name() == "capture") {
-      const auto token = call.arguments() ? std::get_if<int32_t>(call.arguments()) : nullptr;
-      if (!token) { result->Error("invalid", "无效的识别请求"); return; }
-      capture->Start(std::move(result), *token);
-    }
+    if (call.method_name() == "capture") capture->Start(std::move(result));
     else if (call.method_name() == "cancel") { capture->End({}, "已取消识别"); result->Success(); }
     else result->NotImplemented();
   });

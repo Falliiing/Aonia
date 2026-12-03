@@ -3,7 +3,6 @@ part of 'sheets.dart';
 class _DesktopPlayerSheet extends StatelessWidget {
   const _DesktopPlayerSheet({
     required this.idle,
-    required this.resizing,
     required this.cover,
     required this.title,
     required this.artist,
@@ -14,7 +13,7 @@ class _DesktopPlayerSheet extends StatelessWidget {
     required this.transport,
     this.resize,
   });
-  final bool idle, resizing;
+  final bool idle;
   final Widget cover, title, artist, header, tools, score, progress, transport;
   final Widget? resize;
 
@@ -25,9 +24,9 @@ class _DesktopPlayerSheet extends StatelessWidget {
       final spread = width >= 650 && height >= 408;
       final margin = spread ? 28.0 : 18.0;
       final headerHeight = 75.0;
-      final railHeight = 112 + MediaQuery.textScalerOf(context).scale(14);
+      final railHeight = 116 + MediaQuery.textScalerOf(context).scale(14);
       final scaler = MediaQuery.textScalerOf(context);
-      final titleHeight = scaler.scale(22) * 1.25;
+      final titleHeight = scaler.scale(22) * 1.25 + 2;
       final bylineHeight = math.max(
         scaler.scale(13) * 1.25 + 8,
         idle ? 28.0 : 44.0,
@@ -40,7 +39,7 @@ class _DesktopPlayerSheet extends StatelessWidget {
           ? math.max(
               60.0,
               math.min(
-                column / 1.24,
+                column,
                 height -
                     (idle ? 50 : headerHeight + railHeight + 12) -
                     metaHeight,
@@ -64,16 +63,16 @@ class _DesktopPlayerSheet extends StatelessWidget {
           : idle
           ? 19.0
           : headerHeight;
-      final art = Rect.fromLTWH(margin, recordTop, edge, edge);
+      final art = Rect.fromLTWH(
+        spread ? margin + (column - edge) / 2 : margin,
+        recordTop,
+        edge,
+        edge,
+      );
       final metaLeft = spread ? margin : art.right + 12;
-      final metaTop = spread ? art.bottom + 10 : art.top;
+      final metaRight = spread ? margin + column : width - margin;
+      final metaTop = spread ? art.bottom + 6 : art.top;
       const toolsWidth = 128.0;
-      final metaRight = spread
-          ? margin +
-                math
-                    .max(edge * 1.20, scaler.scale(82) + toolsWidth + 4)
-                    .clamp(0, column)
-          : width - margin;
       final bylineTop = metaTop + titleHeight;
       final pageLeft = spread ? margin + column + 20 : margin;
       final readingTop = spread
@@ -96,7 +95,7 @@ class _DesktopPlayerSheet extends StatelessWidget {
           AnimatedPositioned.fromRect(
             key: ValueKey(name),
             rect: rect,
-            duration: resizing ? Duration.zero : motionTime(context, 260),
+            duration: motionTime(context, 380),
             curve: stateEase,
             child: child,
           );

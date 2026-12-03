@@ -6,10 +6,8 @@ import 'package:flutter/foundation.dart';
 import '../library/local_player.dart';
 import '../features/social.dart';
 import 'backend.dart';
-import 'media_cache.dart';
 import 'playback_memory.dart';
 import 'recent_history.dart';
-import 'search_history.dart';
 import 'profile_covers.dart';
 import 'thread_reads.dart';
 import 'together.dart';
@@ -31,7 +29,6 @@ class StudioController extends ChangeNotifier {
       backend.output.position.listen((value) {
         if (!_closed && !_restored) {
           timeline.value = (position: value, total: timeline.value.total);
-          _observeListening(value);
           final bucket = value.inSeconds ~/ 5;
           if (current != null && !_switching && bucket != _checkpoint) {
             _checkpoint = bucket;
@@ -59,7 +56,6 @@ class StudioController extends ChangeNotifier {
 
   final PlaybackMemory? memory;
   late final recentHistory = RecentHistory(memory?.store.file.parent);
-  late final searchHistory = SearchHistory(memory?.store.file.parent);
   late final profileCovers = ProfileCovers(memory?.store.file.parent);
   late final threadReads = ThreadReads(memory?.store.file.parent);
   late final together = Together(this);
@@ -69,15 +65,9 @@ class StudioController extends ChangeNotifier {
   final _draw = math.Random();
   final _bag = <String>[], _history = <String>[], _reserve = <StudioTrack>[];
   Future<void> _fmFills = Future.value();
-  Future<void> _backgroundTasks = Future.value();
-  Future<void> _shutdown = Future.value();
 
   Future<void> flush() async {
-    if (_closed) {
-      await _shutdown;
-      return;
-    }
-    if (!ready || memory == null || _switching) return;
+    if (!ready || memory == null || _closed || _switching) return;
     try {
       await memory!.write(
         queue,
@@ -86,7 +76,6 @@ class StudioController extends ChangeNotifier {
         mode,
         privateFm,
         quality: quality,
-        speed: speed,
       );
     } on Exception {
       if (!_closed && notice != '播放记录未能保存') _say('播放记录未能保存');
@@ -140,7 +129,6 @@ class StudioController extends ChangeNotifier {
 
   void refreshAccount() {
     if (_closed) return;
-    _resetListening();
     _viewer = null;
     ++_likesRevision;
     _likeSync = null;
@@ -175,110 +163,16 @@ class StudioController extends ChangeNotifier {
     }
     final track = current, position = timeline.value.position, resume = playing;
     if (track != null && !_restored) {
-      _cacheSeeking = true;
-      try {
-        await output.playAtQuality(track, level, requireMatch: true);
-        if (_closed) return;
-        await _applyRate();
-        await backend.output.seek(position);
-        if (!resume) await backend.output.pause();
-        phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
-      } finally {
-        _resetListening();
-        _cacheSeeking = false;
-      }
+      await output.playAtQuality(track, level, requireMatch: true);
+      if (_closed) return;
+      await backend.output.seek(position);
+      if (!resume) await backend.output.pause();
+      phase = resume ? PlaybackPhase.playing : PlaybackPhase.paused;
     }
     output.quality = level;
     _changed();
     unawaited(flush());
   });
-  double speed = 1;
-  double get effectiveSpeed => together.room == null ? speed : 1;
-  bool get supportsPlaybackRate => backend.output is PlaybackRateOutput;
-
-  Future<void> _applyRate() async {
-    final output = backend.output;
-    if (output is PlaybackRateOutput) {
-      await (output as PlaybackRateOutput).setPlaybackRate(effectiveSpeed);
-    }
-  }
-
-  void roomSpeedChanged() {
-    if (!supportsPlaybackRate || speed == 1) return;
-    unawaited(
-      _command(() async {
-        if (current != null && !_restored) await _applyRate();
-        _changed();
-      }),
-    );
-  }
-
-  Future<void> setPlaybackRate(double value) => _command(() async {
-    if (!playbackSpeeds.contains(value)) {
-      throw const StudioError('不支持此播放速度');
-    }
-    if (!supportsPlaybackRate) {
-      throw const StudioError('当前音频设备不支持倍速播放');
-    }
-    if (together.room != null) throw const StudioError('一起听固定为 1 倍速');
-    final previous = speed;
-    speed = value;
-    try {
-      if (current != null && !_restored) await _applyRate();
-    } catch (_) {
-      speed = previous;
-      rethrow;
-    }
-    if (_closed) return;
-    _changed();
-    unawaited(flush());
-  });
-
-  MediaCache? get mediaCache => _caching?.mediaCache;
-  MediaCaching? get _caching =>
-      backend is MediaCaching ? backend as MediaCaching : null;
-  Duration? _cachePosition;
-  Duration _heard = Duration.zero;
-  bool _cacheSeeking = false;
-
-  void _resetListening() {
-    _cachePosition = null;
-    _heard = Duration.zero;
-  }
-
-  void _observeListening(Duration position) {
-    final track = current, player = _caching;
-    if (track == null ||
-        player == null ||
-        trial ||
-        !playing ||
-        _switching ||
-        _cacheSeeking) {
-      return;
-    }
-    final previous = _cachePosition;
-    _cachePosition = position;
-    if (previous == null) return;
-    final step = position - previous;
-    // Sample decoded progress. A skipped interval or a seek cannot qualify a song.
-    if (step <= Duration.zero || step > const Duration(seconds: 2)) return;
-    final before = _heard.inSeconds;
-    _heard += step;
-    if (_heard.inSeconds > before) {
-      final level = player.cacheStreamFor(track);
-      if (level != null) {
-        unawaited(
-          player.mediaCache.consider(
-            track,
-            level,
-            _heard,
-            favorite: liked(track),
-          ),
-        );
-      }
-    }
-  }
-
   final volume = ValueNotifier(1.0);
   Future<void>? _volumeWrite;
   double _appliedVolume = 1;
@@ -322,12 +216,7 @@ class StudioController extends ChangeNotifier {
   Future<void> _commands = Future.value(), _writes = Future.value();
   bool get playing => phase == PlaybackPhase.playing;
   bool get switchingTrack => _switching;
-  Future<void> togglePlayback() => _command(() => _setPlaying(!playing));
-
-  Future<void> setSystemPlaying(bool wantPlay) =>
-      _command(() => _setPlaying(wantPlay));
-
-  Future<void> _setPlaying(bool wantPlay) async {
+  Future<void> setSystemPlaying(bool wantPlay) => _command(() async {
     final track = current;
     if (track == null || wantPlay == playing) return;
     if (wantPlay &&
@@ -352,8 +241,7 @@ class StudioController extends ChangeNotifier {
       await backend.output.pause();
       _onPhase(PlaybackPhase.paused);
     }
-  }
-
+  });
   Future<void> recoverSystemOutput(
     StudioTrack track,
     Duration position,
@@ -411,7 +299,6 @@ class StudioController extends ChangeNotifier {
 
   void _streamError(Object error) {
     if (!_closed) {
-      _cachePosition = null;
       phase = PlaybackPhase.stopped;
       _say('播放中断，请重试');
     }
@@ -419,12 +306,9 @@ class StudioController extends ChangeNotifier {
 
   void _onPhase(PlaybackPhase value) {
     if (_closed || value == phase) return;
-    _cachePosition = null;
     phase = value;
     _changed();
-    if (value == PlaybackPhase.completed &&
-        !_switching &&
-        together.allowAutomaticAdvance) {
+    if (value == PlaybackPhase.completed && !_switching) {
       unawaited(_advance(1, natural: true));
     }
     if (value == PlaybackPhase.paused || value == PlaybackPhase.completed) {
@@ -441,7 +325,6 @@ class StudioController extends ChangeNotifier {
       if (backend case final QualityPlayback player) {
         player.quality = state.quality;
       }
-      speed = state.speed;
       mode = state.mode;
       privateFm = state.fm;
       queue = List.unmodifiable(state.queue);
@@ -520,7 +403,6 @@ class StudioController extends ChangeNotifier {
     bool resetDecoder = false,
   }) async {
     _switching = true;
-    _resetListening();
     final account = accountRevision;
     final continuation = current?.id == track.id && resumeAt != null;
     final previous = timeline.value;
@@ -531,7 +413,6 @@ class StudioController extends ChangeNotifier {
         await (output as PlaybackPositionProbe).resetDecoder();
       }
       await backend.play(track);
-      await _applyRate();
       if (_closed) return;
       _restored = false;
       if (fm != null) {
@@ -561,12 +442,7 @@ class StudioController extends ChangeNotifier {
         timeline.value = (position: resumeAt, total: track.duration);
       }
       _checkpoint = timeline.value.position.inSeconds ~/ 5;
-      if (!continuation) {
-        _backgroundTasks = Future.wait<void>([
-          _backgroundTasks,
-          _recordPlay(track.remoteId, account),
-        ]);
-      }
+      if (!continuation) unawaited(_recordPlay(track.remoteId, account));
     } catch (_) {
       if (!_closed) timeline.value = previous;
       rethrow;
@@ -588,80 +464,32 @@ class StudioController extends ChangeNotifier {
 
   Future<void> adoptRoomQueue(
     List<StudioTrack> tracks,
-    bool Function() active,
-  ) => _command(() async {
+    bool Function() active, {
+    String? select,
+  }) => _command(() async {
     if (!active() || tracks.isEmpty) return;
-    _replaceRoomQueue(tracks);
-    _publishRoomPlayback();
-    unawaited(flush());
-  });
-
-  void _replaceRoomQueue(List<StudioTrack> tracks) {
+    final next =
+        tracks
+            .where((item) => item.remoteId == (select ?? current?.remoteId))
+            .firstOrNull ??
+        tracks.first;
+    final changed = current?.id != next.id;
+    if (changed && playing) await backend.output.pause();
+    if (!active()) return;
     ++_source;
     privateFm = false;
     _bag.clear();
     _history.clear();
     _reserve.clear();
     queue = List.unmodifiable(tracks);
-  }
-
-  bool _roomPlayback = false;
-  bool get applyingRoomPlayback => _roomPlayback;
-
-  void _publishRoomPlayback() {
-    _roomPlayback = true;
-    try {
-      _changed();
-    } finally {
-      _roomPlayback = false;
+    if (changed) {
+      current = next;
+      _restored = true;
+      phase = PlaybackPhase.paused;
+      timeline.value = (position: Duration.zero, total: current!.duration);
     }
-  }
-
-  Future<void> applyRoomPlayback(
-    StudioTrack track,
-    bool playing,
-    Duration? Function() target,
-    bool Function() active,
-  ) => _command(() async {
-    if (!active()) return;
-    _roomPlayback = true;
-    try {
-      final changing = current?.id != track.id;
-      if (changing) {
-        final nextQueue = queue.any((song) => song.id == track.id)
-            ? queue
-            : [track, ...queue];
-        if (playing) {
-          await _select(track, nextQueue, fm: false, resumeAt: target());
-        } else {
-          await _setPlaying(false);
-          if (!active()) return;
-          _replaceRoomQueue(nextQueue);
-          current = track;
-          _restored = true;
-          phase = PlaybackPhase.paused;
-          timeline.value = (position: Duration.zero, total: track.duration);
-          _changed();
-        }
-      } else if (this.playing != playing) {
-        await _setPlaying(playing);
-      }
-      if (!active() || current?.id != track.id) return;
-      if (playing && trial) {
-        await _setPlaying(false);
-        return;
-      }
-      final position = target();
-      if (position != null &&
-          (timeline.value.position - position).abs() >
-              Duration(milliseconds: playing ? 650 : 0)) {
-        await _seek(position, report: false);
-      } else if (changing) {
-        await flush();
-      }
-    } finally {
-      _roomPlayback = false;
-    }
+    _changed();
+    unawaited(flush());
   });
 
   Future<void> play(
@@ -801,9 +629,6 @@ class StudioController extends ChangeNotifier {
           !_closed) {
         try {
           await _select(queue[target], queue);
-          if (natural && current?.id == previous) {
-            together.playbackChanged(seek: true);
-          }
           return;
         } on UnavailableTrack {
           if (!natural ||
@@ -827,39 +652,18 @@ class StudioController extends ChangeNotifier {
     });
   }
 
-  bool canSkip(int direction) {
-    final track = current;
-    if (track == null || direction == 0) return false;
-    if (!privateFm) return queue.length > 1;
-    return direction > 0 || queue.indexWhere((item) => item.id == track.id) > 0;
-  }
-
-  Future<void> skip(int direction) async {
-    if (canSkip(direction)) await _advance(direction.sign);
-  }
-
-  Future<void> seek(Duration target) => _command(() => _seek(target));
-
-  Future<void> _seek(Duration target, {bool report = true}) async {
+  Future<void> skip(int direction) => _advance(direction.sign);
+  Future<void> seek(Duration target) => _command(() async {
     final total = timeline.value.total;
     if (current == null || total <= Duration.zero) return;
     final value = Duration(
       milliseconds: target.inMilliseconds.clamp(0, total.inMilliseconds),
     );
-    if (!_restored) {
-      _cacheSeeking = true;
-      try {
-        await backend.output.seek(value);
-      } finally {
-        _cachePosition = null;
-        _cacheSeeking = false;
-      }
-    }
+    if (!_restored) await backend.output.seek(value);
     if (!_closed) timeline.value = (position: value, total: total);
-    if (report) together.playbackChanged(seek: true);
+    together.playbackChanged(seek: true);
     await flush();
-  }
-
+  });
   @override
   void dispose() {
     final saved = flush();
@@ -869,13 +673,10 @@ class StudioController extends ChangeNotifier {
     for (final subscription in _events) {
       unawaited(subscription.cancel());
     }
-    _shutdown = Future.wait<void>([saved, _commands, _writes, ?_volumeWrite])
-        .then((_) async {
-          await _backgroundTasks;
-          await recentHistory.settled;
-          await backend.close();
-        });
-    unawaited(_shutdown);
+    unawaited(
+      Future.wait([saved, _commands, _writes, ?_volumeWrite])
+          .then((_) => backend.close()),
+    );
     timeline.dispose();
     libraryRevision.dispose();
     volume.dispose();

@@ -20,7 +20,6 @@ typedef MediaFrame = ({
   bool previous,
   bool next,
   bool finished,
-  double speed,
 });
 
 abstract interface class SystemTransport {
@@ -67,10 +66,11 @@ class SystemPlayback {
       total: time.total,
       position: time.position,
       playing: studio.playing,
-      previous: studio.canSkip(-1),
-      next: studio.canSkip(1),
+      previous: studio.privateFm
+          ? studio.queue.indexWhere((item) => item.id == trackId) > 0
+          : studio.queue.length > 1,
+      next: studio.privateFm || studio.queue.length > 1,
       finished: studio.phase == PlaybackPhase.completed,
-      speed: studio.effectiveSpeed,
     );
     final old = last;
     if (old != null &&
@@ -83,11 +83,9 @@ class SystemPlayback {
         old.total == frame.total &&
         old.previous == frame.previous &&
         old.next == frame.next &&
-        old.finished == frame.finished &&
-        old.speed == frame.speed) {
+        old.finished == frame.finished) {
       final expected =
-          old.position +
-          (old.playing ? elapsed.elapsed * old.speed : Duration.zero);
+          old.position + (old.playing ? elapsed.elapsed : Duration.zero);
       if ((expected - frame.position).abs() <
           const Duration(milliseconds: 750)) {
         return;
@@ -122,17 +120,15 @@ class WindowsTransport implements SystemTransport {
   WindowsTransport(this.studio) {
     channel.setMethodCallHandler((call) async {
       if (call.method != 'control') return;
+      final track = studio.current;
+      if (track == null) return;
       switch (call.arguments) {
         case 'previous':
           await studio.skip(-1);
         case 'next':
           await studio.skip(1);
         case 'toggle':
-          await studio.togglePlayback();
-        case 'play':
-          await studio.setSystemPlaying(true);
-        case 'pause':
-          await studio.setSystemPlaying(false);
+          await studio.toggle(track, studio.queue);
       }
     });
   }
@@ -145,9 +141,7 @@ class WindowsTransport implements SystemTransport {
       'id': frame.id,
       'title': frame.title,
       'artist': frame.artist,
-      'album': frame.album,
       'playing': frame.playing,
-      'finished': frame.finished,
       'art': frame.art?.toFilePath(),
       'previous': frame.previous,
       'next': frame.next,
@@ -173,7 +167,6 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
   bool engaged = false;
   int _request = 0;
   bool _requestedPlay = false;
-  Future<void> _buttonCommands = Future.value();
   @override
   void publish(MediaFrame frame) {
     if (frame.playing) engaged = true;
@@ -226,7 +219,6 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
             : AudioProcessingState.ready,
         playing: frame.playing,
         updatePosition: frame.position,
-        speed: frame.speed,
       ),
     );
   }
@@ -370,24 +362,6 @@ class AndroidTransport extends BaseAudioHandler implements SystemTransport {
         ),
       );
     }
-  }
-
-  @override
-  Future<void> click([MediaButton button = MediaButton.media]) {
-    // Read the player after any earlier headset event has finished, rather
-    // than toggling against the notification's optimistic playback state.
-    final task = _buttonCommands.then(
-      (_) => switch (button) {
-        MediaButton.media => studio.playing ? pause() : play(),
-        MediaButton.next => skipToNext(),
-        MediaButton.previous => skipToPrevious(),
-      },
-    );
-    _buttonCommands = task.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return task;
   }
 
   @override

@@ -12,11 +12,9 @@ class PlayerPresence extends StatefulWidget {
     required this.enabled,
     required this.builder,
     this.initiallyIdle = false,
-    this.holdVisible = false,
   });
   final bool enabled;
   final bool initiallyIdle;
-  final bool holdVisible;
   final Widget Function(BuildContext, bool) builder;
   @override
   State<PlayerPresence> createState() => _PlayerPresenceState();
@@ -30,7 +28,6 @@ class _PlayerPresenceState extends State<PlayerPresence> {
   void arm() {
     timer?.cancel();
     if (!widget.enabled ||
-        widget.holdVisible ||
         inside ||
         keyboard ||
         pointers.isNotEmpty ||
@@ -62,15 +59,6 @@ class _PlayerPresenceState extends State<PlayerPresence> {
     if (widget.enabled != oldWidget.enabled) {
       wake();
       arm();
-    }
-    if (widget.holdVisible != oldWidget.holdVisible) {
-      if (widget.holdVisible) {
-        wake();
-        pointers
-            .clear(); // The native move loop owns pointer-up during the drag.
-      } else {
-        arm();
-      }
     }
   }
 

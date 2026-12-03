@@ -38,17 +38,16 @@ class StudioPalette {
   final int? rgb;
   final StudioTint tint;
   final bool dark, high;
-  Color get paper => dark ? const Color(0xff151618) : const Color(0xfff6f6f7);
-  Color get surface => dark ? const Color(0xff242529) : white;
-  Color get ink => dark ? const Color(0xfff7f7f9) : const Color(0xff191b20);
+  Color get paper => dark ? const Color(0xff141416) : const Color(0xfff6f6f9);
+  Color get surface => dark ? const Color(0xff252528) : white;
+  Color get ink => dark ? const Color(0xfff8f7fa) : const Color(0xff1b1b20);
   Color get muted => high
       ? ink
       : dark
-      ? const Color(0xffb6b7c0)
-      : const Color(0xff5d616b);
-  Color get line => dark ? const Color(0xff45474e) : const Color(0xffd8dbe0);
-  Color get fill => dark ? const Color(0xff303135) : const Color(0xffe9eaed);
-  Color get rule => high ? line : ink.withValues(alpha: dark ? .10 : .075);
+      ? const Color(0xffb7b6c1)
+      : const Color(0xff64636e);
+  Color get line => dark ? const Color(0xff48484e) : const Color(0xffd9d8df);
+  Color get fill => dark ? const Color(0xff353539) : const Color(0xffeae9ef);
   Color get accent =>
       rgb == null ? (dark ? tint.dark : tint.light) : Color(0xff000000 | rgb!);
   Color get accentWash => Color.lerp(surface, accent, dark ? .19 : .12)!;
@@ -68,15 +67,15 @@ class StudioPalette {
 
   Color get error => dark ? const Color(0xffff8e89) : const Color(0xffb72825);
   LinearGradient get background => LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
     colors: [
-      Color.lerp(paper, accent, dark ? .055 : .032)!,
-      Color.lerp(paper, surface, .34)!,
+      Color.lerp(paper, accent, dark ? .13 : .095)!,
+      Color.lerp(paper, surface, .52)!,
       Color.lerp(
         paper,
-        dark ? const Color(0xff6a7472) : const Color(0xffa7bbc2),
-        dark ? .085 : .19,
+        dark ? const Color(0xff669693) : const Color(0xff95b9cc),
+        dark ? .13 : .20,
       )!,
     ],
     stops: const [0, .52, 1],
@@ -116,7 +115,7 @@ bool quiet(BuildContext context) =>
     MediaQuery.accessibleNavigationOf(context);
 Duration motionTime(BuildContext context, [int millis = 200]) =>
     quiet(context) ? Duration.zero : Duration(milliseconds: millis);
-double pageInset(double width) => width < 600 ? 16 : 32;
+double pageInset(double width) => width < 600 ? 20 : 38;
 double dockClearance(bool hasPlayer) => hasPlayer ? 180 : 108;
 
 TextStyle type(

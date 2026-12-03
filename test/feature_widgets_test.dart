@@ -15,8 +15,7 @@ typedef Endpoint = NeteaseEndpoint;
 void main() {
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
-    await tester.pumpAndSettle();
-    await tester.tap(finder.hitTestable());
+    await tester.tap(finder);
     await tester.pumpAndSettle();
   }
 
@@ -28,9 +27,10 @@ void main() {
       keyed('features'),
       240,
       scrollable: find
-          .descendant(
-            of: keyed('settings-scroll'),
-            matching: find.byType(Scrollable),
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
           )
           .first,
     );

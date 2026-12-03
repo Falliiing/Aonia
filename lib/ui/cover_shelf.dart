@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../features/social.dart';
@@ -68,17 +70,17 @@ class ShelfTile extends StatelessWidget {
       onOpen: onOpen,
       cover: SocialImage(
         image,
-        size: box.maxWidth - 4,
+        size: box.maxWidth - 10,
         person: false,
-        radius: 18,
+        radius: 19,
       ),
       layout: (art) => Padding(
-        padding: const EdgeInsets.fromLTRB(2, 4, 2, 0),
+        padding: const EdgeInsets.fromLTRB(5, 6, 5, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             art,
-            const SizedBox(height: 10),
+            const SizedBox(height: 9),
             Text(
               name,
               maxLines: 2,
@@ -100,34 +102,38 @@ class ShelfTile extends StatelessWidget {
 }
 
 class CoverGrid extends StatelessWidget {
-  const CoverGrid({super.key, required this.count, required this.item});
+  const CoverGrid({
+    super.key,
+    required this.count,
+    required this.item,
+    this.captions = false,
+  });
   final int count;
   final IndexedWidgetBuilder item;
+  final bool captions;
   @override
   Widget build(BuildContext context) => SliverLayoutBuilder(
     builder: (context, bounds) {
-      const gap = 14.0;
-      final extent = bounds.crossAxisExtent;
-      final columns = extent < 460
-          ? (extent >= 230 ? 2 : 1)
-          : ((extent + gap) / 165).floor().clamp(2, 7);
-      return SliverList.builder(
-        itemCount: (count + columns - 1) ~/ columns,
-        itemBuilder: (context, row) => Padding(
-          padding: const EdgeInsets.only(bottom: 15),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: gap,
-            children: [
-              for (var column = 0; column < columns; column++)
-                Expanded(
-                  child: row * columns + column < count
-                      ? item(context, row * columns + column)
-                      : const SizedBox.shrink(),
-                ),
-            ],
-          ),
+      const gap = 12.0;
+      final columns = math.max(
+        1,
+        ((bounds.crossAxisExtent + gap) / 152).floor(),
+      );
+      final edge = (bounds.crossAxisExtent - gap * (columns - 1)) / columns;
+      final scale = MediaQuery.textScalerOf(context);
+      return SliverGrid.builder(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: 6,
+          mainAxisExtent:
+              edge +
+              10 +
+              scale.scale(15) * 2.5 +
+              (captions ? scale.scale(12) * 1.3 : 0),
         ),
+        itemCount: count,
+        itemBuilder: item,
       );
     },
   );
@@ -174,6 +180,7 @@ class _CoverShelfState<T> extends State<CoverShelf<T>> {
               if (!result.hasError && items != null && items.isNotEmpty) {
                 return CoverGrid(
                   count: items.length,
+                  captions: true,
                   item: (_, index) => widget.tile(items[index], index),
                 );
               }

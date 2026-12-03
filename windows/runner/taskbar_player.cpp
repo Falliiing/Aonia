@@ -50,8 +50,7 @@ HICON ControlIcon(int index) {
 }
 
 TaskbarPlayer::TaskbarPlayer(HWND window, flutter::BinaryMessenger* messenger)
-    : window_(window), created_(RegisterWindowMessageW(L"TaskbarButtonCreated")),
-      media_(window) {
+    : window_(window), created_(RegisterWindowMessageW(L"TaskbarButtonCreated")) {
   Gdiplus::GdiplusStartupInput input;
   if (Gdiplus::GdiplusStartup(&graphics_, &input, nullptr) == Gdiplus::Ok) {
     for (int index = 0; index < 4; ++index) icons_[index] = ControlIcon(index);
@@ -67,8 +66,6 @@ TaskbarPlayer::TaskbarPlayer(HWND window, flutter::BinaryMessenger* messenger)
     art_ = Wide(Read<std::string>(*data, "art"));
     title_ = Wide(Read<std::string>(*data, "title"));
     const auto artist = Wide(Read<std::string>(*data, "artist"));
-    media_.Update(active_, playing_, Read<bool>(*data, "finished"), previous_,
-                  next_, title_, artist, Wide(Read<std::string>(*data, "album")));
     if (!artist.empty()) title_ += L"  ·  " + artist;
     const BOOL custom = active_ && graphics_ != 0;
     DwmSetWindowAttribute(window_, DWMWA_FORCE_ICONIC_REPRESENTATION, &custom, sizeof(custom));
@@ -131,27 +128,6 @@ void TaskbarPlayer::Preview(int width, int height, bool live) {
   DeleteObject(bitmap);
 }
 
-bool TaskbarPlayer::Control(MediaCommand command) {
-  if (!active_) return false;
-  const char* action;
-  switch (command) {
-    case MediaCommand::play: action = "play"; break;
-    case MediaCommand::pause: action = "pause"; break;
-    case MediaCommand::toggle: action = "toggle"; break;
-    case MediaCommand::previous:
-      if (!previous_) return false;
-      action = "previous";
-      break;
-    case MediaCommand::next:
-      if (!next_) return false;
-      action = "next";
-      break;
-    default: return false;
-  }
-  channel_->InvokeMethod("control", std::make_unique<Value>(action));
-  return true;
-}
-
 bool TaskbarPlayer::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   if (message == created_) {
     if (taskbar_) { taskbar_->Release(); taskbar_ = nullptr; }
@@ -162,28 +138,15 @@ bool TaskbarPlayer::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     return true;
   }
   if (!active_) return false;
-  if (message == kAoniaMediaCommand) {
-    return media_.engaged() && Control(static_cast<MediaCommand>(wparam));
-  }
-  // When registered, let the shell dispatch to the active media session once.
-  if (message == WM_APPCOMMAND && !media_.engaged()) {
-    switch (GET_APPCOMMAND_LPARAM(lparam)) {
-      case APPCOMMAND_MEDIA_PLAY: return Control(MediaCommand::play);
-      case APPCOMMAND_MEDIA_PAUSE: return Control(MediaCommand::pause);
-      case APPCOMMAND_MEDIA_PLAY_PAUSE: return Control(MediaCommand::toggle);
-      case APPCOMMAND_MEDIA_PREVIOUSTRACK: return Control(MediaCommand::previous);
-      case APPCOMMAND_MEDIA_NEXTTRACK: return Control(MediaCommand::next);
-    }
-  }
   if (message == WM_DWMSENDICONICTHUMBNAIL) { Preview(HIWORD(lparam), LOWORD(lparam), false); return true; }
   if (message == WM_DWMSENDICONICLIVEPREVIEWBITMAP) {
     RECT rect{}; GetClientRect(window_, &rect); Preview(rect.right, rect.bottom, true); return true;
   }
   if (message == WM_COMMAND && HIWORD(wparam) == THBN_CLICKED) {
     const auto id = LOWORD(wparam);
-    if (id == kToggle) return Control(MediaCommand::toggle);
-    if (id == kPrevious) return Control(MediaCommand::previous);
-    if (id == kNext) return Control(MediaCommand::next);
+    if (id != kToggle && !(id == kPrevious && previous_) && !(id == kNext && next_)) return false;
+    channel_->InvokeMethod("control", std::make_unique<Value>(id == kToggle ? "toggle" : id == kNext ? "next" : "previous"));
+    return true;
   }
   return false;
 }

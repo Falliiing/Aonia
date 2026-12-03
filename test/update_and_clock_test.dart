@@ -224,21 +224,16 @@ void main() {
       await tester.pumpAndSettle();
       final check = find.byKey(const ValueKey('check-release'));
       final settingsScroll = find
-          .descendant(
-            of: find.byKey(const ValueKey('settings-scroll')),
-            matching: find.byType(Scrollable),
-          )
+          .ancestor(of: find.text('显示模式'), matching: find.byType(Scrollable))
           .first;
       await tester.scrollUntilVisible(check, 200, scrollable: settingsScroll);
-      await tester.pumpAndSettle();
-      await tester.tap(check.hitTestable());
+      await tester.tap(check);
       await tester.pumpAndSettle();
       expect(requests, 3);
       expect(find.text('有新版本 9.1.0'), findsOneWidget);
       final action = find.text('下载更新');
       await tester.ensureVisible(action);
-      await tester.pumpAndSettle();
-      await tester.tap(action.hitTestable());
+      await tester.tap(action);
       await tester.pumpAndSettle();
       expect(requests, 4);
       expect(find.textContaining('没有可校验的安装包'), findsOneWidget);

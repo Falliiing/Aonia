@@ -1,11 +1,9 @@
 param(
     [Parameter(Mandatory)][string]$Apk,
-    [string]$AndroidSdk = $env:ANDROID_HOME,
-    [switch]$DesignPreview
+    [string]$AndroidSdk = $env:ANDROID_HOME
 )
 $ErrorActionPreference = 'Stop'
 if (!$AndroidSdk) { $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
-$expectedApplicationId = if ($DesignPreview) { 'com.aonia.aonia.designpreview' } else { 'com.aonia.aonia' }
 $tools = Get-ChildItem -Directory -LiteralPath (Join-Path $AndroidSdk 'build-tools') |
     Where-Object Name -match '^\d+\.\d+\.\d+$' | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (!$tools) { throw 'Android SDK Build Tools required.' }
@@ -13,7 +11,7 @@ $package = (Resolve-Path -LiteralPath $Apk).Path
 $pubspec = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../pubspec.yaml')
 $version = [regex]::Match($pubspec, '(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$')
 $identity = & (Join-Path $tools.FullName 'aapt.exe') dump badging $package | Select-String '^package:'
-if ($LASTEXITCODE -or !$version.Success -or !$identity -or !$identity.Line.Contains("name='$expectedApplicationId'") -or !$identity.Line.Contains("versionName='$($version.Groups[1].Value)'") -or !$identity.Line.Contains("versionCode='$($version.Groups[2].Value)'")) { throw 'Incorrect Android package or version.' }
+if ($LASTEXITCODE -or !$version.Success -or !$identity -or !$identity.Line.Contains("name='com.aonia.aonia'") -or !$identity.Line.Contains("versionName='$($version.Groups[1].Value)'") -or !$identity.Line.Contains("versionCode='$($version.Groups[2].Value)'")) { throw 'Incorrect Android package or version.' }
 $report = & (Join-Path $tools.FullName 'apksigner.bat') verify --verbose --print-certs $package
 if ($LASTEXITCODE) { throw 'APK signature verification failed.' }
 foreach ($check in @(@('v1',23), @('v2',24), @('v3',28))) {

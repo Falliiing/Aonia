@@ -32,16 +32,14 @@ class Recognition(private val activity: Activity) {
     private var consent = false
     private var waitingPermission = false
     private var ready = false
-    private val pendingPcm = mutableListOf<String>()
-    private var onCandidate: ((String) -> Unit)? = null
+    private var pcm: String? = null
     val permissionCode = 18945
     private val projectionCode = 18946
 
-    fun capture(reply: MethodChannel.Result, candidate: (String) -> Unit) {
+    fun capture(reply: MethodChannel.Result) {
         if (result != null || consent || waitingPermission) { reply.error("busy", "请先完成当前授权", null); return }
         if (Build.VERSION.SDK_INT < 29) { reply.error("unsupported", "识别设备播放需要 Android 10 或更高版本", null); return }
         result = reply
-        onCandidate = candidate
         try {
             if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 waitingPermission = true
@@ -71,12 +69,8 @@ class Recognition(private val activity: Activity) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 if (token != serial || result == null) return
                 val value = resultData?.getString("pcm")
-                when {
-                    value != null && resultCode == Activity.RESULT_FIRST_USER -> pendingPcm.add("8:$value")
-                    value != null && resultCode == Activity.RESULT_OK -> pendingPcm.add("15:$value")
-                    else -> { cancel(resultData?.getString("error") ?: "捕获已结束"); return }
-                }
-                feed()
+                if (resultCode != Activity.RESULT_OK || value == null) cancel(resultData?.getString("error") ?: "捕获已结束")
+                else { pcm = value; feed() }
             }
         }
         try {
@@ -85,17 +79,17 @@ class Recognition(private val activity: Activity) {
         } catch (_: Exception) { cancel("无法启动设备播放捕获") }
     }
     private fun feed() {
+        val value = pcm ?: return
         if (!ready) return
-        for (value in pendingPcm) web?.evaluateJavascript("window.matchPlayback('$value')", null)
-        pendingPcm.clear()
+        pcm = null
+        web?.evaluateJavascript("window.matchPlayback('${value}')", null)
     }
     fun cancel(message: String = "已取消识别") = finish(null, message)
     private fun finish(value: String?, message: String?) {
         serial++
         val reply = result
         result = null
-        pendingPcm.clear()
-        onCandidate = null
+        pcm = null
         ready = false
         if (Build.VERSION.SDK_INT >= 29) activity.stopService(Intent(activity, PlaybackCaptureService::class.java))
         web?.let { view ->
@@ -134,10 +128,7 @@ class Recognition(private val activity: Activity) {
                 activity.runOnUiThread {
                     if (serial != token || web !== view || view.url != page) return@runOnUiThread
                     if (value == "!ready") { ready = true; feed() }
-                    else if (value.startsWith("8:")) {
-                        val fingerprint = value.substring(2)
-                        if (validFingerprint(fingerprint)) onCandidate?.invoke(fingerprint)
-                    } else if (value.startsWith("15:") && validFingerprint(value.substring(3))) finish(value.substring(3), null)
+                    else if (value.length in 4..16384 && Regex("^[A-Za-z0-9+/]+={0,2}$").matches(value)) finish(value, null)
                     else cancel(if (value == "!silence") "未捕获到音乐：设备静音或播放应用不允许捕获" else "未能生成播放音频指纹")
                 }
             }
@@ -145,6 +136,4 @@ class Recognition(private val activity: Activity) {
         activity.addContentView(view, ViewGroup.LayoutParams(1,1))
         view.loadUrl(page)
     }
-
-    private fun validFingerprint(value: String) = value.length in 4..16384 && Regex("^[A-Za-z0-9+/]+={0,2}$").matches(value)
 }

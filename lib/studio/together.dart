@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import '../api/netease.dart';
 import '../features/service.dart';
 import '../features/social.dart';
-import '../library/local_player.dart' show PlaybackPhase;
 import 'controller.dart';
 import 'storage.dart';
 import 'track.dart';
@@ -66,19 +65,17 @@ class TogetherRoom {
 class Together extends ChangeNotifier {
   Together(this.studio);
   final StudioController studio;
-  bool enabled = false, initialized = false, closed = false, _polling = false;
-  int epoch = 0, sequence = 1, _readRevision = 0, _localRevision = 0;
+  bool enabled = false,
+      initialized = false,
+      closed = false,
+      _polling = false,
+      _applying = false;
+  int epoch = 0, sequence = 1, _readRevision = 0;
   String? owner, error, _lastSong, _lastQueue, _remoteQueue;
   bool? _playing;
   TogetherRoom? room;
-  bool get allowAutomaticAdvance =>
-      room?.creator == null || owner == room?.creator;
-  final _clock = Stopwatch()..start();
-  ({String song, bool playing, int? progress, int? stamp})? _lastRemote;
-  ({String song, bool playing, int progress, int at})? _localChange;
-  int _observedAt = 0;
-  Timer? _playTimer, _heartbeatTimer, _roomTimer;
-  Future<void>? _playPoll;
+  Map? _lastRemote;
+  Timer? pulse;
   Future<void> _commands = Future.value();
   Future<void>? _restore;
   late final _preference = studio.memory == null
@@ -143,51 +140,20 @@ class Together extends ChangeNotifier {
   }
 
   void _installRoom(TogetherRoom? next) {
-    final wasInRoom = room != null;
     if (room?.id != next?.id || next == null) {
-      _playTimer?.cancel();
-      _heartbeatTimer?.cancel();
-      _roomTimer?.cancel();
-      _playTimer = _heartbeatTimer = _roomTimer = null;
-      _playPoll = null;
-      _commands = Future.value();
-      ++_localRevision;
+      pulse?.cancel();
+      pulse = null;
       _remember();
       _remoteQueue = null;
       _lastRemote = null;
-      _localChange = null;
     }
     room = next;
-    if (wasInRoom != (next != null)) studio.roomSpeedChanged();
     if (next != null) {
-      _playTimer ??= Timer.periodic(
-        const Duration(seconds: 2),
-        (_) => _background(_pollPlayback),
-      );
-      _heartbeatTimer ??= Timer.periodic(
+      pulse ??= Timer.periodic(
         const Duration(seconds: 8),
-        (_) => _background(_heartbeat),
-      );
-      _roomTimer ??= Timer.periodic(
-        const Duration(seconds: 16),
-        (_) => _background(refresh),
+        (_) => unawaited(_pulse()),
       );
     }
-  }
-
-  void _background(Future<void> Function() work) {
-    final token = epoch, id = room?.id;
-    unawaited(
-      work().catchError((Object _) {
-        if (_active(token) && id == room?.id) _syncError('暂时无法同步房间');
-      }),
-    );
-  }
-
-  void _syncError(String? message) {
-    if (message == error) return;
-    error = message;
-    _emit();
   }
 
   Future<void> refresh() async {
@@ -200,18 +166,27 @@ class Together extends ChangeNotifier {
       throw const FeatureFailure('房间资料不完整');
     }
     final changed =
-        next?.id != room?.id || next != null && !next.sameAudience(room);
+        next?.id != room?.id ||
+        next != null && !next.sameAudience(room) ||
+        error != null;
     _installRoom(next);
+    error = null;
     if (changed) _emit();
-    if (next == null) {
-      _syncError(null);
-      return;
-    }
+    if (next == null) return;
     bool active() =>
         _active(token) && next.id == room?.id && revision == _readRevision;
     await _commands;
     if (!active()) return;
-    await Future.wait([_syncQueue(next.id, active), _pollPlayback()]);
+    await _syncQueue(next.id, active);
+    if (!active()) return;
+    final state =
+        _playState(data) ??
+        _playState(
+          await _call(NeteaseEndpoint.listentogetherRoomCheck, {
+            'roomId': next.id,
+          }),
+        );
+    if (active() && state != null) await _applyRemote(state, active);
   }
 
   Future<void> createOrJoin([String? invitation]) async {
@@ -273,11 +248,13 @@ class Together extends ChangeNotifier {
     }
     final songs = [for (final key in valid) ?known[key]];
     if (songs.isEmpty) return;
-    bool current() => active() && localQueue == _lastQueue;
-    await studio.adoptRoomQueue(songs, current);
-    if (current()) {
-      _remoteQueue = signature;
-      _remember();
+    _applying = true;
+    try {
+      await studio.adoptRoomQueue(songs, active);
+      if (active()) _remoteQueue = signature;
+    } finally {
+      if (active()) _remember();
+      _applying = false;
     }
   }
 
@@ -324,9 +301,8 @@ class Together extends ChangeNotifier {
         token = epoch,
         uid = owner;
     if (!_active(token) ||
-        studio.applyingRoomPlayback ||
+        _applying ||
         studio.switchingTrack ||
-        (!allowAutomaticAdvance && studio.phase == PlaybackPhase.completed) ||
         id == null ||
         song == null ||
         uid == null) {
@@ -352,29 +328,8 @@ class Together extends ChangeNotifier {
     _lastSong = song;
     _playing = playing;
     _lastQueue = queue;
-    ++_localRevision;
-    if (command != null) {
-      _localChange = (
-        song: song,
-        playing: playing,
-        progress: progress,
-        at: _clock.elapsedMilliseconds,
-      );
-    }
     _commands = _commands
         .then((_) async {
-          if (!_active(token) || room?.id != id) return;
-          if (command != null) {
-            await _call(NeteaseEndpoint.listentogetherPlayCommand, {
-              'roomId': id,
-              'commandType': command,
-              'progress': progress,
-              'playStatus': status,
-              'formerSongId': former ?? '-1',
-              'targetSongId': song,
-              'clientSeq': sequence++,
-            });
-          }
           if (!_active(token) || room?.id != id) return;
           if (changed && queue.isNotEmpty) {
             await _call(NeteaseEndpoint.listentogetherSyncListCommand, {
@@ -387,58 +342,54 @@ class Together extends ChangeNotifier {
             });
             if (_active(token) && room?.id == id) _remoteQueue = queue;
           }
+          if (command != null && _active(token) && room?.id == id) {
+            await _call(NeteaseEndpoint.listentogetherPlayCommand, {
+              'roomId': id,
+              'commandType': command,
+              'progress': progress,
+              'playStatus': status,
+              'formerSongId': former ?? '-1',
+              'targetSongId': song,
+              'clientSeq': sequence++,
+            });
+          }
         })
         .catchError((Object _) {
           if (_active(token) && room?.id == id) {
             _lastQueue = null;
-            _syncError('播放同步暂时中断');
+            error = '播放同步暂时中断';
+            _emit();
           }
         });
   }
 
-  Future<void> _heartbeat() async {
+  Future<void> _pulse() async {
     final id = room?.id, token = epoch;
     if (id == null || _polling || !_active(token)) return;
     _polling = true;
     try {
-      await _commands;
-      if (!_active(token) || room?.id != id) return;
       final song = studio.current?.remoteId;
       if (song != null) {
-        await _call(NeteaseEndpoint.listentogetherHeatbeat, {
+        final data = await _call(NeteaseEndpoint.listentogetherHeatbeat, {
           'roomId': id,
           'songId': song,
           'playStatus': studio.playing ? 'PLAY' : 'PAUSE',
           'progress': studio.timeline.value.position.inMilliseconds,
         });
+        final state = _playState(data);
+        if (state != null) {
+          await _applyRemote(state, () => _active(token) && room?.id == id);
+        }
+      }
+      if (_active(token) && room?.id == id) await refresh();
+    } catch (_) {
+      if (_active(token)) {
+        error = '暂时无法同步房间';
+        _emit();
       }
     } finally {
       _polling = false;
     }
-  }
-
-  Future<void> _pollPlayback() {
-    if (_playPoll case final pending?) return pending;
-    final id = room?.id, token = epoch, revision = _localRevision;
-    if (id == null || !_active(token)) return Future.value();
-    bool active() =>
-        _active(token) && id == room?.id && revision == _localRevision;
-    final task = () async {
-      await _commands;
-      if (!active() || studio.switchingTrack) return;
-      final before = _clock.elapsedMilliseconds;
-      final data = await _call(NeteaseEndpoint.listentogetherRoomCheck, {
-        'roomId': id,
-      });
-      if (!active() || studio.switchingTrack) return;
-      final state = _playState(data);
-      if (state != null) await _applyRemote(state, active, before);
-    }();
-    late final Future<void> pending;
-    pending = task.whenComplete(() {
-      if (identical(_playPoll, pending)) _playPoll = null;
-    });
-    return _playPoll = pending;
   }
 
   Map? _playState(Map data) {
@@ -468,87 +419,48 @@ class Together extends ChangeNotifier {
     return null;
   }
 
-  Future<void> _applyRemote(
-    Map state,
-    bool Function() active,
-    int before,
-  ) async {
+  Future<void> _applyRemote(Map state, bool Function() active) async {
+    if (!active() || _applying || mapEquals(state, _lastRemote)) {
+      return;
+    }
     final id = socialId(
           state['targetSongId'] ?? state['songId'] ?? state['currentSongId'],
         ),
         status = state['playStatus'];
     if (id == null || !['PLAY', 'PAUSE'].contains(status)) return;
-    final raw = int.tryParse('${state['progress']}');
-    final snapshot = (
-      song: id,
-      playing: status == 'PLAY',
-      progress: raw != null && raw >= 0 ? raw : null,
-      stamp: int.tryParse('${state['serverSeq'] ?? state['updateTime']}'),
-    );
-    final old = _lastRemote;
-    if (old?.stamp != null &&
-        snapshot.stamp != null &&
-        snapshot.stamp! < old!.stamp!) {
-      return;
-    }
-    final now = _clock.elapsedMilliseconds;
-    if (_localChange case final local?) {
-      final elapsed = now - local.at;
-      final confirmed =
-          snapshot.song == local.song &&
-          snapshot.playing == local.playing &&
-          snapshot.progress != null &&
-          (snapshot.progress! - local.progress - (local.playing ? elapsed : 0))
-                  .abs() <
-              1500;
-      if (!confirmed && elapsed < 4000) return;
-      _localChange = null;
-    }
-    if (old != snapshot) {
-      _lastRemote = snapshot;
-      _observedAt = (before + now) ~/ 2;
-    }
-    final track = studio.current?.remoteId == id
-        ? studio.current
-        : studio.queue.where((song) => song.remoteId == id).firstOrNull ??
-              (await _songs([id])).firstOrNull;
-    if (!active()) return;
-    if (track == null) {
-      _syncError('未能读取房间歌曲');
-      return;
-    }
-    Duration? target() {
-      final base = snapshot.progress;
-      if (base == null) return null;
-      final elapsed = snapshot.playing
-          ? _clock.elapsedMilliseconds - _observedAt
-          : 0;
-      final time = base + elapsed;
-      return Duration(
-        milliseconds: track.duration > Duration.zero
-            ? time.clamp(0, track.duration.inMilliseconds)
-            : time,
-      );
-    }
-
-    // A guest waiting at the end must not restart the same finished track.
-    final position = target();
-    if (!allowAutomaticAdvance &&
-        studio.current?.remoteId == id &&
-        studio.phase == PlaybackPhase.completed &&
-        snapshot.playing &&
-        (position == null ||
-            track.duration - position < const Duration(seconds: 2))) {
-      return;
-    }
-    await studio.applyRoomPlayback(track, snapshot.playing, target, active);
-    if (active()) {
-      _remember();
-      _syncError(
-        studio.current?.remoteId == id && studio.playing == snapshot.playing
-            ? null
-            : '未能同步播放，请检查歌曲权限或网络',
-      );
+    _applying = true;
+    try {
+      var track = studio.queue.where((song) => song.remoteId == id).firstOrNull;
+      track ??= (await _songs([id])).firstOrNull;
+      if (track == null || !active()) return;
+      if (studio.current?.remoteId != id) {
+        await studio.adoptRoomQueue(
+          studio.queue.contains(track)
+              ? studio.queue
+              : [track, ...studio.queue],
+          active,
+          select: id,
+        );
+      }
+      if (!active()) return;
+      if (studio.playing != (status == 'PLAY')) {
+        await studio.setSystemPlaying(status == 'PLAY');
+      }
+      final progress = int.tryParse('${state['progress']}');
+      if (progress != null &&
+          active() &&
+          (studio.timeline.value.position.inMilliseconds - progress).abs() >
+              1500) {
+        await studio.seek(Duration(milliseconds: progress));
+      }
+      if (active() &&
+          studio.current?.remoteId == id &&
+          studio.playing == (status == 'PLAY')) {
+        _lastRemote = Map.of(state);
+      }
+    } finally {
+      if (active()) _remember();
+      _applying = false;
     }
   }
 
@@ -556,10 +468,7 @@ class Together extends ChangeNotifier {
   void dispose() {
     closed = true;
     epoch++;
-    _playTimer?.cancel();
-    _heartbeatTimer?.cancel();
-    _roomTimer?.cancel();
-    _clock.stop();
+    pulse?.cancel();
     super.dispose();
   }
 }

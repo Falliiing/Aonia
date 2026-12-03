@@ -25,6 +25,16 @@ class NavTabFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduce = quiet(context);
+    final edgeColor = colors.surface.withValues(alpha: .94);
+    final inkEdge = [
+      for (final offset in const [
+        Offset(-1, 0),
+        Offset(1, 0),
+        Offset(0, -1),
+        Offset(0, 1),
+      ])
+        Shadow(color: edgeColor, offset: offset, blurRadius: 1.2),
+    ];
     return TweenAnimationBuilder<double>(
       tween: Tween(end: hovered ? 1 : 0),
       duration: motionTime(context, 250),
@@ -32,8 +42,8 @@ class NavTabFace extends StatelessWidget {
       builder: (context, hover, child) {
         final color = Color.lerp(
           colors.ink,
-          colors.lyricInk,
-          proximity + (1 - proximity) * hover * .36,
+          colors.accent,
+          proximity + (1 - proximity) * hover * .55,
         )!;
         return Stack(
           alignment: Alignment.center,
@@ -169,6 +179,7 @@ class NavTabFace extends StatelessWidget {
                                               item.$1,
                                               size: 20,
                                               color: color,
+                                              shadows: inkEdge,
                                             ),
                                           ),
                                           Opacity(
@@ -177,6 +188,7 @@ class NavTabFace extends StatelessWidget {
                                               item.$2,
                                               size: 20,
                                               color: color,
+                                              shadows: inkEdge,
                                             ),
                                           ),
                                         ],
@@ -192,7 +204,7 @@ class NavTabFace extends StatelessWidget {
                                         height: 1.17,
                                         weight: FontWeight.w600,
                                         color: color,
-                                      ),
+                                      ).copyWith(shadows: inkEdge),
                                     ),
                                   ),
                                 ],

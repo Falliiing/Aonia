@@ -93,11 +93,6 @@ class _TogetherPageState extends State<TogetherPage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              '实验功能，尚不完善',
-                              style: type(13, color: colors.muted),
-                            ),
                             const SizedBox(height: 22),
                             Row(
                               children: [
