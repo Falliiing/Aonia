@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../library/fx_audio.dart';
 import '../library/local_player.dart';
 import '../features/social.dart';
 import 'backend.dart';
@@ -90,6 +91,8 @@ class StudioController extends ChangeNotifier {
         privateFm,
         quality: quality,
         speed: speed,
+        fx: fxPreset,
+        fxIntensity: fxIntensity,
       );
     } on Exception {
       if (!_closed && notice != '播放记录未能保存') _say('播放记录未能保存');
@@ -199,6 +202,18 @@ class StudioController extends ChangeNotifier {
   double speed = 1;
   double get effectiveSpeed => together.room == null ? speed : 1;
   bool get supportsPlaybackRate => backend.output is PlaybackRateOutput;
+
+  int fxPreset = 0;
+  double fxIntensity = 1;
+  bool get supportsAudioFx => backend.output is AudioFxOutput;
+  void setAudioFx(int preset, double intensity) {
+    if (!supportsAudioFx) return;
+    fxPreset = preset;
+    fxIntensity = intensity;
+    (backend.output as AudioFxOutput).setAudioFx(preset, intensity);
+    _changed();
+    unawaited(flush());
+  }
 
   Future<void> _applyRate() async {
     final output = backend.output;
@@ -519,6 +534,11 @@ class StudioController extends ChangeNotifier {
       speed = state.speed;
       mode = state.mode;
       privateFm = state.fm;
+      fxPreset = state.fx;
+      fxIntensity = state.fxIntensity;
+      if (fxPreset != 0 && backend.output is AudioFxOutput) {
+        (backend.output as AudioFxOutput).setAudioFx(fxPreset, fxIntensity);
+      }
       queue = List.unmodifiable(state.queue);
       current = state.current;
       if (current != null) {

@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../api/netease.dart';
 import '../features/service.dart';
 import '../features/social.dart';
+import '../library/fx_audio.dart';
 import '../library/local_player.dart';
 import '../library/native_audio.dart';
 import 'album_art_cache.dart';
@@ -379,7 +380,8 @@ Future<NativeStudio> openStudio({Directory? storage}) async {
   final directory = storage ?? await getApplicationSupportDirectory();
   final studio = NativeStudio(
     directory,
-    NativeAudioOutput(),
+    // Windows 走内嵌实时音效播放引擎，失败时回退系统播放器
+    FfiAudioOutput.tryCreate() ?? NativeAudioOutput(),
     memory: PlaybackMemory(directory),
   );
   try {

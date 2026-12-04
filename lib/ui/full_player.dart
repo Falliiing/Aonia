@@ -7,13 +7,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 
+import '../studio/audio_fx.dart';
 import '../studio/controller.dart';
 import '../studio/track.dart';
 import 'album_backdrop.dart';
+import 'audio_fx.dart';
 import 'appearance.dart';
 import 'cover_swipe.dart';
 import 'design.dart';
 import 'artist_page.dart';
+import 'glass_popover.dart';
 import 'lyric_view.dart';
 import 'player_ambience.dart';
 import 'record_widgets.dart';
@@ -145,6 +148,21 @@ class _FullPlayerState extends State<_FullPlayer> {
               const SizedBox(width: 10),
               Text('正在播放', style: type(15, color: colors.muted)),
               const Spacer(),
+              if (studio.supportsAudioFx) ...[
+                ListenableBuilder(
+                  listenable: studio,
+                  builder: (button, _) => RoundTool(
+                    key: const ValueKey('audio-fx'),
+                    label: '音效：${audioFxLabel(studio.fxPreset)}',
+                    icon: CupertinoIcons.hifispeaker,
+                    iconSize: 22,
+                    size: 44,
+                    selected: studio.fxPreset != 0,
+                    onTap: () => pickAudioFx(button, studio, anchorRect(button)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
               RoundTool(
                 key: const ValueKey('exit-fullscreen'),
                 label: '退出全屏',
